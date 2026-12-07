@@ -1,0 +1,13 @@
+# Lazarus / Free Pascal build output
+lib/
+backup/
+*.o
+*.ppu
+*.compiled
+*.lps
+*.bak
+/myfi
+*.exe
+
+# graphify knowledge graph (generated)
+graphify-out/

@@ -1,0 +1,101 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<CONFIG>
+  <ProjectOptions>
+    <Version Value="12"/>
+    <PathDelim Value="/"/>
+    <General>
+      <Flags>
+        <MainUnitHasCreateFormStatements Value="False"/>
+        <MainUnitHasTitleStatement Value="False"/>
+        <MainUnitHasScaledStatement Value="False"/>
+      </Flags>
+      <SessionStorage Value="InProjectDir"/>
+      <Title Value="myfi"/>
+      <Scaled Value="False"/>
+      <ResourceType Value="res"/>
+      <UseXPManifest Value="True"/>
+    </General>
+    <BuildModes>
+      <Item Name="Default" Default="True"/>
+      <Item Name="Release">
+        <CompilerOptions>
+          <Version Value="11"/>
+          <PathDelim Value="/"/>
+          <Target>
+            <Filename Value="myfi"/>
+          </Target>
+          <SearchPaths>
+            <IncludeFiles Value="$(ProjOutDir)"/>
+            <OtherUnitFiles Value="src"/>
+            <UnitOutputDirectory Value="lib/$(TargetCPU)-$(TargetOS)"/>
+          </SearchPaths>
+          <CodeGeneration>
+            <Optimizations>
+              <OptimizationLevel Value="2"/>
+            </Optimizations>
+          </CodeGeneration>
+          <Linking>
+            <Debugging>
+              <GenerateDebugInfo Value="False"/>
+            </Debugging>
+          </Linking>
+        </CompilerOptions>
+      </Item>
+    </BuildModes>
+    <PublishOptions>
+      <Version Value="2"/>
+    </PublishOptions>
+    <RunParams>
+      <FormatVersion Value="2"/>
+    </RunParams>
+    <RequiredPackages>
+      <Item>
+        <PackageName Value="LCL"/>
+      </Item>
+    </RequiredPackages>
+    <Units>
+      <Unit><Filename Value="myfi.lpr"/><IsPartOfProject Value="True"/></Unit>
+      <Unit><Filename Value="src/uutils.pas"/><IsPartOfProject Value="True"/><UnitName Value="uUtils"/></Unit>
+      <Unit><Filename Value="src/uhash.pas"/><IsPartOfProject Value="True"/><UnitName Value="uHash"/></Unit>
+      <Unit><Filename Value="src/usettings.pas"/><IsPartOfProject Value="True"/><UnitName Value="uSettings"/></Unit>
+      <Unit><Filename Value="src/ufileitems.pas"/><IsPartOfProject Value="True"/><UnitName Value="uFileItems"/></Unit>
+      <Unit><Filename Value="src/uemptydirs.pas"/><IsPartOfProject Value="True"/><UnitName Value="uEmptyDirs"/></Unit>
+      <Unit><Filename Value="src/ujobs.pas"/><IsPartOfProject Value="True"/><UnitName Value="uJobs"/></Unit>
+      <Unit><Filename Value="src/ubookmarks.pas"/><IsPartOfProject Value="True"/><UnitName Value="uBookmarks"/></Unit>
+      <Unit><Filename Value="src/udialogs.pas"/><IsPartOfProject Value="True"/><UnitName Value="uDialogs"/></Unit>
+      <Unit><Filename Value="src/uarchive.pas"/><IsPartOfProject Value="True"/><UnitName Value="uArchive"/></Unit>
+      <Unit><Filename Value="src/uproperties.pas"/><IsPartOfProject Value="True"/><UnitName Value="uProperties"/></Unit>
+      <Unit><Filename Value="src/ufilepane.pas"/><IsPartOfProject Value="True"/><UnitName Value="uFilePane"/></Unit>
+      <Unit><Filename Value="src/umain.pas"/><IsPartOfProject Value="True"/><UnitName Value="uMain"/></Unit>
+    </Units>
+  </ProjectOptions>
+  <CompilerOptions>
+    <Version Value="11"/>
+    <PathDelim Value="/"/>
+    <Target>
+      <Filename Value="myfi"/>
+    </Target>
+    <SearchPaths>
+      <IncludeFiles Value="$(ProjOutDir)"/>
+      <OtherUnitFiles Value="src"/>
+      <UnitOutputDirectory Value="lib/$(TargetCPU)-$(TargetOS)"/>
+    </SearchPaths>
+    <Parsing>
+      <SyntaxOptions>
+        <SyntaxMode Value="ObjFPC"/>
+      </SyntaxOptions>
+    </Parsing>
+    <Linking>
+      <Debugging>
+        <DebugInfoType Value="dsDwarf3"/>
+      </Debugging>
+    </Linking>
+  </CompilerOptions>
+  <Debugging>
+    <Exceptions>
+      <Item><Name Value="EAbort"/></Item>
+      <Item><Name Value="ECodetoolError"/></Item>
+      <Item><Name Value="EFOpenError"/></Item>
+    </Exceptions>
+  </Debugging>
+</CONFIG>

@@ -1,0 +1,409 @@
+unit uHash;
+
+{ The one hash engine shared by Properties, copy verification and the copy log.
+  MD5 and SHA-1 come from FPC's hash package, CRC32 from its crc unit;
+  SHA-256 and SHA-512 are implemented here (FIPS 180-4). }
+
+{$mode objfpc}{$H+}
+{$Q-}{$R-}
+
+interface
+
+uses
+  Classes, SysUtils, md5, sha1, crc;
+
+type
+  THashAlgo = (haMD5, haSHA1, haSHA256, haSHA512, haCRC32);
+  THashAlgos = set of THashAlgo;
+
+  TSHA256Ctx = record
+    H: array[0..7] of DWord;
+    Buf: array[0..63] of Byte;
+    BufLen: Integer;
+    Total: QWord;
+  end;
+
+  TSHA512Ctx = record
+    H: array[0..7] of QWord;
+    Buf: array[0..127] of Byte;
+    BufLen: Integer;
+    Total: QWord;
+  end;
+
+  { Feeds one stream of bytes to several algorithms at once, so a file is
+    read only once whatever is being computed. }
+  TMultiHasher = class
+  private
+    FAlgos: THashAlgos;
+    FMD5: TMD5Context;
+    FSHA1: TSHA1Context;
+    FSHA256: TSHA256Ctx;
+    FSHA512: TSHA512Ctx;
+    FCRC: Cardinal;
+    FResults: array[THashAlgo] of string;
+    FFinished: Boolean;
+  public
+    constructor Create(AAlgos: THashAlgos);
+    procedure Update(const ABuf; ALen: LongInt);
+    procedure Finish;
+    function Digest(AAlgo: THashAlgo): string;
+    property Algos: THashAlgos read FAlgos;
+  end;
+
+const
+  HashAlgoNames: array[THashAlgo] of string =
+    ('MD5', 'SHA-1', 'SHA-256', 'SHA-512', 'CRC32');
+
+procedure SHA256Init(out C: TSHA256Ctx);
+procedure SHA256Update(var C: TSHA256Ctx; const ABuf; ALen: LongInt);
+function SHA256FinalHex(var C: TSHA256Ctx): string;
+procedure SHA512Init(out C: TSHA512Ctx);
+procedure SHA512Update(var C: TSHA512Ctx; const ABuf; ALen: LongInt);
+function SHA512FinalHex(var C: TSHA512Ctx): string;
+
+function SHA256OfString(const S: RawByteString): string;
+function SHA512OfString(const S: RawByteString): string;
+
+{ Hashes a whole file. AProgress, if assigned, is called with bytes done and
+  may set ACancel to stop; returns False when cancelled or unreadable. }
+type
+  THashProgress = procedure(ADone: Int64; var ACancel: Boolean) of object;
+
+function HashFile(const AFileName: string; AAlgos: THashAlgos;
+  out AHasher: TMultiHasher; AProgress: THashProgress = nil): Boolean;
+
+implementation
+
+uses
+  BaseUnix;
+
+const
+  K256: array[0..63] of DWord = (
+    $428a2f98, $71374491, $b5c0fbcf, $e9b5dba5, $3956c25b, $59f111f1, $923f82a4, $ab1c5ed5,
+    $d807aa98, $12835b01, $243185be, $550c7dc3, $72be5d74, $80deb1fe, $9bdc06a7, $c19bf174,
+    $e49b69c1, $efbe4786, $0fc19dc6, $240ca1cc, $2de92c6f, $4a7484aa, $5cb0a9dc, $76f988da,
+    $983e5152, $a831c66d, $b00327c8, $bf597fc7, $c6e00bf3, $d5a79147, $06ca6351, $14292967,
+    $27b70a85, $2e1b2138, $4d2c6dfc, $53380d13, $650a7354, $766a0abb, $81c2c92e, $92722c85,
+    $a2bfe8a1, $a81a664b, $c24b8b70, $c76c51a3, $d192e819, $d6990624, $f40e3585, $106aa070,
+    $19a4c116, $1e376c08, $2748774c, $34b0bcb5, $391c0cb3, $4ed8aa4a, $5b9cca4f, $682e6ff3,
+    $748f82ee, $78a5636f, $84c87814, $8cc70208, $90befffa, $a4506ceb, $bef9a3f7, $c67178f2);
+
+  K512: array[0..79] of QWord = (
+    QWord($428a2f98d728ae22), QWord($7137449123ef65cd), QWord($b5c0fbcfec4d3b2f), QWord($e9b5dba58189dbbc),
+    QWord($3956c25bf348b538), QWord($59f111f1b605d019), QWord($923f82a4af194f9b), QWord($ab1c5ed5da6d8118),
+    QWord($d807aa98a3030242), QWord($12835b0145706fbe), QWord($243185be4ee4b28c), QWord($550c7dc3d5ffb4e2),
+    QWord($72be5d74f27b896f), QWord($80deb1fe3b1696b1), QWord($9bdc06a725c71235), QWord($c19bf174cf692694),
+    QWord($e49b69c19ef14ad2), QWord($efbe4786384f25e3), QWord($0fc19dc68b8cd5b5), QWord($240ca1cc77ac9c65),
+    QWord($2de92c6f592b0275), QWord($4a7484aa6ea6e483), QWord($5cb0a9dcbd41fbd4), QWord($76f988da831153b5),
+    QWord($983e5152ee66dfab), QWord($a831c66d2db43210), QWord($b00327c898fb213f), QWord($bf597fc7beef0ee4),
+    QWord($c6e00bf33da88fc2), QWord($d5a79147930aa725), QWord($06ca6351e003826f), QWord($142929670a0e6e70),
+    QWord($27b70a8546d22ffc), QWord($2e1b21385c26c926), QWord($4d2c6dfc5ac42aed), QWord($53380d139d95b3df),
+    QWord($650a73548baf63de), QWord($766a0abb3c77b2a8), QWord($81c2c92e47edaee6), QWord($92722c851482353b),
+    QWord($a2bfe8a14cf10364), QWord($a81a664bbc423001), QWord($c24b8b70d0f89791), QWord($c76c51a30654be30),
+    QWord($d192e819d6ef5218), QWord($d69906245565a910), QWord($f40e35855771202a), QWord($106aa07032bbd1b8),
+    QWord($19a4c116b8d2d0c8), QWord($1e376c085141ab53), QWord($2748774cdf8eeb99), QWord($34b0bcb5e19b48a8),
+    QWord($391c0cb3c5c95a63), QWord($4ed8aa4ae3418acb), QWord($5b9cca4f7763e373), QWord($682e6ff3d6b2b8a3),
+    QWord($748f82ee5defb2fc), QWord($78a5636f43172f60), QWord($84c87814a1f0ab72), QWord($8cc702081a6439ec),
+    QWord($90befffa23631e28), QWord($a4506cebde82bde9), QWord($bef9a3f7b2c67915), QWord($c67178f2e372532b),
+    QWord($ca273eceea26619c), QWord($d186b8c721c0c207), QWord($eada7dd6cde0eb1e), QWord($f57d4f7fee6ed178),
+    QWord($06f067aa72176fba), QWord($0a637dc5a2c898a6), QWord($113f9804bef90dae), QWord($1b710b35131c471b),
+    QWord($28db77f523047d84), QWord($32caab7b40c72493), QWord($3c9ebe0a15c9bebc), QWord($431d67c49c100d4c),
+    QWord($4cc5d4becb3e42b6), QWord($597f299cfc657e2a), QWord($5fcb6fab3ad6faec), QWord($6c44198c4a475817));
+
+{ ---------- SHA-256 ---------- }
+
+procedure SHA256Init(out C: TSHA256Ctx);
+begin
+  C.H[0] := $6a09e667; C.H[1] := $bb67ae85; C.H[2] := $3c6ef372; C.H[3] := $a54ff53a;
+  C.H[4] := $510e527f; C.H[5] := $9b05688c; C.H[6] := $1f83d9ab; C.H[7] := $5be0cd19;
+  C.BufLen := 0;
+  C.Total := 0;
+  FillChar(C.Buf, SizeOf(C.Buf), 0);
+end;
+
+procedure SHA256Block(var C: TSHA256Ctx; P: PByte);
+var
+  W: array[0..63] of DWord;
+  A, B, CC, D, E, F, G, H, T1, T2, S0, S1: DWord;
+  I: Integer;
+begin
+  for I := 0 to 15 do
+    W[I] := (DWord(P[I * 4]) shl 24) or (DWord(P[I * 4 + 1]) shl 16) or
+            (DWord(P[I * 4 + 2]) shl 8) or DWord(P[I * 4 + 3]);
+  for I := 16 to 63 do
+  begin
+    S0 := RorDWord(W[I - 15], 7) xor RorDWord(W[I - 15], 18) xor (W[I - 15] shr 3);
+    S1 := RorDWord(W[I - 2], 17) xor RorDWord(W[I - 2], 19) xor (W[I - 2] shr 10);
+    W[I] := W[I - 16] + S0 + W[I - 7] + S1;
+  end;
+  A := C.H[0]; B := C.H[1]; CC := C.H[2]; D := C.H[3];
+  E := C.H[4]; F := C.H[5]; G := C.H[6]; H := C.H[7];
+  for I := 0 to 63 do
+  begin
+    S1 := RorDWord(E, 6) xor RorDWord(E, 11) xor RorDWord(E, 25);
+    T1 := H + S1 + ((E and F) xor ((not E) and G)) + K256[I] + W[I];
+    S0 := RorDWord(A, 2) xor RorDWord(A, 13) xor RorDWord(A, 22);
+    T2 := S0 + ((A and B) xor (A and CC) xor (B and CC));
+    H := G; G := F; F := E; E := D + T1;
+    D := CC; CC := B; B := A; A := T1 + T2;
+  end;
+  Inc(C.H[0], A); Inc(C.H[1], B); Inc(C.H[2], CC); Inc(C.H[3], D);
+  Inc(C.H[4], E); Inc(C.H[5], F); Inc(C.H[6], G); Inc(C.H[7], H);
+end;
+
+procedure SHA256Update(var C: TSHA256Ctx; const ABuf; ALen: LongInt);
+var
+  P: PByte;
+  Take: Integer;
+begin
+  P := @ABuf;
+  Inc(C.Total, ALen);
+  while ALen > 0 do
+  begin
+    if (C.BufLen = 0) and (ALen >= 64) then
+    begin
+      SHA256Block(C, P);
+      Inc(P, 64);
+      Dec(ALen, 64);
+      Continue;
+    end;
+    Take := 64 - C.BufLen;
+    if Take > ALen then Take := ALen;
+    Move(P^, C.Buf[C.BufLen], Take);
+    Inc(C.BufLen, Take);
+    Inc(P, Take);
+    Dec(ALen, Take);
+    if C.BufLen = 64 then
+    begin
+      SHA256Block(C, @C.Buf[0]);
+      C.BufLen := 0;
+    end;
+  end;
+end;
+
+function SHA256FinalHex(var C: TSHA256Ctx): string;
+var
+  Bits: QWord;
+  Pad: array[0..71] of Byte;
+  PadLen, I: Integer;
+begin
+  Bits := C.Total * 8;
+  FillChar(Pad, SizeOf(Pad), 0);
+  Pad[0] := $80;
+  if C.BufLen < 56 then PadLen := 56 - C.BufLen else PadLen := 120 - C.BufLen;
+  for I := 0 to 7 do
+    Pad[PadLen + I] := Byte(Bits shr (56 - I * 8));
+  SHA256Update(C, Pad, PadLen + 8);
+  Result := '';
+  for I := 0 to 7 do
+    Result := Result + LowerCase(IntToHex(C.H[I], 8));
+end;
+
+{ ---------- SHA-512 ---------- }
+
+procedure SHA512Init(out C: TSHA512Ctx);
+begin
+  C.H[0] := QWord($6a09e667f3bcc908); C.H[1] := QWord($bb67ae8584caa73b);
+  C.H[2] := QWord($3c6ef372fe94f82b); C.H[3] := QWord($a54ff53a5f1d36f1);
+  C.H[4] := QWord($510e527fade682d1); C.H[5] := QWord($9b05688c2b3e6c1f);
+  C.H[6] := QWord($1f83d9abfb41bd6b); C.H[7] := QWord($5be0cd19137e2179);
+  C.BufLen := 0;
+  C.Total := 0;
+  FillChar(C.Buf, SizeOf(C.Buf), 0);
+end;
+
+procedure SHA512Block(var C: TSHA512Ctx; P: PByte);
+var
+  W: array[0..79] of QWord;
+  A, B, CC, D, E, F, G, H, T1, T2, S0, S1: QWord;
+  I, J: Integer;
+begin
+  for I := 0 to 15 do
+  begin
+    W[I] := 0;
+    for J := 0 to 7 do
+      W[I] := (W[I] shl 8) or P[I * 8 + J];
+  end;
+  for I := 16 to 79 do
+  begin
+    S0 := RorQWord(W[I - 15], 1) xor RorQWord(W[I - 15], 8) xor (W[I - 15] shr 7);
+    S1 := RorQWord(W[I - 2], 19) xor RorQWord(W[I - 2], 61) xor (W[I - 2] shr 6);
+    W[I] := W[I - 16] + S0 + W[I - 7] + S1;
+  end;
+  A := C.H[0]; B := C.H[1]; CC := C.H[2]; D := C.H[3];
+  E := C.H[4]; F := C.H[5]; G := C.H[6]; H := C.H[7];
+  for I := 0 to 79 do
+  begin
+    S1 := RorQWord(E, 14) xor RorQWord(E, 18) xor RorQWord(E, 41);
+    T1 := H + S1 + ((E and F) xor ((not E) and G)) + K512[I] + W[I];
+    S0 := RorQWord(A, 28) xor RorQWord(A, 34) xor RorQWord(A, 39);
+    T2 := S0 + ((A and B) xor (A and CC) xor (B and CC));
+    H := G; G := F; F := E; E := D + T1;
+    D := CC; CC := B; B := A; A := T1 + T2;
+  end;
+  Inc(C.H[0], A); Inc(C.H[1], B); Inc(C.H[2], CC); Inc(C.H[3], D);
+  Inc(C.H[4], E); Inc(C.H[5], F); Inc(C.H[6], G); Inc(C.H[7], H);
+end;
+
+procedure SHA512Update(var C: TSHA512Ctx; const ABuf; ALen: LongInt);
+var
+  P: PByte;
+  Take: Integer;
+begin
+  P := @ABuf;
+  Inc(C.Total, ALen);
+  while ALen > 0 do
+  begin
+    if (C.BufLen = 0) and (ALen >= 128) then
+    begin
+      SHA512Block(C, P);
+      Inc(P, 128);
+      Dec(ALen, 128);
+      Continue;
+    end;
+    Take := 128 - C.BufLen;
+    if Take > ALen then Take := ALen;
+    Move(P^, C.Buf[C.BufLen], Take);
+    Inc(C.BufLen, Take);
+    Inc(P, Take);
+    Dec(ALen, Take);
+    if C.BufLen = 128 then
+    begin
+      SHA512Block(C, @C.Buf[0]);
+      C.BufLen := 0;
+    end;
+  end;
+end;
+
+function SHA512FinalHex(var C: TSHA512Ctx): string;
+var
+  Bits: QWord;
+  Pad: array[0..143] of Byte;
+  PadLen, I: Integer;
+begin
+  Bits := C.Total * 8;
+  FillChar(Pad, SizeOf(Pad), 0);
+  Pad[0] := $80;
+  if C.BufLen < 112 then PadLen := 112 - C.BufLen else PadLen := 240 - C.BufLen;
+  // 128-bit length: upper 64 bits stay zero (files below 2 exabytes)
+  for I := 0 to 7 do
+    Pad[PadLen + 8 + I] := Byte(Bits shr (56 - I * 8));
+  SHA512Update(C, Pad, PadLen + 16);
+  Result := '';
+  for I := 0 to 7 do
+    Result := Result + LowerCase(IntToHex(C.H[I], 16));
+end;
+
+function SHA256OfString(const S: RawByteString): string;
+var
+  C: TSHA256Ctx;
+begin
+  SHA256Init(C);
+  if S <> '' then
+    SHA256Update(C, S[1], Length(S));
+  Result := SHA256FinalHex(C);
+end;
+
+function SHA512OfString(const S: RawByteString): string;
+var
+  C: TSHA512Ctx;
+begin
+  SHA512Init(C);
+  if S <> '' then
+    SHA512Update(C, S[1], Length(S));
+  Result := SHA512FinalHex(C);
+end;
+
+{ ---------- TMultiHasher ---------- }
+
+constructor TMultiHasher.Create(AAlgos: THashAlgos);
+begin
+  inherited Create;
+  FAlgos := AAlgos;
+  if haMD5 in FAlgos then MD5Init(FMD5);
+  if haSHA1 in FAlgos then SHA1Init(FSHA1);
+  if haSHA256 in FAlgos then SHA256Init(FSHA256);
+  if haSHA512 in FAlgos then SHA512Init(FSHA512);
+  FCRC := crc32(0, nil, 0);
+end;
+
+procedure TMultiHasher.Update(const ABuf; ALen: LongInt);
+begin
+  if ALen <= 0 then Exit;
+  if haMD5 in FAlgos then MD5Update(FMD5, PByte(@ABuf)^, ALen);
+  if haSHA1 in FAlgos then SHA1Update(FSHA1, PByte(@ABuf)^, ALen);
+  if haSHA256 in FAlgos then SHA256Update(FSHA256, ABuf, ALen);
+  if haSHA512 in FAlgos then SHA512Update(FSHA512, ABuf, ALen);
+  if haCRC32 in FAlgos then FCRC := crc32(FCRC, PByte(@ABuf), ALen);
+end;
+
+procedure TMultiHasher.Finish;
+var
+  DMD5: TMD5Digest;
+  DSHA1: TSHA1Digest;
+begin
+  if FFinished then Exit;
+  FFinished := True;
+  if haMD5 in FAlgos then
+  begin
+    MD5Final(FMD5, DMD5);
+    FResults[haMD5] := LowerCase(MD5Print(DMD5));
+  end;
+  if haSHA1 in FAlgos then
+  begin
+    SHA1Final(FSHA1, DSHA1);
+    FResults[haSHA1] := LowerCase(SHA1Print(DSHA1));
+  end;
+  if haSHA256 in FAlgos then FResults[haSHA256] := SHA256FinalHex(FSHA256);
+  if haSHA512 in FAlgos then FResults[haSHA512] := SHA512FinalHex(FSHA512);
+  if haCRC32 in FAlgos then FResults[haCRC32] := LowerCase(IntToHex(FCRC, 8));
+end;
+
+function TMultiHasher.Digest(AAlgo: THashAlgo): string;
+begin
+  Finish;
+  Result := FResults[AAlgo];
+end;
+
+function HashFile(const AFileName: string; AAlgos: THashAlgos;
+  out AHasher: TMultiHasher; AProgress: THashProgress): Boolean;
+const
+  BufSize = 1024 * 1024;
+var
+  FD: cint;
+  Buf: PByte;
+  N: TSsize;
+  Done: Int64;
+  Cancel: Boolean;
+begin
+  Result := False;
+  AHasher := TMultiHasher.Create(AAlgos);
+  FD := FpOpen(AFileName, O_RDONLY);
+  if FD < 0 then Exit;
+  GetMem(Buf, BufSize);
+  try
+    Done := 0;
+    Cancel := False;
+    repeat
+      N := FpRead(FD, Buf^, BufSize);
+      if N < 0 then Exit;
+      if N > 0 then
+      begin
+        AHasher.Update(Buf^, N);
+        Inc(Done, N);
+        if Assigned(AProgress) then
+        begin
+          AProgress(Done, Cancel);
+          if Cancel then Exit;
+        end;
+      end;
+    until N = 0;
+    AHasher.Finish;
+    Result := True;
+  finally
+    FreeMem(Buf);
+    FpClose(FD);
+  end;
+end;
+
+end.
