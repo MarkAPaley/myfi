@@ -2286,7 +2286,7 @@ end;
 
 procedure TMainForm.ActReloadConfig(Sender: TObject);
 begin
-  Settings.Load;
+  Settings.LoadKindsAndActions;
   FPanes[0].Reload;
   FPanes[1].Reload;
   FStatusLabel.Caption := 'Reloaded kinds.ini and actions.ini.';

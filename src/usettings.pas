@@ -38,6 +38,7 @@ type
     FConfigDir: string;
     procedure WriteDefaultKinds(const AFileName: string);
     procedure WriteDefaultActions(const AFileName: string);
+    procedure LoadSettingsIni;
   public
     ZoomStep: Integer;
     WinWidth, WinHeight: Integer;
@@ -61,7 +62,8 @@ type
     Actions: TList;                    // of TCustomAction
     constructor Create;
     destructor Destroy; override;
-    procedure Load;
+    procedure Load;                  // settings.ini + kinds.ini + actions.ini
+    procedure LoadKindsAndActions;   // kinds.ini + actions.ini only
     procedure Save;
     procedure AddRecent(const ADir: string);
     function Zoom: Double;
@@ -234,12 +236,17 @@ begin
 end;
 
 procedure TMyfiSettings.Load;
+begin
+  LoadSettingsIni;
+  LoadKindsAndActions;
+end;
+
+{ Window, pane and behaviour state. Only read at startup: in-session changes
+  live in memory until Save, so re-reading this mid-session would discard them. }
+procedure TMyfiSettings.LoadSettingsIni;
 var
   Ini: TMemIniFile;
-  Sections, Keys, Exts, Targets: TStringList;
-  I, J, P, N: Integer;
-  A: TCustomAction;
-  KindsFile, ActionsFile: string;
+  J, P, N: Integer;
 begin
   Ini := TMemIniFile.Create(ConfigFile('settings.ini'));
   try
@@ -286,7 +293,16 @@ begin
   finally
     Ini.Free;
   end;
+end;
 
+procedure TMyfiSettings.LoadKindsAndActions;
+var
+  Ini: TMemIniFile;
+  Sections, Keys, Exts, Targets: TStringList;
+  I, J: Integer;
+  A: TCustomAction;
+  KindsFile, ActionsFile: string;
+begin
   // Kinds
   KindsFile := ConfigFile('kinds.ini');
   if not FileExists(KindsFile) then
