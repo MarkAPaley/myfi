@@ -5,24 +5,29 @@ unit uMain;
   No anchors, no alignment chains. }
 
 {$mode objfpc}{$H+}
+{$codepage utf8}
+// Literals such as ' — ' are UTF-8: without the directive above they were
+// re-encoded as Latin-1 when joined to a file name (the title-bar mojibake).
+// The joins now pass through UnicodeString; that round trip is lossless.
+{$WARN 4104 OFF}{$WARN 4105 OFF}
 
 interface
 
 uses
   Classes, SysUtils, Types, Math, Forms, Controls, Graphics, StdCtrls, ExtCtrls,
-  Buttons, Menus, Dialogs, Grids, LCLType, LCLIntf, LCLProc, Clipbrd, BaseUnix, LazUTF8, StrUtils,
-  uUtils, uSettings, uFileItems, uFilePane, uJobs, uBookmarks, uEmptyDirs,
-  uDialogs, uArchive, uProperties;
+  Buttons, Menus, Dialogs, Grids, LCLType, LCLIntf, LCLProc, Clipbrd, LazUTF8, StrUtils,
+  uUtils, uPlatform, uSettings, uFileItems, uFilePane, uJobs, uBookmarks, uEmptyDirs,
+  uDialogs, uArchive, uProperties, uFontDialog, uDesktopShortcut, uDragOut;
 
 type
   TPlaceKind = (plHeader, plPlace, plBookmark, plDrive);
 
   TPlace = class
   public
-    Kind: TPlaceKind;
-    Caption: string;
-    Path: string;
     BookmarkIndex: Integer;
+    Caption: string;
+    Kind: TPlaceKind;
+    Path: string;
   end;
 
   TExtractMode = (emHere, emFolder, emOtherPane);
@@ -31,146 +36,169 @@ type
 
   TMainForm = class(TForm)
   private
-    FPanes: array[0..1] of TFilePane;
     FActive: Integer;
-    FTopBar: TPanel;
-    FMenuBtn, FBackBtn, FFwdBtn, FUpBtn, FDualBtn: TSpeedButton;
-    FSidebar: TListBox;
-    FDivider: TPanel;
-    FJobsPanel: TPanel;
-    FJobsList: TListBox;
-    FPauseBtn, FCancelBtn, FClearBtn: TButton;
-    FStatusBar: TPanel;
-    FStatusLabel, FEmptyLink, FFreeLabel: TLabel;
-    FCtxMenu, FAppMenu, FSideMenu: TPopupMenu;
-    FJobTimer, FWatchTimer: TTimer;
-    FBookmarks: TBookmarkList;
-    FPlaces: TList;
-    FCtxPane: TFilePane;
-    FCtxBackground: Boolean;
-    FCtxTemplates: TStringList;
-    FSideIndex: Integer;
-    FEm: Integer;
     FBaseFontPt: Double;
+    FBookmarks: TBookmarkList;
+    FClipFormat: TClipboardFormat;
+    FCtxBackground: Boolean;
+    FCtxMenu, FAppMenu, FSideMenu: TPopupMenu;
+    FCtxPane: TFilePane;
+    FCtxTemplates: TStringList;
+    FCut: Boolean;
+    FDivider: TPanel;
     FDragging: Boolean;
     FDualEffective: Boolean;
-    FClipFormat: TClipboardFormat;
-    FUriFormat: TClipboardFormat;
-    FCut: Boolean;
-    FShown: Boolean;
+    FEm: Integer;
+    FJobsList: TListBox;
+    FJobsPanel: TPanel;
+    FJobTimer, FWatchTimer: TTimer;
     FLastJobCount: Integer;
+    FMenuBtn, FBackBtn, FFwdBtn, FUpBtn, FDualBtn: TSpeedButton;
+    FPanes: array[0..1] of TFilePane;
+    FPauseBtn, FCancelBtn, FClearBtn: TButton;
+    FPlaces: TList;
+    FShown: Boolean;
+    FSidebar: TListBox;
+    FSideIndex: Integer;
+    FSideDrop: Integer;             // sidebar row under a drag, or -1
+    FDragPaths: TStringList;        // what an in-app drag carries, or nil
+    FDragOutTimer: TTimer;          // hands a drag leaving the window to the desktop
+    FStatusBar: TPanel;
+    FStatusLabel, FEmptyLink, FFreeLabel: TLabel;
+    FTopBar: TPanel;
+    FUriFormat: TClipboardFormat;
+    procedure ActAbout(Sender: TObject);
+    procedure ActAllFolderSizes(Sender: TObject);
+    procedure ActBookmark(Sender: TObject);
+    procedure ActClipCopy(Sender: TObject);
+    procedure ActClipCut(Sender: TObject);
+    procedure ActCloseTab(Sender: TObject);
+    procedure ActCompress7z(Sender: TObject);
+    procedure ActCompressDialog(Sender: TObject);
+    procedure ActCompressZip(Sender: TObject);
+    procedure ActCopyOther(Sender: TObject);
+    procedure ActCopyPath(Sender: TObject);
+    procedure ActCustom(Sender: TObject);
+    procedure ActDelete(Sender: TObject);
+    procedure ActDesktopShortcut(Sender: TObject);
+    procedure ActExtractFolder(Sender: TObject);
+    procedure ActExtractHere(Sender: TObject);
+    procedure ActExtractOther(Sender: TObject);
+    procedure ActFolderSize(Sender: TObject);
+    procedure ActFont(Sender: TObject);
     function ActivePane: TFilePane;
-    function OtherPane: TFilePane;
-    procedure SetActivePane(AIndex: Integer);
-    procedure BuildUI;
-    procedure DoLayout;
-    procedure ApplyZoom;
-    procedure ZoomBy(ADelta: Integer);
-    procedure RebuildPlaces;
-    procedure UpdateStatus;
-    procedure LayoutStatus;
-    procedure UpdateJobsPanel;
-    // pane events
-    procedure PaneActivate(Sender: TObject);
-    procedure PaneChange(Sender: TObject);
-    procedure PaneOpen(APane: TFilePane; AItem: TFileItem);
-    procedure PaneMenu(APane: TFilePane; const AScreenPt: TPoint; ABackground: Boolean);
-    procedure PaneZoom(APane: TFilePane; ADelta: Integer);
-    // form events
-    procedure FormResize(Sender: TObject);
-    procedure FormShowEvent(Sender: TObject);
-    procedure FormKeyDownEvent(Sender: TObject; var Key: Word; Shift: TShiftState);
-    procedure FormCloseQueryEvent(Sender: TObject; var CanClose: Boolean);
-    procedure FormMouseWheelEvent(Sender: TObject; Shift: TShiftState; WheelDelta: Integer;
-      MousePos: TPoint; var Handled: Boolean);
-    procedure DividerMouseDown(Sender: TObject; Button: TMouseButton; Shift: TShiftState; X, Y: Integer);
-    procedure DividerMouseMove(Sender: TObject; Shift: TShiftState; X, Y: Integer);
-    procedure DividerMouseUp(Sender: TObject; Button: TMouseButton; Shift: TShiftState; X, Y: Integer);
-    procedure SidebarDrawItem(Control: TWinControl; Index: Integer; ARect: TRect; State: TOwnerDrawState);
-    procedure SidebarMouseUp(Sender: TObject; Button: TMouseButton; Shift: TShiftState; X, Y: Integer);
-    procedure JobTimerTick(Sender: TObject);
-    procedure WatchTimerTick(Sender: TObject);
-    procedure JobsChanged(Sender: TObject);
-    procedure JobFinished(AJob: TJob);
-    function JobConflict(AJob: TJob; const ADest: string; out AApplyToAll: Boolean): TConflictChoice;
-    procedure JobsDblClick(Sender: TObject);
-    procedure PauseClick(Sender: TObject);
-    procedure CancelClick(Sender: TObject);
-    procedure ClearClick(Sender: TObject);
-    procedure EmptyLinkClick(Sender: TObject);
-    procedure MenuBtnClick(Sender: TObject);
-    procedure BackClick(Sender: TObject);
-    procedure FwdClick(Sender: TObject);
-    procedure UpClick(Sender: TObject);
-    procedure DualClick(Sender: TObject);
+    procedure ActMoveOther(Sender: TObject);
+    procedure ActNewDocument(Sender: TObject);
+    procedure ActNewFolder(Sender: TObject);
+    procedure ActNewTab(Sender: TObject);
+    // actions
+    procedure ActOpen(Sender: TObject);
+    procedure ActOpenConfig(Sender: TObject);
+    procedure ActOpenNewTab(Sender: TObject);
+    procedure ActOpenOtherPane(Sender: TObject);
+    procedure ActPaste(Sender: TObject);
+    procedure ActProperties(Sender: TObject);
+    procedure ActQuit(Sender: TObject);
+    procedure ActRecent(Sender: TObject);
+    procedure ActReloadConfig(Sender: TObject);
+    procedure ActRemoveEmpty(Sender: TObject);
+    procedure ActRemoveEmptyHere(Sender: TObject);
+    procedure ActRename(Sender: TObject);
+    procedure ActShortcuts(Sender: TObject);
+    procedure ActShowCopyLog(Sender: TObject);
+    procedure ActTerminal(Sender: TObject);
+    procedure ActTestArchive(Sender: TObject);
+    procedure ActToggleSidebar(Sender: TObject);
+    procedure ActTrash(Sender: TObject);
+    procedure ActZoomIn(Sender: TObject);
+    procedure ActZoomOut(Sender: TObject);
+    procedure ActZoomReset(Sender: TObject);
     // menu building
     function AddItem(AParent: TMenuItem; const ACaption: string; AHandler: TNotifyEvent;
       const AShortcut: string = ''; ATag: PtrInt = 0): TMenuItem;
     procedure AddSeparator(AParent: TMenuItem);
+    procedure ApplyZoom;
+    procedure BackClick(Sender: TObject);
     procedure BuildAppMenu;
-    procedure ShowMenuAtCursor;
-    // actions
-    procedure ActOpen(Sender: TObject);
-    procedure ActOpenOtherPane(Sender: TObject);
-    procedure ActOpenNewTab(Sender: TObject);
-    procedure ActTerminal(Sender: TObject);
-    procedure ActCopyOther(Sender: TObject);
-    procedure ActMoveOther(Sender: TObject);
-    procedure ActClipCopy(Sender: TObject);
-    procedure ActClipCut(Sender: TObject);
-    procedure ActPaste(Sender: TObject);
-    procedure ActRename(Sender: TObject);
-    procedure ActNewFolder(Sender: TObject);
-    procedure ActNewDocument(Sender: TObject);
-    procedure ActTrash(Sender: TObject);
-    procedure ActDelete(Sender: TObject);
-    procedure ActProperties(Sender: TObject);
-    procedure ActCompressZip(Sender: TObject);
-    procedure ActCompress7z(Sender: TObject);
-    procedure ActCompressDialog(Sender: TObject);
-    procedure ActExtractHere(Sender: TObject);
-    procedure ActExtractFolder(Sender: TObject);
-    procedure ActExtractOther(Sender: TObject);
-    procedure ActTestArchive(Sender: TObject);
-    procedure ActRemoveEmpty(Sender: TObject);
-    procedure ActRemoveEmptyHere(Sender: TObject);
-    procedure ActFolderSize(Sender: TObject);
-    procedure ActAllFolderSizes(Sender: TObject);
-    procedure ActBookmark(Sender: TObject);
-    procedure ActCopyPath(Sender: TObject);
-    procedure ActCustom(Sender: TObject);
-    procedure ActNewTab(Sender: TObject);
-    procedure ActCloseTab(Sender: TObject);
-    procedure ActZoomIn(Sender: TObject);
-    procedure ActZoomOut(Sender: TObject);
-    procedure ActZoomReset(Sender: TObject);
-    procedure ActToggleSidebar(Sender: TObject);
-    procedure ActRecent(Sender: TObject);
-    procedure ActOpenConfig(Sender: TObject);
-    procedure ActReloadConfig(Sender: TObject);
-    procedure ActShowCopyLog(Sender: TObject);
-    procedure ActShortcuts(Sender: TObject);
-    procedure ActAbout(Sender: TObject);
-    procedure ActQuit(Sender: TObject);
-    procedure SideOpen(Sender: TObject);
-    procedure SideRename(Sender: TObject);
-    procedure SideRemove(Sender: TObject);
-    procedure SideMoveUp(Sender: TObject);
-    procedure SideMoveDown(Sender: TObject);
-    // helpers
-    function TargetPaths: TStringList;
-    function TargetItems: TList;
-    procedure QueueCopy(APaths: TStrings; const ADest: string; AMove: Boolean);
+    procedure BuildUI;
+    procedure CancelClick(Sender: TObject);
+    procedure ClearClick(Sender: TObject);
     procedure Compress(const AFormat: string; AAskOptions: Boolean);
-    procedure Extract(AMode: TExtractMode);
-    procedure PruneEmpty(const ARoots: TStrings; AIncludeRoots: Boolean; const AWhy: string);
-    procedure OfferEmptySourceRemoval(ADirs: TStrings);
-    procedure RunCustom(AAction: TCustomAction);
     function CustomApplies(AAction: TCustomAction; AItems: TList; ABackground: Boolean): Boolean;
-    procedure RefreshPanesFor(const ADir: string);
-    procedure SetClipboardPaths(APaths: TStrings; ACut: Boolean);
+    procedure DividerMouseDown(Sender: TObject; Button: TMouseButton; Shift: TShiftState; X, Y: Integer);
+    procedure DividerMouseMove(Sender: TObject; Shift: TShiftState; X, Y: Integer);
+    procedure DividerMouseUp(Sender: TObject; Button: TMouseButton; Shift: TShiftState; X, Y: Integer);
+    procedure DoLayout;
+    procedure DualClick(Sender: TObject);
+    procedure EmptyLinkClick(Sender: TObject);
+    procedure Extract(AMode: TExtractMode);
+    procedure FormCloseQueryEvent(Sender: TObject; var CanClose: Boolean);
+    procedure FormKeyDownEvent(Sender: TObject; var Key: Word; Shift: TShiftState);
+    procedure FormMouseWheelEvent(Sender: TObject; Shift: TShiftState; WheelDelta: Integer;
+      MousePos: TPoint; var Handled: Boolean);
+    // form events
+    procedure FormResize(Sender: TObject);
+    procedure FormShowEvent(Sender: TObject);
+    procedure FwdClick(Sender: TObject);
     function GetClipboardPaths(APaths: TStrings; out ACut: Boolean): Boolean;
     function InTrash(const ADir: string): Boolean;
+    function JobConflict(AJob: TJob; const ADest: string; out AApplyToAll: Boolean): TConflictChoice;
+    procedure JobFinished(AJob: TJob);
+    procedure JobsChanged(Sender: TObject);
+    procedure JobsDblClick(Sender: TObject);
+    procedure JobTimerTick(Sender: TObject);
+    procedure LayoutStatus;
+    procedure MenuBtnClick(Sender: TObject);
+    procedure OfferShortcut(Data: PtrInt);
+    procedure OfferEmptySourceRemoval(ADirs: TStrings);
+    function OtherPane: TFilePane;
+    // drag and drop
+    procedure DropInto(APaths: TStrings; const ADest: string);
+    procedure FormDropFilesEvent(Sender: TObject; const FileNames: array of string);
+    procedure GridDragDrop(Sender, Source: TObject; X, Y: Integer);
+    procedure GridDragOver(Sender, Source: TObject; X, Y: Integer; State: TDragState;
+      var Accept: Boolean);
+    procedure GridEndDrag(Sender, Target: TObject; X, Y: Integer);
+    procedure GridStartDrag(Sender: TObject; var DragObject: TDragObject);
+    procedure DragOutTimerTick(Sender: TObject);
+    function PaneOfGrid(AGrid: TObject): TFilePane;
+    function SidePlaceAt(X, Y: Integer): TPlace;
+    procedure SidebarDragDrop(Sender, Source: TObject; X, Y: Integer);
+    procedure SidebarDragOver(Sender, Source: TObject; X, Y: Integer; State: TDragState;
+      var Accept: Boolean);
+    procedure SetSideDrop(AIndex: Integer);
+    function PositionOnScreen(ALeft, ATop: Integer): Boolean;
+    // pane events
+    procedure PaneActivate(Sender: TObject);
+    procedure PaneChange(Sender: TObject);
+    procedure PaneMenu(APane: TFilePane; const AScreenPt: TPoint; ABackground: Boolean);
+    procedure PaneOpen(APane: TFilePane; AItem: TFileItem);
+    procedure PaneZoom(APane: TFilePane; ADelta: Integer);
+    procedure PauseClick(Sender: TObject);
+    procedure PruneEmpty(const ARoots: TStrings; AIncludeRoots: Boolean; const AWhy: string);
+    procedure QueueCopy(APaths: TStrings; const ADest: string; AMove: Boolean);
+    procedure RebuildPlaces;
+    procedure RefreshPanesFor(const ADir: string);
+    procedure RunCustom(AAction: TCustomAction);
+    procedure SetActivePane(AIndex: Integer);
+    procedure SetClipboardPaths(APaths: TStrings; ACut: Boolean);
+    procedure ShowMenuAtCursor;
+    procedure SidebarDrawItem(Control: TWinControl; Index: Integer; ARect: TRect; State: TOwnerDrawState);
+    procedure SidebarMouseUp(Sender: TObject; Button: TMouseButton; Shift: TShiftState; X, Y: Integer);
+    procedure SideMoveDown(Sender: TObject);
+    procedure SideMoveUp(Sender: TObject);
+    procedure SideOpen(Sender: TObject);
+    procedure SideRemove(Sender: TObject);
+    procedure SideRename(Sender: TObject);
+    function TargetItems: TList;
+    // helpers
+    function TargetPaths: TStringList;
+    procedure UpClick(Sender: TObject);
+    procedure UpdateJobsPanel;
+    procedure UpdateStatus;
+    procedure WatchTimerTick(Sender: TObject);
+    procedure ZoomBy(ADelta: Integer);
+
   public
     constructor Create(AOwner: TComponent); override;
     destructor Destroy; override;
@@ -184,6 +212,26 @@ implementation
 const
   AppTitle = 'myfi';
   AppVersion = '0.1 (milestone 1 draft)';
+  // Set by the build modes in myfi.lpi: -dWPO in the WPO passes, -dDEBUG in
+  // Default and Windows Debug. Release builds show nothing.
+  {$IF defined(WPO)}
+  BuildTag = ' [WPO Build]';
+  {$ELSEIF defined(DEBUG)}
+  BuildTag = ' [Debug Build]';
+  {$ELSE}
+  BuildTag = '';
+  {$ENDIF}
+
+function MakeSpeed(AOwner: TWinControl; const ACaption, AHint: string; AClick: TNotifyEvent): TSpeedButton;
+begin
+  Result := TSpeedButton.Create(AOwner);
+  Result.Parent := AOwner;
+  Result.Caption := ACaption;
+  Result.Hint := AHint;
+  Result.ShowHint := True;
+  Result.Flat := True;
+  Result.OnClick := AClick;
+end;
 
 { ---------- construction ---------- }
 
@@ -211,37 +259,732 @@ begin
   OnKeyDown := @FormKeyDownEvent;
   OnCloseQuery := @FormCloseQueryEvent;
   OnMouseWheel := @FormMouseWheelEvent;
+  // Files dropped from other programs (Nautilus, the desktop, a browser).
+  AllowDropFiles := True;
+  OnDropFiles := @FormDropFilesEvent;
   Width := Settings.WinWidth;
   Height := Settings.WinHeight;
+  // The saved position is used only if the window would still be mostly on
+  // a screen (a monitor may have gone). Native Wayland toolkits ignore it.
+  if Settings.HasWinPos and PositionOnScreen(Settings.WinLeft, Settings.WinTop) then
+  begin
+    Position := poDesigned;
+    Left := Settings.WinLeft;
+    Top := Settings.WinTop;
+  end
+  else
+    Position := poDefault;
   if Settings.Maximized then WindowState := wsMaximized;
-  // Window position is not restored: Wayland does not let apps place windows.
-  Position := poDefault;
 end;
 
-destructor TMainForm.Destroy;
+function TMainForm.PositionOnScreen(ALeft, ATop: Integer): Boolean;
+var
+  I: Integer;
+  R, Overlap: TRect;
+begin
+  // At least a title bar's worth of the window must land on some monitor.
+  R := Rect(ALeft, ATop, ALeft + Settings.WinWidth, ATop + 40);
+  for I := 0 to Screen.MonitorCount - 1 do
+    if IntersectRect(Overlap, R, Screen.Monitors[I].WorkareaRect) and
+      (Overlap.Right - Overlap.Left >= 100) then
+      Exit(True);
+  Result := False;
+end;
+
+procedure TMainForm.ActAbout(Sender: TObject);
+begin
+  MessageDlg(AppTitle + ' ' + AppVersion + BuildTag + LineEnding + LineEnding +
+    'My file manager: dual-pane, Detail view, nothing hidden.' + LineEnding +
+    'Settings: ' + Settings.ConfigDir, mtInformation, [mbOK], 0);
+end;
+
+procedure TMainForm.ActAllFolderSizes(Sender: TObject);
+begin
+  if FCtxPane = nil then FCtxPane := ActivePane;
+  FCtxPane.SelectAll(False);
+  FCtxPane.CalculateFolderSizes(False);
+end;
+
+procedure TMainForm.ActBookmark(Sender: TObject);
+var
+  P: string;
+  Item: TFileItem;
+begin
+  if FCtxPane = nil then FCtxPane := ActivePane;
+  Item := FCtxPane.CursorItem;
+  // Tag 1: always the folder being shown, whatever is selected.
+  if not FCtxBackground and (Item <> nil) and Item.IsDir and (Sender <> nil) and
+    not ((Sender is TMenuItem) and (TMenuItem(Sender).Tag = 1)) then
+    P := FCtxPane.PathOf(Item)
+  else
+    P := FCtxPane.Dir;
+  FBookmarks.Load;          // pick up changes made in Nautilus meanwhile
+  if FBookmarks.IndexOfPath(P) >= 0 then
+  begin
+    FStatusLabel.Caption := 'Already bookmarked: ' + P;
+    Exit;
+  end;
+  FBookmarks.AddPath(P);
+  try
+    FBookmarks.Save;
+  except
+    on E: Exception do
+      MessageDlg('Could not save bookmarks: ' + E.Message, mtError, [mbOK], 0);
+  end;
+  RebuildPlaces;
+  FStatusLabel.Caption := 'Bookmarked: ' + P;
+end;
+
+procedure TMainForm.ActClipCopy(Sender: TObject);
+var
+  Paths: TStringList;
+begin
+  Paths := TargetPaths;
+  try
+    if Paths.Count > 0 then SetClipboardPaths(Paths, False);
+  finally
+    Paths.Free;
+  end;
+end;
+
+procedure TMainForm.ActClipCut(Sender: TObject);
+var
+  Paths: TStringList;
+begin
+  Paths := TargetPaths;
+  try
+    if Paths.Count > 0 then SetClipboardPaths(Paths, True);
+  finally
+    Paths.Free;
+  end;
+end;
+
+procedure TMainForm.ActCloseTab(Sender: TObject);
+begin
+  ActivePane.CloseTab;
+end;
+
+procedure TMainForm.ActCompress7z(Sender: TObject);
+begin
+  Compress('7z', False);
+end;
+
+procedure TMainForm.ActCompressDialog(Sender: TObject);
+begin
+  Compress('zip', True);
+end;
+
+procedure TMainForm.ActCompressZip(Sender: TObject);
+begin
+  Compress('zip', False);
+end;
+
+procedure TMainForm.ActCopyOther(Sender: TObject);
+var
+  Paths: TStringList;
+  Dest: string;
+begin
+  Paths := TargetPaths;
+  try
+    if Paths.Count = 0 then Exit;
+    Dest := FPanes[1 - FCtxPane.Index].Dir;
+    if not TextDialog('Copy', Format('Copy %d item(s) to:', [Paths.Count]), Dest) then Exit;
+    if not DirectoryExists(Dest) then
+    begin
+      MessageDlg('Folder not found: ' + Dest, mtError, [mbOK], 0);
+      Exit;
+    end;
+    QueueCopy(Paths, Dest, False);
+  finally
+    Paths.Free;
+  end;
+end;
+
+{ Tag of the menu item: 0 full path (ExpandFileName), 1 containing folder
+  (ExtractFilePath), 2 relative to the other pane's folder (ExtractRelativePath). }
+procedure TMainForm.ActCopyPath(Sender: TObject);
+var
+  Paths, Lines: TStringList;
+  Mode, I: Integer;
+  S, Base: string;
+begin
+  if FCtxPane = nil then FCtxPane := ActivePane;
+  Mode := 0;
+  if Sender is TMenuItem then Mode := TMenuItem(Sender).Tag;
+  if FCtxBackground then
+  begin
+    Clipboard.AsText := FCtxPane.Dir;
+    Exit;
+  end;
+  Paths := TargetPaths;
+  Lines := TStringList.Create;
+  try
+    Base := IncludeTrailingPathDelimiter(OtherPane.Dir);
+    for I := 0 to Paths.Count - 1 do
+    begin
+      case Mode of
+        1: S := ExtractFilePath(ExpandFileName(Paths[I]));
+        2: S := ExtractRelativePath(Base, ExpandFileName(Paths[I]));
+      else
+        S := ExpandFileName(Paths[I]);
+      end;
+      // Every selected item shares one folder: list it once.
+      if (Mode <> 1) or (Lines.IndexOf(S) < 0) then
+        Lines.Add(S);
+    end;
+    Lines.LineBreak := #10;
+    Clipboard.AsText := TrimRight(Lines.Text);
+  finally
+    Lines.Free;
+    Paths.Free;
+  end;
+end;
+
+procedure TMainForm.ActCustom(Sender: TObject);
+begin
+  RunCustom(TCustomAction(Settings.Actions[TMenuItem(Sender).Tag]));
+end;
+
+procedure TMainForm.ActDelete(Sender: TObject);
+var
+  Paths: TStringList;
+  J: TDeleteJob;
+begin
+  if FCtxPane = nil then FCtxPane := ActivePane;
+  Paths := TargetPaths;
+  try
+    if Paths.Count = 0 then Exit;
+    if not ConfirmListDialog('Delete permanently',
+      Format('Permanently delete %d item(s)? This cannot be undone.', [Paths.Count]),
+      Paths, 'Delete') then Exit;
+    J := TDeleteJob.Create;
+    J.Paths.Assign(Paths);
+    J.Title := Format('Delete %d item(s)', [Paths.Count]);
+    J.DevKey := StatDev(FCtxPane.Dir);
+    J.ResultDir := FCtxPane.Dir;
+    J.OnFinished := @JobFinished;
+    Jobs.Add(J);
+  finally
+    Paths.Free;
+  end;
+end;
+
+procedure TMainForm.ActExtractFolder(Sender: TObject);
+begin
+  Extract(emFolder);
+end;
+
+procedure TMainForm.ActExtractHere(Sender: TObject);
+begin
+  Extract(emHere);
+end;
+
+procedure TMainForm.ActExtractOther(Sender: TObject);
+begin
+  Extract(emOtherPane);
+end;
+
+procedure TMainForm.ActDesktopShortcut(Sender: TObject);
+var
+  Report: string;
+begin
+  if HaveShortcut and (QuestionDlg('Desktop shortcut',
+    'myfi already has a desktop shortcut.  Make it again?' + LineEnding + LineEnding +
+    ShortcutDescription, mtConfirmation,
+    [mrYes, 'Make it again', 'IsDefault', mrCancel, 'Cancel'], 0) <> mrYes) then
+    Exit;
+  if MakeShortcut(Report) then
+    MessageDlg('Desktop shortcut', 'The shortcut has been made.' + LineEnding + LineEnding +
+      Report, mtInformation, [mbOK], 0)
+  else
+    MessageDlg('Desktop shortcut', Report, mtError, [mbOK], 0);
+end;
+
+procedure TMainForm.ActFont(Sender: TObject);
+var
+  FontName: string;
+  FontSize: Integer;
+begin
+  FontName := Settings.FontName;
+  FontSize := Settings.FontSize;
+  if not AskFont(FontName, FontSize, Round(FBaseFontPt)) then
+    Exit;
+  Settings.FontName := FontName;
+  Settings.FontSize := FontSize;
+  ApplyZoom;
+  Invalidate;
+end;
+
+procedure TMainForm.ActFolderSize(Sender: TObject);
+begin
+  FCtxPane.CalculateFolderSizes(False);
+end;
+
+{ ---------- panes ---------- }
+
+function TMainForm.ActivePane: TFilePane;
+begin
+  Result := FPanes[FActive];
+end;
+
+procedure TMainForm.ActMoveOther(Sender: TObject);
+var
+  Paths: TStringList;
+  Dest: string;
+begin
+  Paths := TargetPaths;
+  try
+    if Paths.Count = 0 then Exit;
+    Dest := FPanes[1 - FCtxPane.Index].Dir;
+    if not TextDialog('Move', Format('Move %d item(s) to:', [Paths.Count]), Dest) then Exit;
+    if not DirectoryExists(Dest) then
+    begin
+      MessageDlg('Folder not found: ' + Dest, mtError, [mbOK], 0);
+      Exit;
+    end;
+    QueueCopy(Paths, Dest, True);
+  finally
+    Paths.Free;
+  end;
+end;
+
+procedure TMainForm.ActNewDocument(Sender: TObject);
+var
+  Idx: Integer;
+  Src, Dst: string;
+  InS, OutS: TFileStream;
+begin
+  if FCtxPane = nil then FCtxPane := ActivePane;
+  Idx := TMenuItem(Sender).Tag;
+  try
+    if Idx < 0 then
+    begin
+      Dst := UniqueName(FCtxPane.Dir, 'New document.txt');
+      TFileStream.Create(Dst, fmCreate).Free;
+    end
+    else
+    begin
+      Src := FCtxTemplates[Idx];
+      Dst := UniqueName(FCtxPane.Dir, ExtractFileName(Src));
+      InS := TFileStream.Create(Src, fmOpenRead or fmShareDenyNone);
+      try
+        OutS := TFileStream.Create(Dst, fmCreate);
+        try
+          OutS.CopyFrom(InS, 0);
+        finally
+          OutS.Free;
+        end;
+      finally
+        InS.Free;
+      end;
+    end;
+  except
+    on E: Exception do
+    begin
+      MessageDlg('Could not create the document: ' + E.Message, mtError, [mbOK], 0);
+      Exit;
+    end;
+  end;
+  FCtxPane.Reload;
+  FCtxPane.SelectName(ExtractFileName(Dst));
+  ActRename(nil);
+end;
+
+procedure TMainForm.ActNewFolder(Sender: TObject);
+var
+  FolderName: string;
+begin
+  if FCtxPane = nil then FCtxPane := ActivePane;
+  FolderName := 'New folder';
+  if not TextDialog('New folder', 'Folder name:', FolderName) then Exit;
+  FolderName := Trim(FolderName);
+  if FolderName = '' then Exit;
+  if not IsNameValid(FolderName) then
+  begin
+    MessageDlg('A name cannot contain ' + BadNameText + '.', mtError, [mbOK], 0);
+    Exit;
+  end;
+  if not MakeDir(CombinePath(FCtxPane.Dir, FolderName), &777) then
+    MessageDlg('Could not create the folder: ' + LastErrorText, mtError, [mbOK], 0)
+  else
+  begin
+    FCtxPane.Reload;
+    FCtxPane.SelectName(FolderName);
+  end;
+end;
+
+procedure TMainForm.ActNewTab(Sender: TObject);
+begin
+  ActivePane.NewTab;
+end;
+
+{ ---------- actions ---------- }
+
+procedure TMainForm.ActOpen(Sender: TObject);
+begin
+  if FCtxPane.CursorItem <> nil then PaneOpen(FCtxPane, FCtxPane.CursorItem);
+end;
+
+procedure TMainForm.ActOpenConfig(Sender: TObject);
+begin
+  ActivePane.Navigate(Settings.ConfigDir);
+end;
+
+procedure TMainForm.ActOpenNewTab(Sender: TObject);
+begin
+  FCtxPane.NewTab;
+end;
+
+procedure TMainForm.ActOpenOtherPane(Sender: TObject);
+var
+  Item: TFileItem;
+begin
+  Item := FCtxPane.CursorItem;
+  if (Item = nil) or not Item.IsDir then Exit;
+  FPanes[1 - FCtxPane.Index].Navigate(FCtxPane.PathOf(Item));
+  if not Settings.DualPane then DualClick(nil);
+end;
+
+procedure TMainForm.ActPaste(Sender: TObject);
+var
+  Paths: TStringList;
+  Cut: Boolean;
+begin
+  if FCtxPane = nil then FCtxPane := ActivePane;
+  Paths := TStringList.Create;
+  try
+    if not GetClipboardPaths(Paths, Cut) then Exit;
+    QueueCopy(Paths, FCtxPane.Dir, Cut);
+    if Cut then Clipboard.Clear;
+  finally
+    Paths.Free;
+  end;
+end;
+
+procedure TMainForm.ActProperties(Sender: TObject);
+var
+  P: string;
+begin
+  if FCtxPane = nil then FCtxPane := ActivePane;
+  if FCtxBackground or (FCtxPane.CursorItem = nil) then
+    P := FCtxPane.Dir
+  else
+    P := FCtxPane.PathOf(FCtxPane.CursorItem);
+  ShowProperties(P);
+  FCtxPane.CheckForChanges;
+end;
+
+procedure TMainForm.ActQuit(Sender: TObject);
+begin
+  Close;
+end;
+
+procedure TMainForm.ActRecent(Sender: TObject);
 var
   I: Integer;
 begin
-  FJobTimer.Enabled := False;
-  FWatchTimer.Enabled := False;
-  FreeAndNil(Jobs);
-  for I := 0 to FPlaces.Count - 1 do
-    TPlace(FPlaces[I]).Free;
-  FPlaces.Free;
-  FCtxTemplates.Free;
-  FBookmarks.Free;
-  inherited Destroy;
+  I := TMenuItem(Sender).Tag;
+  if (I >= 0) and (I < Settings.Recent.Count) then
+    ActivePane.Navigate(Settings.Recent[I]);
 end;
 
-function MakeSpeed(AOwner: TWinControl; const ACaption, AHint: string; AClick: TNotifyEvent): TSpeedButton;
+procedure TMainForm.ActReloadConfig(Sender: TObject);
 begin
-  Result := TSpeedButton.Create(AOwner);
-  Result.Parent := AOwner;
+  Settings.LoadKindsAndActions;
+  FPanes[0].Reload;
+  FPanes[1].Reload;
+  FStatusLabel.Caption := 'Reloaded kinds.ini and actions.ini.';
+end;
+
+procedure TMainForm.ActRemoveEmpty(Sender: TObject);
+var
+  Items: TList;
+  Roots: TStringList;
+  I: Integer;
+begin
+  Items := TargetItems;
+  Roots := TStringList.Create;
+  try
+    for I := 0 to Items.Count - 1 do
+      if TFileItem(Items[I]).IsDir and not TFileItem(Items[I]).IsLink then
+        Roots.Add(FCtxPane.PathOf(TFileItem(Items[I])));
+    if Roots.Count > 0 then
+      PruneEmpty(Roots, True, 'Inside the selected folder(s),');
+  finally
+    Roots.Free;
+    Items.Free;
+  end;
+end;
+
+procedure TMainForm.ActRemoveEmptyHere(Sender: TObject);
+var
+  Roots: TStringList;
+begin
+  if FCtxPane = nil then FCtxPane := ActivePane;
+  Roots := TStringList.Create;
+  try
+    Roots.Add(FCtxPane.Dir);
+    PruneEmpty(Roots, False, 'In ' + ExtractFileName(FCtxPane.Dir) + ',');
+  finally
+    Roots.Free;
+  end;
+end;
+
+procedure TMainForm.ActRename(Sender: TObject);
+var
+  Item: TFileItem;
+  NewName, OldPath, NewPath: string;
+begin
+  if FCtxPane = nil then FCtxPane := ActivePane;
+  Item := FCtxPane.CursorItem;
+  if Item = nil then Exit;
+  if not RenameDialog(Item.Name, NewName) then Exit;
+  if not IsNameValid(NewName) then
+  begin
+    MessageDlg('A name cannot contain ' + BadNameText + '.', mtError, [mbOK], 0);
+    Exit;
+  end;
+  if Settings.ConfirmExtChange and not Item.IsDir and (ExtOf(NewName) <> Item.Ext) then
+    if MessageDlg(Format('Change the extension from "%s" to "%s"?',
+         [IfThen(Item.Ext = '', '(none)', '.' + Item.Ext),
+          IfThen(ExtOf(NewName) = '', '(none)', '.' + ExtOf(NewName))]),
+         mtConfirmation, [mbYes, mbNo], 0) <> mrYes then Exit;
+  OldPath := FCtxPane.PathOf(Item);
+  NewPath := CombinePath(FCtxPane.Dir, NewName);
+  if (FileExists(NewPath) or DirectoryExists(NewPath)) and
+     (UTF8LowerCase(NewName) <> UTF8LowerCase(Item.Name)) then
+  begin
+    MessageDlg('"' + NewName + '" already exists here.', mtError, [mbOK], 0);
+    Exit;
+  end;
+  if not RenameEntry(OldPath, NewPath) then
+    MessageDlg('Rename failed: ' + LastErrorText, mtError, [mbOK], 0)
+  else
+  begin
+    FCtxPane.Reload;
+    FCtxPane.SelectName(NewName);
+  end;
+end;
+
+procedure TMainForm.ActShortcuts(Sender: TObject);
+var
+  SL: TStringList;
+begin
+  SL := TStringList.Create;
+  try
+    SL.Add('Tab              switch pane');
+    SL.Add('Enter            open');
+    SL.Add('Backspace        parent folder');
+    SL.Add('Alt+Left/Right   back / forward');
+    SL.Add('Alt+Up           parent folder');
+    SL.Add('Ctrl+L           edit path');
+    SL.Add('Insert           select and move down');
+    SL.Add('Ctrl+click       toggle selection;  Shift+click  range');
+    SL.Add('Ctrl+A / Esc     select all / none');
+    SL.Add('Space            folder size');
+    SL.Add('type letters     jump to matching name');
+    SL.Add('F2               rename (again: whole name)');
+    SL.Add('F3               single / dual pane');
+    SL.Add('F4               open in Terminal');
+    SL.Add('F5, Ctrl+R       refresh');
+    SL.Add('Shift+F5 / F6    copy / move to other pane (verified)');
+    SL.Add('drag and drop    move (same drive) or copy; Ctrl copies, Shift moves');
+    SL.Add('F7, Ctrl+Shift+N new folder');
+    SL.Add('F9               show / hide sidebar');
+    SL.Add('Del / Shift+Del  Trash / delete permanently');
+    SL.Add('Alt+Enter        properties');
+    SL.Add('Ctrl+C / X / V   copy / cut / paste (works with Nautilus)');
+    SL.Add('Ctrl+Shift+C     copy path');
+    SL.Add('Ctrl+D           bookmark folder');
+    SL.Add('Ctrl+T / W       new tab / close tab;  Ctrl+Tab next tab');
+    SL.Add('Ctrl+wheel, Ctrl+Num+/-, Ctrl+0   zoom');
+    ConfirmListDialog('Keyboard shortcuts', 'myfi keyboard shortcuts:', SL, 'OK');
+  finally
+    SL.Free;
+  end;
+end;
+
+procedure TMainForm.ActShowCopyLog(Sender: TObject);
+var
+  L: string;
+begin
+  L := Settings.ConfigFile('copy.log');
+  if FileExists(L) then
+    OpenWithDefault(L, '')
+  else
+    MessageDlg('No copies have been logged yet.', mtInformation, [mbOK], 0);
+end;
+
+procedure TMainForm.ActTerminal(Sender: TObject);
+var
+  D, Cmd: string;
+  Item: TFileItem;
+begin
+  if FCtxPane = nil then FCtxPane := ActivePane;
+  D := FCtxPane.Dir;
+  Item := FCtxPane.CursorItem;
+  // On a folder: that folder. On a file: its folder. On background: here.
+  if not FCtxBackground and (Item <> nil) and Item.IsDir then
+    D := FCtxPane.PathOf(Item);
+  Cmd := Settings.TerminalCommand;
+  if Pos('%d', Cmd) > 0 then
+    Cmd := StringReplace(Cmd, '%d', ShellQuote(D), [rfReplaceAll]);
+  LaunchShell(Cmd, D);
+end;
+
+procedure TMainForm.ActTestArchive(Sender: TObject);
+var
+  Paths: TStringList;
+  I: Integer;
+  J: TProcessJob;
+  Pw: string;
+  TopItems: TStringList;
+  Enc, NeedPw, Unsafe: Boolean;
+  Err: string;
+begin
+  Paths := TargetPaths;
+  TopItems := TStringList.Create;
+  try
+    for I := 0 to Paths.Count - 1 do
+    begin
+      Pw := '';
+      ListArchiveTop(Paths[I], '', TopItems, Enc, NeedPw, Unsafe, Err);
+      if NeedPw and not TextDialog(ExtractFileName(Paths[I]),
+        'This archive is encrypted. Password:', Pw, True) then Continue;
+      J := MakeTestJob(Paths[I], Pw);
+      J.OnFinished := @JobFinished;
+      Jobs.Add(J);
+    end;
+  finally
+    TopItems.Free;
+    Paths.Free;
+  end;
+end;
+
+procedure TMainForm.ActToggleSidebar(Sender: TObject);
+begin
+  Settings.ShowSidebar := not Settings.ShowSidebar;
+  DoLayout;
+end;
+
+procedure TMainForm.ActTrash(Sender: TObject);
+var
+  Paths: TStringList;
+  Err: string;
+begin
+  if FCtxPane = nil then FCtxPane := ActivePane;
+  if InTrash(FCtxPane.Dir) then
+  begin
+    ActDelete(Sender);    // already in Trash: the only way on is out
+    Exit;
+  end;
+  Paths := TargetPaths;
+  try
+    if Paths.Count = 0 then Exit;
+    if not TrashPaths(Paths, Err) then
+      MessageDlg('Could not move to ' + {$IFDEF WINDOWS}'the Recycle Bin'{$ELSE}'Trash'{$ENDIF} + ': ' + Err + LineEnding +
+        'Use Shift+Del to delete permanently.', mtError, [mbOK], 0);
+    FCtxPane.Reload;
+  finally
+    Paths.Free;
+  end;
+end;
+
+procedure TMainForm.ActZoomIn(Sender: TObject);
+begin
+  ZoomBy(1);
+end;
+
+procedure TMainForm.ActZoomOut(Sender: TObject);
+begin
+  ZoomBy(-1);
+end;
+
+procedure TMainForm.ActZoomReset(Sender: TObject);
+begin
+  ZoomBy(0);
+end;
+
+{ ---------- menus ---------- }
+
+function TMainForm.AddItem(AParent: TMenuItem; const ACaption: string; AHandler: TNotifyEvent;
+  const AShortcut: string; ATag: PtrInt): TMenuItem;
+begin
+  Result := TMenuItem.Create(AParent);
   Result.Caption := ACaption;
-  Result.Hint := AHint;
-  Result.ShowHint := True;
-  Result.Flat := True;
-  Result.OnClick := AClick;
+  Result.OnClick := AHandler;
+  Result.Tag := ATag;
+  // Shown for reference only: these popups are never attached to a control,
+  // so the keys themselves are handled in FormKeyDownEvent.
+  if AShortcut <> '' then
+    Result.ShortCut := TextToShortCut(AShortcut);
+  AParent.Add(Result);
+end;
+
+procedure TMainForm.AddSeparator(AParent: TMenuItem);
+begin
+  AddItem(AParent, '-', nil);
+end;
+
+{ ---------- layout ---------- }
+
+procedure TMainForm.ApplyZoom;
+begin
+  if Settings.FontName <> '' then
+    Font.Name := Settings.FontName
+  else
+    Font.Name := 'default';
+  if Settings.FontSize > 0 then
+    Font.Size := Max(6, Round(Settings.FontSize * Settings.Zoom))
+  else
+    Font.Size := Max(6, Round(FBaseFontPt * Settings.Zoom));
+  FEmptyLink.Font.Name := Font.Name;   // own font (colour, underline)
+  FEmptyLink.Font.Size := Font.Size;
+  Canvas.Font := Font;
+  FEm := Max(8, Canvas.TextHeight('Ag'));
+  FSidebar.ItemHeight := Round(FEm * 1.6);
+  DoLayout;
+end;
+
+{ ---------- top bar ---------- }
+
+procedure TMainForm.BackClick(Sender: TObject);
+begin
+  ActivePane.GoBack;
+  ActivePane.FocusGrid;
+end;
+
+procedure TMainForm.BuildAppMenu;
+var
+  Sub: TMenuItem;
+  I: Integer;
+begin
+  FAppMenu.Items.Clear;
+  FCtxPane := ActivePane;
+  AddItem(FAppMenu.Items, 'New tab', @ActNewTab, 'Ctrl+T');
+  AddItem(FAppMenu.Items, 'Close tab', @ActCloseTab, 'Ctrl+W');
+  AddItem(FAppMenu.Items, 'Single / dual pane', @DualClick, 'F3');
+  AddItem(FAppMenu.Items, 'Show / hide sidebar', @ActToggleSidebar, 'F9');
+  AddSeparator(FAppMenu.Items);
+  AddItem(FAppMenu.Items, 'Zoom in', @ActZoomIn).ShortCut := Menus.ShortCut(VK_ADD, [ssCtrl]);
+  AddItem(FAppMenu.Items, 'Zoom out', @ActZoomOut).ShortCut := Menus.ShortCut(VK_SUBTRACT, [ssCtrl]);
+  AddItem(FAppMenu.Items, 'Reset zoom', @ActZoomReset, 'Ctrl+0');
+  AddItem(FAppMenu.Items, 'Font…', @ActFont);
+  AddSeparator(FAppMenu.Items);
+  AddItem(FAppMenu.Items, 'Calculate all folder sizes here', @ActAllFolderSizes);
+  AddItem(FAppMenu.Items, 'Remove empty folders here…', @ActRemoveEmptyHere);
+  Sub := AddItem(FAppMenu.Items, 'Recent folders', nil);
+  for I := 0 to Settings.Recent.Count - 1 do
+    AddItem(Sub, Settings.Recent[I], @ActRecent, '', I);
+  AddSeparator(FAppMenu.Items);
+  AddItem(FAppMenu.Items, 'Open settings folder', @ActOpenConfig);
+  AddItem(FAppMenu.Items, 'Reload Kinds and actions', @ActReloadConfig);
+  AddItem(FAppMenu.Items, 'Show copy log', @ActShowCopyLog);
+  AddItem(FAppMenu.Items, 'Create desktop shortcut…', @ActDesktopShortcut);
+  AddSeparator(FAppMenu.Items);
+  AddItem(FAppMenu.Items, 'Keyboard shortcuts', @ActShortcuts);
+  AddItem(FAppMenu.Items, 'About myfi', @ActAbout);
+  AddItem(FAppMenu.Items, 'Quit', @ActQuit);
 end;
 
 procedure TMainForm.BuildUI;
@@ -251,17 +994,33 @@ begin
   FTopBar := TPanel.Create(Self);
   FTopBar.Parent := Self;
   FTopBar.BevelOuter := bvNone;
+  {$IFDEF WINDOWS}
+  // Windows UI fonts carry the WGL4 symbols only; GDI does not borrow others.
+  FMenuBtn := MakeSpeed(FTopBar, '≡', 'Menu', @MenuBtnClick);
+  FBackBtn := MakeSpeed(FTopBar, '◄', 'Back (Alt+Left)', @BackClick);
+  FFwdBtn := MakeSpeed(FTopBar, '►', 'Forward (Alt+Right)', @FwdClick);
+  FUpBtn := MakeSpeed(FTopBar, '▲', 'Up (Backspace)', @UpClick);
+  FDualBtn := MakeSpeed(FTopBar, '║', 'Single / dual pane (F3)', @DualClick);
+  {$ELSE}
   FMenuBtn := MakeSpeed(FTopBar, '☰', 'Menu', @MenuBtnClick);
   FBackBtn := MakeSpeed(FTopBar, '◀', 'Back (Alt+Left)', @BackClick);
   FFwdBtn := MakeSpeed(FTopBar, '▶', 'Forward (Alt+Right)', @FwdClick);
   FUpBtn := MakeSpeed(FTopBar, '▲', 'Up (Backspace)', @UpClick);
   FDualBtn := MakeSpeed(FTopBar, '◫', 'Single / dual pane (F3)', @DualClick);
+  {$ENDIF}
 
   FSidebar := TListBox.Create(Self);
   FSidebar.Parent := Self;
   FSidebar.Style := lbOwnerDrawFixed;
   FSidebar.OnDrawItem := @SidebarDrawItem;
   FSidebar.OnMouseUp := @SidebarMouseUp;
+  FSidebar.OnDragOver := @SidebarDragOver;
+  FSidebar.OnDragDrop := @SidebarDragDrop;
+  FSideDrop := -1;
+  FDragOutTimer := TTimer.Create(Self);
+  FDragOutTimer.Enabled := False;
+  FDragOutTimer.Interval := 40;
+  FDragOutTimer.OnTimer := @DragOutTimerTick;
   FSidebar.TabStop := False;
   FSidebar.BorderStyle := bsNone;
 
@@ -274,6 +1033,10 @@ begin
     FPanes[I].OnOpen := @PaneOpen;
     FPanes[I].OnMenu := @PaneMenu;
     FPanes[I].OnZoom := @PaneZoom;
+    FPanes[I].Grid.OnStartDrag := @GridStartDrag;
+    FPanes[I].Grid.OnEndDrag := @GridEndDrag;
+    FPanes[I].Grid.OnDragOver := @GridDragOver;
+    FPanes[I].Grid.OnDragDrop := @GridDragDrop;
   end;
 
   FDivider := TPanel.Create(Self);
@@ -347,50 +1110,124 @@ begin
   FWatchTimer.OnTimer := @WatchTimerTick;
 end;
 
-procedure TMainForm.FormShowEvent(Sender: TObject);
+procedure TMainForm.CancelClick(Sender: TObject);
 var
   I: Integer;
-  StartDir: string;
 begin
-  if FShown then Exit;
-  FShown := True;
-  ApplyZoom;
-  for I := 0 to 1 do
-    FPanes[I].LoadTabs(Settings.Panes[I].Tabs, Settings.Panes[I].ActiveTab);
-  StartDir := '';
-  if ParamCount >= 1 then
+  if (FJobsList.ItemIndex >= 0) and (FJobsList.ItemIndex < Jobs.Count) then
+    Jobs.Job(FJobsList.ItemIndex).CancelRequested := True
+  else if MessageDlg('Cancel all jobs?', mtConfirmation, [mbYes, mbNo], 0) = mrYes then
+    for I := 0 to Jobs.Count - 1 do
+      Jobs.Job(I).CancelRequested := True;
+end;
+
+procedure TMainForm.ClearClick(Sender: TObject);
+begin
+  Jobs.ClearFinished;
+  DoLayout;
+end;
+
+procedure TMainForm.Compress(const AFormat: string; AAskOptions: Boolean);
+var
+  Items: TList;
+  Names: TStringList;
+  Opts: TCompressOptions;
+  Base, E: string;
+  I: Integer;
+  J: TProcessJob;
+begin
+  if Find7z = '' then
   begin
-    StartDir := ExpandFileName(ParamStr(1));
-    if FileExists(StartDir) and not DirectoryExists(StartDir) then
-      FPanes[Settings.ActivePane].Navigate(ExtractFileDir(StartDir), True, ExtractFileName(StartDir))
-    else if DirectoryExists(StartDir) then
-      FPanes[Settings.ActivePane].Navigate(StartDir);
+    MessageDlg('The 7z command was not found. Install it with: sudo apt install 7zip',
+      mtError, [mbOK], 0);
+    Exit;
   end;
-  RebuildPlaces;
-  SetActivePane(Settings.ActivePane);
-  DoLayout;
-  ActivePane.FocusGrid;
+  Items := TargetItems;
+  Names := TStringList.Create;
+  try
+    if Items.Count = 0 then Exit;
+    for I := 0 to Items.Count - 1 do
+      Names.Add(TFileItem(Items[I]).Name);
+    if Items.Count = 1 then
+    begin
+      if TFileItem(Items[0]).IsDir then Base := TFileItem(Items[0]).Name
+      else SplitExt(TFileItem(Items[0]).Name, Base, E);
+    end
+    else
+      Base := ExtractFileName(FCtxPane.Dir);
+    if Base = '' then Base := 'archive';
+    Opts.Format := AFormat;
+    Opts.Level := 5;
+    Opts.Password := '';
+    Opts.SplitSize := '';
+    Opts.ArchiveName := ExtractFileName(UniqueName(FCtxPane.Dir, Base + '.' + AFormat));
+    if AAskOptions and not CompressDialog(Opts) then Exit;
+    if FileExists(CombinePath(FCtxPane.Dir, Opts.ArchiveName)) then
+      Opts.ArchiveName := ExtractFileName(UniqueName(FCtxPane.Dir, Opts.ArchiveName));
+    J := MakeCompressJob(FCtxPane.Dir, Names, Opts);
+    J.ResultDir := FCtxPane.Dir;
+    J.ResultName := Opts.ArchiveName;
+    J.OnFinished := @JobFinished;
+    Jobs.Add(J);
+  finally
+    Names.Free;
+    Items.Free;
+  end;
 end;
 
-{ ---------- layout ---------- }
-
-procedure TMainForm.ApplyZoom;
+function TMainForm.CustomApplies(AAction: TCustomAction; AItems: TList; ABackground: Boolean): Boolean;
+var
+  Item: TFileItem;
+  Exts: TStringList;
+  I: Integer;
 begin
-  Font.Size := Max(6, Round(FBaseFontPt * Settings.Zoom));
-  FEmptyLink.Font.Size := Font.Size;   // own font (colour, underline)
-  Canvas.Font := Font;
-  FEm := Max(8, Canvas.TextHeight('Ag'));
-  FSidebar.ItemHeight := Round(FEm * 1.6);
-  DoLayout;
-end;
-
-procedure TMainForm.ZoomBy(ADelta: Integer);
-begin
-  if ADelta = 0 then
-    Settings.ZoomStep := 0
+  if ABackground then Exit(atBackground in AAction.Targets);
+  if AItems.Count > 1 then
+    Result := atMulti in AAction.Targets
   else
-    Settings.ZoomStep := EnsureRange(Settings.ZoomStep + ADelta, -6, 12);
-  ApplyZoom;
+  begin
+    Item := TFileItem(AItems[0]);
+    if Item.IsDir then Result := atFolder in AAction.Targets
+    else Result := atFile in AAction.Targets;
+  end;
+  if Result and (AAction.Extensions <> '') then
+  begin
+    Exts := TStringList.Create;
+    try
+      Exts.Delimiter := ',';
+      Exts.StrictDelimiter := True;
+      Exts.DelimitedText := StringReplace(AAction.Extensions, ' ', '', [rfReplaceAll]);
+      for I := 0 to AItems.Count - 1 do
+        if TFileItem(AItems[I]).IsDir or (Exts.IndexOf(TFileItem(AItems[I]).Ext) < 0) then
+          Exit(False);
+    finally
+      Exts.Free;
+    end;
+  end;
+end;
+
+procedure TMainForm.DividerMouseDown(Sender: TObject; Button: TMouseButton; Shift: TShiftState; X, Y: Integer);
+begin
+  if Button = mbLeft then FDragging := True;
+end;
+
+procedure TMainForm.DividerMouseMove(Sender: TObject; Shift: TShiftState; X, Y: Integer);
+var
+  P: TPoint;
+  X0, Avail: Integer;
+begin
+  if not FDragging then Exit;
+  P := ScreenToClient(Mouse.CursorPos);
+  X0 := FPanes[0].Left;
+  Avail := FPanes[1].Left + FPanes[1].Width - X0 - FDivider.Width;
+  if Avail <= 0 then Exit;
+  Settings.SplitRatio := EnsureRange((P.X - X0) / Avail, 0.15, 0.85);
+  DoLayout;
+end;
+
+procedure TMainForm.DividerMouseUp(Sender: TObject; Button: TMouseButton; Shift: TShiftState; X, Y: Integer);
+begin
+  FDragging := False;
 end;
 
 procedure TMainForm.DoLayout;
@@ -476,681 +1313,6 @@ begin
   if Assigned(FPanes[0]) then UpdateStatus;
 end;
 
-procedure TMainForm.FormResize(Sender: TObject);
-begin
-  if WindowState <> wsMaximized then
-  begin
-    Settings.WinWidth := Width;
-    Settings.WinHeight := Height;
-  end;
-  DoLayout;
-end;
-
-procedure TMainForm.DividerMouseDown(Sender: TObject; Button: TMouseButton; Shift: TShiftState; X, Y: Integer);
-begin
-  if Button = mbLeft then FDragging := True;
-end;
-
-procedure TMainForm.DividerMouseMove(Sender: TObject; Shift: TShiftState; X, Y: Integer);
-var
-  P: TPoint;
-  X0, Avail: Integer;
-begin
-  if not FDragging then Exit;
-  P := ScreenToClient(Mouse.CursorPos);
-  X0 := FPanes[0].Left;
-  Avail := FPanes[1].Left + FPanes[1].Width - X0 - FDivider.Width;
-  if Avail <= 0 then Exit;
-  Settings.SplitRatio := EnsureRange((P.X - X0) / Avail, 0.15, 0.85);
-  DoLayout;
-end;
-
-procedure TMainForm.DividerMouseUp(Sender: TObject; Button: TMouseButton; Shift: TShiftState; X, Y: Integer);
-begin
-  FDragging := False;
-end;
-
-{ ---------- panes ---------- }
-
-function TMainForm.ActivePane: TFilePane;
-begin
-  Result := FPanes[FActive];
-end;
-
-function TMainForm.OtherPane: TFilePane;
-begin
-  Result := FPanes[1 - FActive];
-end;
-
-procedure TMainForm.SetActivePane(AIndex: Integer);
-begin
-  FActive := AIndex and 1;
-  Settings.ActivePane := FActive;
-  FPanes[FActive].SetActive(True);
-  FPanes[1 - FActive].SetActive(False);
-  if not FDualEffective then DoLayout;
-  FSidebar.Invalidate;
-  UpdateStatus;
-end;
-
-procedure TMainForm.PaneActivate(Sender: TObject);
-begin
-  if Sender = FPanes[0] then SetActivePane(0) else SetActivePane(1);
-end;
-
-procedure TMainForm.PaneChange(Sender: TObject);
-begin
-  if Sender = ActivePane then
-  begin
-    UpdateStatus;
-    FSidebar.Invalidate;
-    Caption := ExtractFileName(ActivePane.Dir) + ' — ' + AppTitle;
-  end;
-end;
-
-procedure TMainForm.PaneZoom(APane: TFilePane; ADelta: Integer);
-begin
-  ZoomBy(ADelta);
-end;
-
-procedure TMainForm.FormMouseWheelEvent(Sender: TObject; Shift: TShiftState; WheelDelta: Integer;
-  MousePos: TPoint; var Handled: Boolean);
-begin
-  if ssCtrl in Shift then
-  begin
-    ZoomBy(Sign(WheelDelta));
-    Handled := True;
-  end;
-end;
-
-procedure TMainForm.PaneOpen(APane: TFilePane; AItem: TFileItem);
-begin
-  if AItem.IsDir then
-    APane.Navigate(APane.PathOf(AItem))
-  else
-    LaunchDetached('xdg-open', [APane.PathOf(AItem)], APane.Dir);
-end;
-
-procedure TMainForm.UpdateStatus;
-var
-  P: TFilePane;
-  N: Integer;
-  FreeB, TotalB: Int64;
-begin
-  if (FStatusLabel = nil) or (FPanes[FActive] = nil) then Exit;
-  P := ActivePane;
-  FStatusLabel.Caption := P.StatusText;
-  N := P.EmptyFolderCount;
-  if N > 0 then
-    FEmptyLink.Caption := Format('%d empty folder%s here — Remove', [N, IfThen(N = 1, '', 's')])
-  else
-    FEmptyLink.Caption := '';
-  if (P.Dir <> '') and FreeSpaceInfo(P.Dir, FreeB, TotalB) then
-    FFreeLabel.Caption := FormatSize(FreeB) + ' free of ' + FormatSize(TotalB)
-  else
-    FFreeLabel.Caption := '';
-  LayoutStatus;
-end;
-
-procedure TMainForm.LayoutStatus;
-var
-  W, H, Pad, FreeW, LinkW, StatW, N: Integer;
-begin
-  if FEm <= 0 then Exit;
-  Canvas.Font := Font;
-  W := FStatusBar.ClientWidth;
-  H := FStatusBar.ClientHeight;
-  Pad := Max(2, FEm div 2);
-  FreeW := Canvas.TextWidth(FFreeLabel.Caption) + Pad;
-  LinkW := 0;
-  if FEmptyLink.Caption <> '' then
-  begin
-    LinkW := Canvas.TextWidth(FEmptyLink.Caption) + Pad;
-    // Narrow window: shorten the link before squeezing the counts.
-    if W - FreeW - LinkW - Canvas.TextWidth(FStatusLabel.Caption) - 3 * Pad < 0 then
-    begin
-      N := ActivePane.EmptyFolderCount;
-      FEmptyLink.Caption := Format('%d empty — Remove', [N]);
-      LinkW := Canvas.TextWidth(FEmptyLink.Caption) + Pad;
-    end;
-  end;
-  StatW := Max(0, W - FreeW - LinkW - 3 * Pad);
-  FStatusLabel.SetBounds(Pad, 0, StatW, H);
-  FEmptyLink.SetBounds(Pad * 2 + StatW, 0, LinkW, H);
-  FFreeLabel.SetBounds(W - FreeW - Pad, 0, FreeW, H);
-end;
-
-procedure TMainForm.WatchTimerTick(Sender: TObject);
-var
-  I: Integer;
-begin
-  for I := 0 to 1 do
-    if FPanes[I].Visible or (I = FActive) then
-      FPanes[I].CheckForChanges;
-end;
-
-procedure TMainForm.RefreshPanesFor(const ADir: string);
-var
-  I: Integer;
-begin
-  for I := 0 to 1 do
-    if (ADir = '') or (FPanes[I].Dir = NormalizeDir(ADir)) or
-       PathIsUnder(FPanes[I].Dir, NormalizeDir(ADir)) or
-       PathIsUnder(NormalizeDir(ADir), FPanes[I].Dir) then
-      FPanes[I].CheckForChanges;
-end;
-
-{ ---------- sidebar ---------- }
-
-procedure TMainForm.RebuildPlaces;
-
-  procedure Add(AKind: TPlaceKind; const ACaption, APath: string; ABookmark: Integer = -1);
-  var
-    P: TPlace;
-  begin
-    P := TPlace.Create;
-    P.Kind := AKind;
-    P.Caption := ACaption;
-    P.Path := APath;
-    P.BookmarkIndex := ABookmark;
-    FPlaces.Add(P);
-  end;
-
-const
-  Keys: array[0..5] of string = ('DESKTOP', 'DOCUMENTS', 'DOWNLOAD', 'MUSIC', 'PICTURES', 'VIDEOS');
-var
-  I: Integer;
-  Xdg, Mounts: TStringList;
-  D, Line, Gvfs: string;
-  Parts: TStringArray;
-  SR: TSearchRec;
-begin
-  for I := 0 to FPlaces.Count - 1 do
-    TPlace(FPlaces[I]).Free;
-  FPlaces.Clear;
-  Add(plHeader, 'Places', '');
-  Add(plPlace, 'Home', HomeDir);
-  Xdg := XdgUserDirs;
-  try
-    for I := Low(Keys) to High(Keys) do
-    begin
-      D := Xdg.Values[Keys[I]];
-      if (D <> '') and DirectoryExists(D) then
-        Add(plPlace, ExtractFileName(D), D);
-    end;
-  finally
-    Xdg.Free;
-  end;
-  D := CombinePath(HomeDir, '.local/share/Trash/files');
-  if DirectoryExists(D) then Add(plPlace, 'Trash', D);
-  Add(plPlace, 'Computer', PathDelim);
-
-  if FBookmarks.Count > 0 then
-  begin
-    Add(plHeader, 'Bookmarks', '');
-    for I := 0 to FBookmarks.Count - 1 do
-      Add(plBookmark, FBookmarks[I].DisplayName, FBookmarks[I].LocalPath, I);
-  end;
-
-  Mounts := TStringList.Create;
-  try
-    try
-      Mounts.LoadFromFile('/proc/self/mounts');
-    except
-      Mounts.Clear;
-    end;
-    D := '';
-    for I := 0 to Mounts.Count - 1 do
-    begin
-      Line := Mounts[I];
-      Parts := Line.Split([' ']);
-      if Length(Parts) < 2 then Continue;
-      D := StringReplace(Parts[1], '\040', ' ', [rfReplaceAll]);
-      if PathIsUnder(D, '/media') or PathIsUnder(D, '/run/media') or
-         (PathIsUnder(D, '/mnt') and (D <> '/mnt')) then
-      begin
-        if (FPlaces.Count = 0) or (TPlace(FPlaces[FPlaces.Count - 1]).Kind <> plDrive) then
-          Add(plHeader, 'Drives', '');
-        Add(plDrive, ExtractFileName(D), D);
-      end;
-    end;
-  finally
-    Mounts.Free;
-  end;
-  // Network locations mounted by GNOME (sftp, smb …) appear here as folders.
-  Gvfs := '/run/user/' + IntToStr(FpGetuid) + '/gvfs';
-  if FindFirst(CombinePath(Gvfs, '*'), faDirectory, SR) = 0 then
-  try
-    repeat
-      if (SR.Name = '.') or (SR.Name = '..') then Continue;
-      if TPlace(FPlaces[FPlaces.Count - 1]).Kind <> plDrive then
-        Add(plHeader, 'Drives', '');
-      Add(plDrive, StringReplace(SR.Name, '%20', ' ', [rfReplaceAll]), CombinePath(Gvfs, SR.Name));
-    until FindNext(SR) <> 0;
-  finally
-    FindClose(SR);
-  end;
-
-  FSidebar.Items.BeginUpdate;
-  try
-    FSidebar.Items.Clear;
-    for I := 0 to FPlaces.Count - 1 do
-      FSidebar.Items.AddObject(TPlace(FPlaces[I]).Caption, TObject(FPlaces[I]));
-  finally
-    FSidebar.Items.EndUpdate;
-  end;
-end;
-
-procedure TMainForm.SidebarDrawItem(Control: TWinControl; Index: Integer; ARect: TRect;
-  State: TOwnerDrawState);
-var
-  C: TCanvas;
-  P: TPlace;
-  Current: Boolean;
-  TS: TTextStyle;
-begin
-  C := FSidebar.Canvas;
-  P := TPlace(FSidebar.Items.Objects[Index]);
-  Current := (P.Kind <> plHeader) and (P.Path <> '') and (ActivePane <> nil) and
-    (ActivePane.Dir = P.Path);
-  if Current then
-  begin
-    C.Brush.Color := clHighlight;
-    C.Font.Color := clHighlightText;
-  end
-  else
-  begin
-    C.Brush.Color := clWindow;
-    C.Font.Color := clWindowText;
-  end;
-  C.FillRect(ARect);
-  TS := C.TextStyle;
-  TS.Layout := tlCenter;
-  TS.SingleLine := True;
-  TS.EndEllipsis := True;
-  TS.Clipping := True;
-  if P.Kind = plHeader then
-  begin
-    C.Font.Style := [fsBold];
-    C.Font.Color := TColor(BlendColorRGB(ColorToRGB(clWindow), ColorToRGB(clWindowText), 0.55));
-    C.TextRect(ARect, ARect.Left + FEm div 2, ARect.Top, UTF8UpperCase(P.Caption), TS);
-    C.Font.Style := [];
-  end
-  else
-  begin
-    if (P.Kind = plBookmark) and (P.Path = '') then
-      C.Font.Color := TColor(BlendColorRGB(ColorToRGB(clWindow), ColorToRGB(clWindowText), 0.55));
-    C.TextRect(ARect, ARect.Left + FEm + FEm div 2, ARect.Top, P.Caption, TS);
-  end;
-end;
-
-procedure TMainForm.SidebarMouseUp(Sender: TObject; Button: TMouseButton; Shift: TShiftState; X, Y: Integer);
-var
-  I: Integer;
-  P: TPlace;
-  Pt: TPoint;
-begin
-  I := FSidebar.ItemAtPos(Point(X, Y), True);
-  if I < 0 then Exit;
-  P := TPlace(FSidebar.Items.Objects[I]);
-  if P.Kind = plHeader then Exit;
-  FSideIndex := I;
-  if Button = mbRight then
-  begin
-    FSideMenu.Items[1].Visible := P.Kind = plBookmark;
-    FSideMenu.Items[2].Visible := P.Kind = plBookmark;
-    FSideMenu.Items[3].Visible := P.Kind = plBookmark;
-    FSideMenu.Items[4].Visible := P.Kind = plBookmark;
-    FSideMenu.Items[5].Visible := P.Kind = plBookmark;
-    Pt := FSidebar.ClientToScreen(Point(X, Y));
-    FSideMenu.PopUp(Pt.X, Pt.Y);
-  end
-  else if Button = mbLeft then
-    SideOpen(nil);
-end;
-
-procedure TMainForm.SideOpen(Sender: TObject);
-var
-  P: TPlace;
-begin
-  if (FSideIndex < 0) or (FSideIndex >= FSidebar.Items.Count) then Exit;
-  P := TPlace(FSidebar.Items.Objects[FSideIndex]);
-  if P.Path = '' then
-  begin
-    MessageDlg('This bookmark points to a network location (' +
-      FBookmarks[P.BookmarkIndex].URI + '). Open it once in Nautilus or with "gio mount" ' +
-      'and it will appear under Drives.', mtInformation, [mbOK], 0);
-    Exit;
-  end;
-  ActivePane.Navigate(P.Path);
-  ActivePane.FocusGrid;
-end;
-
-procedure TMainForm.SideRename(Sender: TObject);
-var
-  P: TPlace;
-  S: string;
-begin
-  P := TPlace(FSidebar.Items.Objects[FSideIndex]);
-  if P.Kind <> plBookmark then Exit;
-  S := FBookmarks[P.BookmarkIndex].DisplayName;
-  if TextDialog('Rename bookmark', 'Label:', S) then
-  begin
-    FBookmarks[P.BookmarkIndex].Caption := Trim(S);
-    FBookmarks.Save;
-    RebuildPlaces;
-  end;
-end;
-
-procedure TMainForm.SideRemove(Sender: TObject);
-var
-  P: TPlace;
-begin
-  P := TPlace(FSidebar.Items.Objects[FSideIndex]);
-  if P.Kind <> plBookmark then Exit;
-  FBookmarks.Delete(P.BookmarkIndex);
-  FBookmarks.Save;
-  RebuildPlaces;
-end;
-
-procedure TMainForm.SideMoveUp(Sender: TObject);
-var
-  P: TPlace;
-begin
-  P := TPlace(FSidebar.Items.Objects[FSideIndex]);
-  if P.Kind <> plBookmark then Exit;
-  FBookmarks.Move(P.BookmarkIndex, -1);
-  FBookmarks.Save;
-  RebuildPlaces;
-end;
-
-procedure TMainForm.SideMoveDown(Sender: TObject);
-var
-  P: TPlace;
-begin
-  P := TPlace(FSidebar.Items.Objects[FSideIndex]);
-  if P.Kind <> plBookmark then Exit;
-  FBookmarks.Move(P.BookmarkIndex, 1);
-  FBookmarks.Save;
-  RebuildPlaces;
-end;
-
-{ ---------- jobs ---------- }
-
-procedure TMainForm.JobsChanged(Sender: TObject);
-begin
-  UpdateJobsPanel;
-  if Min(Jobs.Count, 4) <> FLastJobCount then
-  begin
-    FLastJobCount := Min(Jobs.Count, 4);
-    DoLayout;     // the panel grows with the queue, up to four rows
-  end;
-  FJobTimer.Enabled := Jobs.ActiveCount > 0;
-end;
-
-procedure TMainForm.JobTimerTick(Sender: TObject);
-begin
-  UpdateJobsPanel;
-  if Jobs.ActiveCount = 0 then FJobTimer.Enabled := False;
-end;
-
-procedure TMainForm.UpdateJobsPanel;
-const
-  Marks: array[TJobState] of string = ('…', '▶', '✓', '✗', '—');
-var
-  I, Sel: Integer;
-  J: TJob;
-  S: string;
-  Lines: TStringList;
-begin
-  Lines := TStringList.Create;
-  try
-    for I := 0 to Jobs.Count - 1 do
-    begin
-      J := Jobs.Job(I);
-      S := Marks[J.State] + '  ' + J.Title;
-      if J.Paused and (J.State = jsRunning) then S := '⏸  ' + J.Title;
-      if J.State = jsRunning then
-      begin
-        if J.ProgressText <> '' then S := S + '  —  ' + J.ProgressText;
-        if J.Detail <> '' then S := S + '  —  ' + J.Detail;
-      end
-      else if J.State = jsFailed then
-        S := S + Format('  —  %d problem(s); double-click for details', [J.Errors.Count])
-      else if J.State = jsQueued then
-        S := S + '  —  waiting for the drive';
-      Lines.Add(S);
-    end;
-    Sel := FJobsList.ItemIndex;
-    if FJobsList.Items.Text <> Lines.Text then
-    begin
-      FJobsList.Items.Assign(Lines);
-      if Sel < FJobsList.Items.Count then FJobsList.ItemIndex := Sel;
-    end;
-  finally
-    Lines.Free;
-  end;
-end;
-
-procedure TMainForm.JobFinished(AJob: TJob);
-var
-  Msg: string;
-  I: Integer;
-begin
-  if AJob.ResultDir <> '' then
-  begin
-    RefreshPanesFor(AJob.ResultDir);
-    if (AJob.ResultName <> '') and (ActivePane.Dir = NormalizeDir(AJob.ResultDir)) then
-      ActivePane.SelectName(AJob.ResultName)
-    else if (AJob.ResultName <> '') and (OtherPane.Dir = NormalizeDir(AJob.ResultDir)) then
-      OtherPane.SelectName(AJob.ResultName);
-  end;
-  RefreshPanesFor('');
-  if AJob.State = jsFailed then
-  begin
-    Msg := AJob.Title + ' finished with problems:' + LineEnding + LineEnding;
-    for I := 0 to Min(AJob.Errors.Count, 12) - 1 do
-      Msg := Msg + AJob.Errors[I] + LineEnding;
-    if AJob.Errors.Count > 12 then
-      Msg := Msg + Format('… and %d more.', [AJob.Errors.Count - 12]);
-    MessageDlg(Msg, mtWarning, [mbOK], 0);
-  end;
-  if (AJob is TCopyJob) and TCopyJob(AJob).IsMove and (AJob.State in [jsDone, jsFailed]) then
-    OfferEmptySourceRemoval(TCopyJob(AJob).MovedFrom);
-end;
-
-function TMainForm.JobConflict(AJob: TJob; const ADest: string; out AApplyToAll: Boolean): TConflictChoice;
-begin
-  Result := ConflictDialog(ADest, AApplyToAll);
-end;
-
-procedure TMainForm.JobsDblClick(Sender: TObject);
-var
-  J: TJob;
-begin
-  if (FJobsList.ItemIndex < 0) or (FJobsList.ItemIndex >= Jobs.Count) then Exit;
-  J := Jobs.Job(FJobsList.ItemIndex);
-  if J.Errors.Count > 0 then
-    ConfirmListDialog(J.Title, 'Problems reported:', J.Errors, 'OK');
-end;
-
-procedure TMainForm.PauseClick(Sender: TObject);
-var
-  I: Integer;
-  AnyPaused: Boolean;
-begin
-  if (FJobsList.ItemIndex >= 0) and (FJobsList.ItemIndex < Jobs.Count) then
-    Jobs.Job(FJobsList.ItemIndex).Paused := not Jobs.Job(FJobsList.ItemIndex).Paused
-  else
-  begin
-    AnyPaused := False;
-    for I := 0 to Jobs.Count - 1 do
-      if Jobs.Job(I).Paused then AnyPaused := True;
-    for I := 0 to Jobs.Count - 1 do
-      Jobs.Job(I).Paused := not AnyPaused;
-  end;
-  UpdateJobsPanel;
-end;
-
-procedure TMainForm.CancelClick(Sender: TObject);
-var
-  I: Integer;
-begin
-  if (FJobsList.ItemIndex >= 0) and (FJobsList.ItemIndex < Jobs.Count) then
-    Jobs.Job(FJobsList.ItemIndex).CancelRequested := True
-  else if MessageDlg('Cancel all jobs?', mtConfirmation, [mbYes, mbNo], 0) = mrYes then
-    for I := 0 to Jobs.Count - 1 do
-      Jobs.Job(I).CancelRequested := True;
-end;
-
-procedure TMainForm.ClearClick(Sender: TObject);
-begin
-  Jobs.ClearFinished;
-  DoLayout;
-end;
-
-{ ---------- keyboard ---------- }
-
-procedure TMainForm.FormKeyDownEvent(Sender: TObject; var Key: Word; Shift: TShiftState);
-var
-  InGrid: Boolean;
-  SC: TShortCut;
-  I: Integer;
-  A: TCustomAction;
-begin
-  // Zoom works everywhere.
-  if (ssCtrl in Shift) and ((Key = VK_ADD) or (Key = VK_OEM_PLUS)) then
-  begin
-    ZoomBy(1); Key := 0; Exit;
-  end;
-  if (ssCtrl in Shift) and ((Key = VK_SUBTRACT) or (Key = VK_OEM_MINUS)) then
-  begin
-    ZoomBy(-1); Key := 0; Exit;
-  end;
-  if (Shift = [ssCtrl]) and ((Key = VK_0) or (Key = VK_NUMPAD0)) then
-  begin
-    ZoomBy(0); Key := 0; Exit;
-  end;
-  if (Shift = [ssCtrl]) and (Key = VK_L) then
-  begin
-    ActivePane.FocusPath; Key := 0; Exit;
-  end;
-
-  InGrid := (ActiveControl = FPanes[0].Grid) or (ActiveControl = FPanes[1].Grid);
-  if not InGrid then Exit;   // typing in the path bar is left alone
-
-  FCtxPane := ActivePane;
-  FCtxBackground := False;
-  case Key of
-    VK_TAB:
-      if Shift = [] then
-      begin
-        if FDualEffective then
-        begin
-          SetActivePane(1 - FActive);
-          ActivePane.FocusGrid;
-        end;
-        Key := 0;
-      end
-      else if Shift = [ssCtrl] then
-      begin
-        ActivePane.NextTab; Key := 0;
-      end;
-    VK_APPS:
-      if Shift = [] then begin ShowMenuAtCursor; Key := 0; end;
-    VK_F10:
-      if Shift = [ssShift] then begin ShowMenuAtCursor; Key := 0; end;
-    VK_F2: if Shift = [] then begin ActRename(nil); Key := 0; end;
-    VK_F3: if Shift = [] then begin DualClick(nil); Key := 0; end;
-    VK_F4: if Shift = [] then begin ActTerminal(nil); Key := 0; end;
-    VK_F5: if Shift = [] then begin ActCopyOther(nil); Key := 0; end;
-    VK_F6: if Shift = [] then begin ActMoveOther(nil); Key := 0; end;
-    VK_F7: if Shift = [] then begin ActNewFolder(nil); Key := 0; end;
-    VK_F9: if Shift = [] then begin ActToggleSidebar(nil); Key := 0; end;
-    VK_DELETE:
-      if Shift = [] then begin ActTrash(nil); Key := 0; end
-      else if Shift = [ssShift] then begin ActDelete(nil); Key := 0; end;
-    VK_RETURN:
-      if Shift = [ssAlt] then begin ActProperties(nil); Key := 0; end;
-    VK_LEFT:
-      if Shift = [ssAlt] then begin ActivePane.GoBack; Key := 0; end;
-    VK_RIGHT:
-      if Shift = [ssAlt] then begin ActivePane.GoForward; Key := 0; end;
-    VK_UP:
-      if Shift = [ssAlt] then begin ActivePane.GoUp; Key := 0; end;
-    VK_C:
-      if Shift = [ssCtrl] then begin ActClipCopy(nil); Key := 0; end
-      else if Shift = [ssCtrl, ssShift] then begin ActCopyPath(nil); Key := 0; end;
-    VK_X: if Shift = [ssCtrl] then begin ActClipCut(nil); Key := 0; end;
-    VK_V: if Shift = [ssCtrl] then begin ActPaste(nil); Key := 0; end;
-    VK_D: if Shift = [ssCtrl] then begin ActBookmark(nil); Key := 0; end;
-    VK_R: if Shift = [ssCtrl] then begin ActivePane.Reload; Key := 0; end;
-    VK_T: if Shift = [ssCtrl] then begin ActNewTab(nil); Key := 0; end;
-    VK_W: if Shift = [ssCtrl] then begin ActCloseTab(nil); Key := 0; end;
-    VK_N: if Shift = [ssCtrl, ssShift] then begin ActNewFolder(nil); Key := 0; end;
-  end;
-  if Key = 0 then Exit;
-  // User-defined shortcuts from actions.ini
-  SC := ShortCut(Key, Shift);
-  for I := 0 to Settings.Actions.Count - 1 do
-  begin
-    A := TCustomAction(Settings.Actions[I]);
-    if (A.Shortcut <> '') and (TextToShortCut(A.Shortcut) = SC) then
-    begin
-      RunCustom(A);
-      Key := 0;
-      Exit;
-    end;
-  end;
-end;
-
-procedure TMainForm.FormCloseQueryEvent(Sender: TObject; var CanClose: Boolean);
-var
-  I, Act: Integer;
-begin
-  if Jobs.ActiveCount > 0 then
-  begin
-    CanClose := MessageDlg('Jobs are still running. Quit and cancel them?',
-      mtConfirmation, [mbYes, mbNo], 0) = mrYes;
-    if not CanClose then Exit;
-  end;
-  Settings.Maximized := WindowState = wsMaximized;
-  for I := 0 to 1 do
-  begin
-    FPanes[I].SaveTabs(Settings.Panes[I].Tabs, Act);
-    Settings.Panes[I].ActiveTab := Act;
-    Settings.Panes[I].SortCol := FPanes[I].SortCol;
-    Settings.Panes[I].SortDesc := FPanes[I].SortDesc;
-    Settings.Panes[I].SortByKind := FPanes[I].SortByKind;
-  end;
-  try
-    Settings.Save;
-  except
-    on E: Exception do
-      MessageDlg('Could not save settings: ' + E.Message, mtWarning, [mbOK], 0);
-  end;
-end;
-
-{ ---------- top bar ---------- }
-
-procedure TMainForm.BackClick(Sender: TObject);
-begin
-  ActivePane.GoBack;
-  ActivePane.FocusGrid;
-end;
-
-procedure TMainForm.FwdClick(Sender: TObject);
-begin
-  ActivePane.GoForward;
-  ActivePane.FocusGrid;
-end;
-
-procedure TMainForm.UpClick(Sender: TObject);
-begin
-  ActivePane.GoUp;
-  ActivePane.FocusGrid;
-end;
-
 procedure TMainForm.DualClick(Sender: TObject);
 begin
   Settings.DualPane := not Settings.DualPane;
@@ -1158,728 +1320,25 @@ begin
   ActivePane.FocusGrid;
 end;
 
-procedure TMainForm.MenuBtnClick(Sender: TObject);
+procedure TMainForm.EmptyLinkClick(Sender: TObject);
 var
-  P: TPoint;
-begin
-  BuildAppMenu;
-  P := FMenuBtn.ClientToScreen(Point(0, FMenuBtn.Height));
-  FAppMenu.PopUp(P.X, P.Y);
-end;
-
-{ ---------- menus ---------- }
-
-function TMainForm.AddItem(AParent: TMenuItem; const ACaption: string; AHandler: TNotifyEvent;
-  const AShortcut: string; ATag: PtrInt): TMenuItem;
-begin
-  Result := TMenuItem.Create(AParent);
-  Result.Caption := ACaption;
-  Result.OnClick := AHandler;
-  Result.Tag := ATag;
-  // Shown for reference only: these popups are never attached to a control,
-  // so the keys themselves are handled in FormKeyDownEvent.
-  if AShortcut <> '' then
-    Result.ShortCut := TextToShortCut(AShortcut);
-  AParent.Add(Result);
-end;
-
-procedure TMainForm.AddSeparator(AParent: TMenuItem);
-begin
-  AddItem(AParent, '-', nil);
-end;
-
-procedure TMainForm.BuildAppMenu;
-var
-  Sub: TMenuItem;
+  Roots: TStringList;
   I: Integer;
+  P: TFilePane;
 begin
-  FAppMenu.Items.Clear;
-  FCtxPane := ActivePane;
-  AddItem(FAppMenu.Items, 'New tab', @ActNewTab, 'Ctrl+T');
-  AddItem(FAppMenu.Items, 'Close tab', @ActCloseTab, 'Ctrl+W');
-  AddItem(FAppMenu.Items, 'Single / dual pane', @DualClick, 'F3');
-  AddItem(FAppMenu.Items, 'Show / hide sidebar', @ActToggleSidebar, 'F9');
-  AddSeparator(FAppMenu.Items);
-  AddItem(FAppMenu.Items, 'Zoom in', @ActZoomIn).ShortCut := Menus.ShortCut(VK_ADD, [ssCtrl]);
-  AddItem(FAppMenu.Items, 'Zoom out', @ActZoomOut).ShortCut := Menus.ShortCut(VK_SUBTRACT, [ssCtrl]);
-  AddItem(FAppMenu.Items, 'Reset zoom', @ActZoomReset, 'Ctrl+0');
-  AddSeparator(FAppMenu.Items);
-  AddItem(FAppMenu.Items, 'Calculate all folder sizes here', @ActAllFolderSizes);
-  AddItem(FAppMenu.Items, 'Remove empty folders here…', @ActRemoveEmptyHere);
-  Sub := AddItem(FAppMenu.Items, 'Recent folders', nil);
-  for I := 0 to Settings.Recent.Count - 1 do
-    AddItem(Sub, Settings.Recent[I], @ActRecent, '', I);
-  AddSeparator(FAppMenu.Items);
-  AddItem(FAppMenu.Items, 'Open settings folder', @ActOpenConfig);
-  AddItem(FAppMenu.Items, 'Reload Kinds and actions', @ActReloadConfig);
-  AddItem(FAppMenu.Items, 'Show copy log', @ActShowCopyLog);
-  AddSeparator(FAppMenu.Items);
-  AddItem(FAppMenu.Items, 'Keyboard shortcuts', @ActShortcuts);
-  AddItem(FAppMenu.Items, 'About myfi', @ActAbout);
-  AddItem(FAppMenu.Items, 'Quit', @ActQuit);
-end;
-
-function TMainForm.CustomApplies(AAction: TCustomAction; AItems: TList; ABackground: Boolean): Boolean;
-var
-  Item: TFileItem;
-  Exts: TStringList;
-  I: Integer;
-begin
-  if ABackground then Exit(atBackground in AAction.Targets);
-  if AItems.Count > 1 then
-    Result := atMulti in AAction.Targets
-  else
-  begin
-    Item := TFileItem(AItems[0]);
-    if Item.IsDir then Result := atFolder in AAction.Targets
-    else Result := atFile in AAction.Targets;
-  end;
-  if Result and (AAction.Extensions <> '') then
-  begin
-    Exts := TStringList.Create;
-    try
-      Exts.Delimiter := ',';
-      Exts.StrictDelimiter := True;
-      Exts.DelimitedText := StringReplace(AAction.Extensions, ' ', '', [rfReplaceAll]);
-      for I := 0 to AItems.Count - 1 do
-        if TFileItem(AItems[I]).IsDir or (Exts.IndexOf(TFileItem(AItems[I]).Ext) < 0) then
-          Exit(False);
-    finally
-      Exts.Free;
-    end;
-  end;
-end;
-
-procedure TMainForm.PaneMenu(APane: TFilePane; const AScreenPt: TPoint; ABackground: Boolean);
-var
-  Items: TList;
-  Item: TFileItem;
-  Single, AllArchives, AnyDir: Boolean;
-  Sub: TMenuItem;
-  I: Integer;
-  TplDir: string;
-  SR: TSearchRec;
-  A: TCustomAction;
-  CustomAdded: Boolean;
-begin
-  PaneActivate(APane);
-  FCtxPane := APane;
-  FCtxBackground := ABackground;
-  FCtxMenu.Items.Clear;
-  if ABackground then
-  begin
-    AddItem(FCtxMenu.Items, 'New folder…', @ActNewFolder, 'F7');
-    Sub := AddItem(FCtxMenu.Items, 'New document', nil);
-    FCtxTemplates.Clear;
-    TplDir := XdgUserDir('TEMPLATES');
-    if (TplDir <> '') and (FindFirst(CombinePath(TplDir, '*'), faAnyFile, SR) = 0) then
-    try
-      repeat
-        if (SR.Name <> '.') and (SR.Name <> '..') and ((SR.Attr and faDirectory) = 0) then
-          FCtxTemplates.Add(CombinePath(TplDir, SR.Name));
-      until FindNext(SR) <> 0;
-    finally
-      FindClose(SR);
-    end;
-    FCtxTemplates.Sort;
-    for I := 0 to FCtxTemplates.Count - 1 do
-      AddItem(Sub, ChangeFileExt(ExtractFileName(FCtxTemplates[I]), ''), @ActNewDocument, '', I);
-    AddItem(Sub, 'Empty text file', @ActNewDocument, '', -1);
-    AddItem(FCtxMenu.Items, 'Open in Terminal', @ActTerminal, 'F4');
-    AddItem(FCtxMenu.Items, 'Paste', @ActPaste, 'Ctrl+V');
-    AddSeparator(FCtxMenu.Items);
-    AddItem(FCtxMenu.Items, 'Bookmark this folder', @ActBookmark, 'Ctrl+D');
-    AddItem(FCtxMenu.Items, 'Calculate folder sizes', @ActAllFolderSizes);
-    AddItem(FCtxMenu.Items, 'Remove empty folders here…', @ActRemoveEmptyHere);
-    AddItem(FCtxMenu.Items, 'Copy folder path', @ActCopyPath, 'Ctrl+Shift+C');
-    AddItem(FCtxMenu.Items, 'Properties', @ActProperties, 'Alt+Enter');
-    Items := TList.Create;
-  end
-  else
-  begin
-    Items := APane.SelectedItems;
-    if Items.Count = 0 then
-    begin
-      Items.Free;
-      Exit;
-    end;
-    Single := Items.Count = 1;
-    Item := TFileItem(Items[0]);
-    AllArchives := True;
-    AnyDir := False;
-    for I := 0 to Items.Count - 1 do
-    begin
-      if TFileItem(Items[I]).IsDir then AnyDir := True;
-      if TFileItem(Items[I]).IsDir or not IsArchiveName(TFileItem(Items[I]).Name) then
-        AllArchives := False;
-    end;
-    if Single then
-    begin
-      AddItem(FCtxMenu.Items, 'Open', @ActOpen, 'Enter');
-      if Item.IsDir then
-      begin
-        AddItem(FCtxMenu.Items, 'Open in other pane', @ActOpenOtherPane);
-        AddItem(FCtxMenu.Items, 'Open in new tab', @ActOpenNewTab);
-      end;
-    end;
-    AddItem(FCtxMenu.Items, 'Open in Terminal', @ActTerminal, 'F4');
-    AddSeparator(FCtxMenu.Items);
-    AddItem(FCtxMenu.Items, 'Copy to other pane…', @ActCopyOther, 'F5');
-    AddItem(FCtxMenu.Items, 'Move to other pane…', @ActMoveOther, 'F6');
-    AddItem(FCtxMenu.Items, 'Copy', @ActClipCopy, 'Ctrl+C');
-    AddItem(FCtxMenu.Items, 'Cut', @ActClipCut, 'Ctrl+X');
-    if Single then
-      AddItem(FCtxMenu.Items, 'Rename…', @ActRename, 'F2');
-    AddItem(FCtxMenu.Items, 'Move to Trash', @ActTrash, 'Del');
-    AddItem(FCtxMenu.Items, 'Delete permanently…', @ActDelete, 'Shift+Del');
-    AddSeparator(FCtxMenu.Items);
-    if AllArchives then
-    begin
-      AddItem(FCtxMenu.Items, 'Extract here (smart)', @ActExtractHere);
-      AddItem(FCtxMenu.Items, 'Extract to folder', @ActExtractFolder);
-      AddItem(FCtxMenu.Items, 'Extract to other pane', @ActExtractOther);
-      AddItem(FCtxMenu.Items, 'Test archive', @ActTestArchive);
-      AddSeparator(FCtxMenu.Items);
-    end;
-    Sub := AddItem(FCtxMenu.Items, 'Compress', nil);
-    AddItem(Sub, 'To .zip', @ActCompressZip);
-    AddItem(Sub, 'To .7z', @ActCompress7z);
-    AddItem(Sub, 'Options…', @ActCompressDialog);
-    if AnyDir then
-    begin
-      AddItem(FCtxMenu.Items, 'Calculate size', @ActFolderSize, 'Space');
-      AddItem(FCtxMenu.Items, 'Remove empty folders inside…', @ActRemoveEmpty);
-    end;
-    if Single and Item.IsDir then
-      AddItem(FCtxMenu.Items, 'Bookmark', @ActBookmark, 'Ctrl+D');
-    AddItem(FCtxMenu.Items, 'Copy path', @ActCopyPath, 'Ctrl+Shift+C');
-    if Single then
-      AddItem(FCtxMenu.Items, 'Properties', @ActProperties, 'Alt+Enter');
-  end;
+  P := ActivePane;
+  FCtxPane := P;
+  Roots := TStringList.Create;
   try
-    CustomAdded := False;
-    for I := 0 to Settings.Actions.Count - 1 do
-    begin
-      A := TCustomAction(Settings.Actions[I]);
-      if CustomApplies(A, Items, ABackground) then
-      begin
-        if not CustomAdded then
-        begin
-          AddSeparator(FCtxMenu.Items);
-          CustomAdded := True;
-        end;
-        AddItem(FCtxMenu.Items, A.Caption, @ActCustom, A.Shortcut, I);
-      end;
-    end;
+    for I := 0 to P.Items.Count - 1 do
+      if P.Items[I].IsDir and P.Items[I].EmptyTree and not P.Items[I].IsLink and
+         not IsProtectedFolder(P.PathOf(P.Items[I])) then
+        Roots.Add(P.PathOf(P.Items[I]));
+    if Roots.Count > 0 then
+      PruneEmpty(Roots, True, 'In ' + ExtractFileName(P.Dir) + ',');
   finally
-    Items.Free;
+    Roots.Free;
   end;
-  FCtxMenu.PopUp(AScreenPt.X, AScreenPt.Y);
-end;
-
-procedure TMainForm.ShowMenuAtCursor;
-var
-  R: TRect;
-  P: TPoint;
-  G: TDrawGrid;
-begin
-  // Menu key / Shift+F10: the context menu for the cursor row.
-  G := ActivePane.Grid;
-  if ActivePane.CursorItem = nil then
-    PaneMenu(ActivePane, G.ClientToScreen(Point(FEm, FEm * 2)), True)
-  else
-  begin
-    R := G.CellRect(0, G.Row);
-    P := G.ClientToScreen(Point(R.Left + 3 * FEm, R.Bottom));
-    PaneMenu(ActivePane, P, False);
-  end;
-end;
-
-{ ---------- action helpers ---------- }
-
-function TMainForm.TargetItems: TList;
-begin
-  if FCtxPane = nil then FCtxPane := ActivePane;
-  if FCtxBackground then
-    Result := TList.Create
-  else
-    Result := FCtxPane.SelectedItems;
-end;
-
-function TMainForm.TargetPaths: TStringList;
-begin
-  if FCtxPane = nil then FCtxPane := ActivePane;
-  if FCtxBackground then
-    Result := TStringList.Create
-  else
-    Result := FCtxPane.SelectedPaths;
-end;
-
-function TMainForm.InTrash(const ADir: string): Boolean;
-begin
-  Result := PathIsUnder(ADir, CombinePath(HomeDir, '.local/share/Trash'));
-end;
-
-procedure TMainForm.QueueCopy(APaths: TStrings; const ADest: string; AMove: Boolean);
-var
-  J: TCopyJob;
-begin
-  if APaths.Count = 0 then Exit;
-  J := TCopyJob.Create;
-  J.Sources.Assign(APaths);
-  J.DestDir := NormalizeDir(ADest);
-  J.IsMove := AMove;
-  J.Verify := Settings.VerifyCopies;
-  if APaths.Count = 1 then
-    J.Title := IfThen(AMove, 'Move ', 'Copy ') + ExtractFileName(APaths[0]) + ' to ' + ExtractFileName(J.DestDir)
-  else
-    J.Title := Format('%s %d items to %s', [IfThen(AMove, 'Move', 'Copy'), APaths.Count,
-      ExtractFileName(J.DestDir)]);
-  if J.DestDir = PathDelim then J.Title := J.Title + PathDelim;
-  J.DevKey := StatDev(J.DestDir);
-  J.ResultDir := J.DestDir;
-  J.ResultName := ExtractFileName(APaths[0]);
-  J.OnFinished := @JobFinished;
-  J.OnConflict := @JobConflict;
-  Jobs.Add(J);
-end;
-
-{ ---------- actions ---------- }
-
-procedure TMainForm.ActOpen(Sender: TObject);
-begin
-  if FCtxPane.CursorItem <> nil then PaneOpen(FCtxPane, FCtxPane.CursorItem);
-end;
-
-procedure TMainForm.ActOpenOtherPane(Sender: TObject);
-var
-  Item: TFileItem;
-begin
-  Item := FCtxPane.CursorItem;
-  if (Item = nil) or not Item.IsDir then Exit;
-  FPanes[1 - FCtxPane.Index].Navigate(FCtxPane.PathOf(Item));
-  if not Settings.DualPane then DualClick(nil);
-end;
-
-procedure TMainForm.ActOpenNewTab(Sender: TObject);
-begin
-  FCtxPane.NewTab;
-end;
-
-procedure TMainForm.ActTerminal(Sender: TObject);
-var
-  D, Cmd: string;
-  Item: TFileItem;
-begin
-  if FCtxPane = nil then FCtxPane := ActivePane;
-  D := FCtxPane.Dir;
-  Item := FCtxPane.CursorItem;
-  // On a folder: that folder. On a file: its folder. On background: here.
-  if not FCtxBackground and (Item <> nil) and Item.IsDir then
-    D := FCtxPane.PathOf(Item);
-  Cmd := Settings.TerminalCommand;
-  if Pos('%d', Cmd) > 0 then
-    Cmd := StringReplace(Cmd, '%d', ShellQuote(D), [rfReplaceAll]);
-  LaunchShell(Cmd, D);
-end;
-
-procedure TMainForm.ActCopyOther(Sender: TObject);
-var
-  Paths: TStringList;
-  Dest: string;
-begin
-  Paths := TargetPaths;
-  try
-    if Paths.Count = 0 then Exit;
-    Dest := FPanes[1 - FCtxPane.Index].Dir;
-    if not TextDialog('Copy', Format('Copy %d item(s) to:', [Paths.Count]), Dest) then Exit;
-    if not DirectoryExists(Dest) then
-    begin
-      MessageDlg('Folder not found: ' + Dest, mtError, [mbOK], 0);
-      Exit;
-    end;
-    QueueCopy(Paths, Dest, False);
-  finally
-    Paths.Free;
-  end;
-end;
-
-procedure TMainForm.ActMoveOther(Sender: TObject);
-var
-  Paths: TStringList;
-  Dest: string;
-begin
-  Paths := TargetPaths;
-  try
-    if Paths.Count = 0 then Exit;
-    Dest := FPanes[1 - FCtxPane.Index].Dir;
-    if not TextDialog('Move', Format('Move %d item(s) to:', [Paths.Count]), Dest) then Exit;
-    if not DirectoryExists(Dest) then
-    begin
-      MessageDlg('Folder not found: ' + Dest, mtError, [mbOK], 0);
-      Exit;
-    end;
-    QueueCopy(Paths, Dest, True);
-  finally
-    Paths.Free;
-  end;
-end;
-
-procedure TMainForm.SetClipboardPaths(APaths: TStrings; ACut: Boolean);
-var
-  Gnome, Uris, Plain: TStringBuilder;
-  MS: TMemoryStream;
-  I: Integer;
-  S: RawByteString;
-begin
-  Gnome := TStringBuilder.Create;
-  Uris := TStringBuilder.Create;
-  Plain := TStringBuilder.Create;
-  MS := TMemoryStream.Create;
-  try
-    Gnome.Append(IfThen(ACut, 'cut', 'copy'));
-    for I := 0 to APaths.Count - 1 do
-    begin
-      Gnome.Append(#10).Append(URIEncodePath(APaths[I]));
-      Uris.Append(URIEncodePath(APaths[I])).Append(#13#10);
-      if I > 0 then Plain.Append(#10);
-      Plain.Append(APaths[I]);
-    end;
-    Clipboard.Open;
-    try
-      Clipboard.Clear;
-      S := Gnome.ToString;
-      MS.Clear;
-      MS.WriteBuffer(S[1], Length(S));
-      MS.Position := 0;
-      Clipboard.AddFormat(FClipFormat, MS);
-      S := Uris.ToString;
-      MS.Clear;
-      MS.WriteBuffer(S[1], Length(S));
-      MS.Position := 0;
-      Clipboard.AddFormat(FUriFormat, MS);
-      S := Plain.ToString;
-      MS.Clear;
-      MS.WriteBuffer(S[1], Length(S));
-      MS.Position := 0;
-      Clipboard.AddFormat(PredefinedClipboardFormat(pcfText), MS);
-    finally
-      Clipboard.Close;
-    end;
-    FCut := ACut;
-  finally
-    MS.Free;
-    Plain.Free;
-    Uris.Free;
-    Gnome.Free;
-  end;
-end;
-
-function TMainForm.GetClipboardPaths(APaths: TStrings; out ACut: Boolean): Boolean;
-var
-  MS: TMemoryStream;
-  SL: TStringList;
-  S: RawByteString;
-  I: Integer;
-  Line: string;
-begin
-  APaths.Clear;
-  ACut := False;
-  MS := TMemoryStream.Create;
-  SL := TStringList.Create;
-  try
-    if Clipboard.HasFormat(FClipFormat) and Clipboard.GetFormat(FClipFormat, MS) then
-    begin
-      SetLength(S, MS.Size);
-      if MS.Size > 0 then Move(MS.Memory^, S[1], MS.Size);
-      SetCodePage(S, CP_UTF8, False);
-      SL.Text := S;
-      for I := 0 to SL.Count - 1 do
-      begin
-        Line := Trim(SL[I]);
-        if Line = '' then Continue;
-        if I = 0 then
-          ACut := Line = 'cut'
-        else if Copy(Line, 1, 7) = 'file://' then
-          APaths.Add(URIDecode(Copy(Line, 8, MaxInt)));
-      end;
-    end
-    else
-    begin
-      SL.Text := Clipboard.AsText;
-      for I := 0 to SL.Count - 1 do
-      begin
-        Line := Trim(SL[I]);
-        if Copy(Line, 1, 7) = 'file://' then Line := URIDecode(Copy(Line, 8, MaxInt));
-        if (Line <> '') and (Line[1] = PathDelim) and
-           (FileExists(Line) or DirectoryExists(Line)) then
-          APaths.Add(Line);
-      end;
-    end;
-  finally
-    SL.Free;
-    MS.Free;
-  end;
-  Result := APaths.Count > 0;
-end;
-
-procedure TMainForm.ActClipCopy(Sender: TObject);
-var
-  Paths: TStringList;
-begin
-  Paths := TargetPaths;
-  try
-    if Paths.Count > 0 then SetClipboardPaths(Paths, False);
-  finally
-    Paths.Free;
-  end;
-end;
-
-procedure TMainForm.ActClipCut(Sender: TObject);
-var
-  Paths: TStringList;
-begin
-  Paths := TargetPaths;
-  try
-    if Paths.Count > 0 then SetClipboardPaths(Paths, True);
-  finally
-    Paths.Free;
-  end;
-end;
-
-procedure TMainForm.ActPaste(Sender: TObject);
-var
-  Paths: TStringList;
-  Cut: Boolean;
-begin
-  if FCtxPane = nil then FCtxPane := ActivePane;
-  Paths := TStringList.Create;
-  try
-    if not GetClipboardPaths(Paths, Cut) then Exit;
-    QueueCopy(Paths, FCtxPane.Dir, Cut);
-    if Cut then Clipboard.Clear;
-  finally
-    Paths.Free;
-  end;
-end;
-
-procedure TMainForm.ActRename(Sender: TObject);
-var
-  Item: TFileItem;
-  NewName, OldPath, NewPath: string;
-begin
-  if FCtxPane = nil then FCtxPane := ActivePane;
-  Item := FCtxPane.CursorItem;
-  if Item = nil then Exit;
-  if not RenameDialog(Item.Name, NewName) then Exit;
-  if (Pos(PathDelim, NewName) > 0) then
-  begin
-    MessageDlg('A name cannot contain "/".', mtError, [mbOK], 0);
-    Exit;
-  end;
-  if Settings.ConfirmExtChange and not Item.IsDir and (ExtOf(NewName) <> Item.Ext) then
-    if MessageDlg(Format('Change the extension from "%s" to "%s"?',
-         [IfThen(Item.Ext = '', '(none)', '.' + Item.Ext),
-          IfThen(ExtOf(NewName) = '', '(none)', '.' + ExtOf(NewName))]),
-         mtConfirmation, [mbYes, mbNo], 0) <> mrYes then Exit;
-  OldPath := FCtxPane.PathOf(Item);
-  NewPath := CombinePath(FCtxPane.Dir, NewName);
-  if (FileExists(NewPath) or DirectoryExists(NewPath)) and
-     (UTF8LowerCase(NewName) <> UTF8LowerCase(Item.Name)) then
-  begin
-    MessageDlg('"' + NewName + '" already exists here.', mtError, [mbOK], 0);
-    Exit;
-  end;
-  if FpRename(OldPath, NewPath) <> 0 then
-    MessageDlg('Rename failed: ' + SysErrorMessage(fpgeterrno), mtError, [mbOK], 0)
-  else
-  begin
-    FCtxPane.Reload;
-    FCtxPane.SelectName(NewName);
-  end;
-end;
-
-procedure TMainForm.ActNewFolder(Sender: TObject);
-var
-  FolderName: string;
-begin
-  if FCtxPane = nil then FCtxPane := ActivePane;
-  FolderName := 'New folder';
-  if not TextDialog('New folder', 'Folder name:', FolderName) then Exit;
-  FolderName := Trim(FolderName);
-  if (FolderName = '') or (Pos(PathDelim, FolderName) > 0) then Exit;
-  if FpMkdir(CombinePath(FCtxPane.Dir, FolderName), &777) <> 0 then
-    MessageDlg('Could not create the folder: ' + SysErrorMessage(fpgeterrno), mtError, [mbOK], 0)
-  else
-  begin
-    FCtxPane.Reload;
-    FCtxPane.SelectName(FolderName);
-  end;
-end;
-
-procedure TMainForm.ActNewDocument(Sender: TObject);
-var
-  Idx: Integer;
-  Src, Dst: string;
-  InS, OutS: TFileStream;
-begin
-  if FCtxPane = nil then FCtxPane := ActivePane;
-  Idx := TMenuItem(Sender).Tag;
-  try
-    if Idx < 0 then
-    begin
-      Dst := UniqueName(FCtxPane.Dir, 'New document.txt');
-      TFileStream.Create(Dst, fmCreate).Free;
-    end
-    else
-    begin
-      Src := FCtxTemplates[Idx];
-      Dst := UniqueName(FCtxPane.Dir, ExtractFileName(Src));
-      InS := TFileStream.Create(Src, fmOpenRead or fmShareDenyNone);
-      try
-        OutS := TFileStream.Create(Dst, fmCreate);
-        try
-          OutS.CopyFrom(InS, 0);
-        finally
-          OutS.Free;
-        end;
-      finally
-        InS.Free;
-      end;
-    end;
-  except
-    on E: Exception do
-    begin
-      MessageDlg('Could not create the document: ' + E.Message, mtError, [mbOK], 0);
-      Exit;
-    end;
-  end;
-  FCtxPane.Reload;
-  FCtxPane.SelectName(ExtractFileName(Dst));
-  ActRename(nil);
-end;
-
-procedure TMainForm.ActTrash(Sender: TObject);
-var
-  Paths: TStringList;
-  Err: string;
-begin
-  if FCtxPane = nil then FCtxPane := ActivePane;
-  if InTrash(FCtxPane.Dir) then
-  begin
-    ActDelete(Sender);    // already in Trash: the only way on is out
-    Exit;
-  end;
-  Paths := TargetPaths;
-  try
-    if Paths.Count = 0 then Exit;
-    if not TrashPaths(Paths, Err) then
-      MessageDlg('Could not move to Trash: ' + Err + LineEnding +
-        'Use Shift+Del to delete permanently.', mtError, [mbOK], 0);
-    FCtxPane.Reload;
-  finally
-    Paths.Free;
-  end;
-end;
-
-procedure TMainForm.ActDelete(Sender: TObject);
-var
-  Paths: TStringList;
-  J: TDeleteJob;
-begin
-  if FCtxPane = nil then FCtxPane := ActivePane;
-  Paths := TargetPaths;
-  try
-    if Paths.Count = 0 then Exit;
-    if not ConfirmListDialog('Delete permanently',
-      Format('Permanently delete %d item(s)? This cannot be undone.', [Paths.Count]),
-      Paths, 'Delete') then Exit;
-    J := TDeleteJob.Create;
-    J.Paths.Assign(Paths);
-    J.Title := Format('Delete %d item(s)', [Paths.Count]);
-    J.DevKey := StatDev(FCtxPane.Dir);
-    J.ResultDir := FCtxPane.Dir;
-    J.OnFinished := @JobFinished;
-    Jobs.Add(J);
-  finally
-    Paths.Free;
-  end;
-end;
-
-procedure TMainForm.ActProperties(Sender: TObject);
-var
-  P: string;
-begin
-  if FCtxPane = nil then FCtxPane := ActivePane;
-  if FCtxBackground or (FCtxPane.CursorItem = nil) then
-    P := FCtxPane.Dir
-  else
-    P := FCtxPane.PathOf(FCtxPane.CursorItem);
-  ShowProperties(P);
-  FCtxPane.CheckForChanges;
-end;
-
-procedure TMainForm.Compress(const AFormat: string; AAskOptions: Boolean);
-var
-  Items: TList;
-  Names: TStringList;
-  Opts: TCompressOptions;
-  Base, E: string;
-  I: Integer;
-  J: TProcessJob;
-begin
-  if Find7z = '' then
-  begin
-    MessageDlg('The 7z command was not found. Install it with: sudo apt install 7zip',
-      mtError, [mbOK], 0);
-    Exit;
-  end;
-  Items := TargetItems;
-  Names := TStringList.Create;
-  try
-    if Items.Count = 0 then Exit;
-    for I := 0 to Items.Count - 1 do
-      Names.Add(TFileItem(Items[I]).Name);
-    if Items.Count = 1 then
-    begin
-      if TFileItem(Items[0]).IsDir then Base := TFileItem(Items[0]).Name
-      else SplitExt(TFileItem(Items[0]).Name, Base, E);
-    end
-    else
-      Base := ExtractFileName(FCtxPane.Dir);
-    if Base = '' then Base := 'archive';
-    Opts.Format := AFormat;
-    Opts.Level := 5;
-    Opts.Password := '';
-    Opts.SplitSize := '';
-    Opts.ArchiveName := ExtractFileName(UniqueName(FCtxPane.Dir, Base + '.' + AFormat));
-    if AAskOptions and not CompressDialog(Opts) then Exit;
-    if FileExists(CombinePath(FCtxPane.Dir, Opts.ArchiveName)) then
-      Opts.ArchiveName := ExtractFileName(UniqueName(FCtxPane.Dir, Opts.ArchiveName));
-    J := MakeCompressJob(FCtxPane.Dir, Names, Opts);
-    J.ResultDir := FCtxPane.Dir;
-    J.ResultName := Opts.ArchiveName;
-    J.OnFinished := @JobFinished;
-    Jobs.Add(J);
-  finally
-    Names.Free;
-    Items.Free;
-  end;
-end;
-
-procedure TMainForm.ActCompressZip(Sender: TObject);
-begin
-  Compress('zip', False);
-end;
-
-procedure TMainForm.ActCompress7z(Sender: TObject);
-begin
-  Compress('7z', False);
-end;
-
-procedure TMainForm.ActCompressDialog(Sender: TObject);
-begin
-  Compress('zip', True);
 end;
 
 procedure TMainForm.Extract(AMode: TExtractMode);
@@ -1963,48 +1422,602 @@ begin
   end;
 end;
 
-procedure TMainForm.ActExtractHere(Sender: TObject);
-begin
-  Extract(emHere);
-end;
-
-procedure TMainForm.ActExtractFolder(Sender: TObject);
-begin
-  Extract(emFolder);
-end;
-
-procedure TMainForm.ActExtractOther(Sender: TObject);
-begin
-  Extract(emOtherPane);
-end;
-
-procedure TMainForm.ActTestArchive(Sender: TObject);
+procedure TMainForm.FormCloseQueryEvent(Sender: TObject; var CanClose: Boolean);
 var
-  Paths: TStringList;
-  I: Integer;
-  J: TProcessJob;
-  Pw: string;
-  TopItems: TStringList;
-  Enc, NeedPw, Unsafe: Boolean;
-  Err: string;
+  I, Act: Integer;
 begin
-  Paths := TargetPaths;
-  TopItems := TStringList.Create;
+  if Jobs.ActiveCount > 0 then
+  begin
+    CanClose := MessageDlg('Jobs are still running. Quit and cancel them?',
+      mtConfirmation, [mbYes, mbNo], 0) = mrYes;
+    if not CanClose then Exit;
+  end;
+  Settings.Maximized := WindowState = wsMaximized;
+  if WindowState = wsNormal then
+  begin
+    Settings.WinLeft := Left;
+    Settings.WinTop := Top;
+    Settings.HasWinPos := True;
+  end
+  else if (RestoredWidth > 0) and (RestoredHeight > 0) then
+  begin
+    // Maximized or minimized: keep the bounds it will un-maximize to.
+    Settings.WinLeft := RestoredLeft;
+    Settings.WinTop := RestoredTop;
+    Settings.HasWinPos := True;
+  end;
+  for I := 0 to 1 do
+  begin
+    FPanes[I].SaveTabs(Settings.Panes[I].Tabs, Act);
+    Settings.Panes[I].ActiveTab := Act;
+    Settings.Panes[I].SortCol := FPanes[I].SortCol;
+    Settings.Panes[I].SortDesc := FPanes[I].SortDesc;
+    Settings.Panes[I].SortByKind := FPanes[I].SortByKind;
+  end;
   try
-    for I := 0 to Paths.Count - 1 do
+    Settings.Save;
+  except
+    on E: Exception do
+      MessageDlg('Could not save settings: ' + E.Message, mtWarning, [mbOK], 0);
+  end;
+end;
+
+{ ---------- keyboard ---------- }
+
+procedure TMainForm.FormKeyDownEvent(Sender: TObject; var Key: Word; Shift: TShiftState);
+var
+  InGrid: Boolean;
+  SC: TShortCut;
+  I: Integer;
+  A: TCustomAction;
+begin
+  // Zoom works everywhere.
+  if (ssCtrl in Shift) and ((Key = VK_ADD) or (Key = VK_OEM_PLUS)) then
+  begin
+    ZoomBy(1); Key := 0; Exit;
+  end;
+  if (ssCtrl in Shift) and ((Key = VK_SUBTRACT) or (Key = VK_OEM_MINUS)) then
+  begin
+    ZoomBy(-1); Key := 0; Exit;
+  end;
+  if (Shift = [ssCtrl]) and ((Key = VK_0) or (Key = VK_NUMPAD0)) then
+  begin
+    ZoomBy(0); Key := 0; Exit;
+  end;
+  if (Shift = [ssCtrl]) and (Key = VK_L) then
+  begin
+    ActivePane.FocusPath; Key := 0; Exit;
+  end;
+
+  InGrid := (ActiveControl = FPanes[0].Grid) or (ActiveControl = FPanes[1].Grid);
+  if not InGrid then Exit;   // typing in the path bar is left alone
+
+  FCtxPane := ActivePane;
+  FCtxBackground := False;
+  case Key of
+    VK_TAB:
+      if Shift = [] then
+      begin
+        if FDualEffective then
+        begin
+          SetActivePane(1 - FActive);
+          ActivePane.FocusGrid;
+        end;
+        Key := 0;
+      end
+      else if Shift = [ssCtrl] then
+      begin
+        ActivePane.NextTab; Key := 0;
+      end;
+    VK_APPS:
+      if Shift = [] then begin ShowMenuAtCursor; Key := 0; end;
+    VK_F10:
+      if Shift = [ssShift] then begin ShowMenuAtCursor; Key := 0; end;
+    VK_F2: if Shift = [] then begin ActRename(nil); Key := 0; end;
+    VK_F3: if Shift = [] then begin DualClick(nil); Key := 0; end;
+    VK_F4: if Shift = [] then begin ActTerminal(nil); Key := 0; end;
+    VK_F5:
+      if Shift = [] then begin ActivePane.Reload; Key := 0; end
+      else if Shift = [ssShift] then begin ActCopyOther(nil); Key := 0; end;
+    VK_F6: if Shift = [] then begin ActMoveOther(nil); Key := 0; end;
+    VK_F7: if Shift = [] then begin ActNewFolder(nil); Key := 0; end;
+    VK_F9: if Shift = [] then begin ActToggleSidebar(nil); Key := 0; end;
+    VK_DELETE:
+      if Shift = [] then begin ActTrash(nil); Key := 0; end
+      else if Shift = [ssShift] then begin ActDelete(nil); Key := 0; end;
+    VK_RETURN:
+      if Shift = [ssAlt] then begin ActProperties(nil); Key := 0; end;
+    VK_LEFT:
+      if Shift = [ssAlt] then begin ActivePane.GoBack; Key := 0; end;
+    VK_RIGHT:
+      if Shift = [ssAlt] then begin ActivePane.GoForward; Key := 0; end;
+    VK_UP:
+      if Shift = [ssAlt] then begin ActivePane.GoUp; Key := 0; end;
+    VK_C:
+      if Shift = [ssCtrl] then begin ActClipCopy(nil); Key := 0; end
+      else if Shift = [ssCtrl, ssShift] then begin ActCopyPath(nil); Key := 0; end;
+    VK_X: if Shift = [ssCtrl] then begin ActClipCut(nil); Key := 0; end;
+    VK_V: if Shift = [ssCtrl] then begin ActPaste(nil); Key := 0; end;
+    VK_D: if Shift = [ssCtrl] then begin ActBookmark(nil); Key := 0; end;
+    VK_R: if Shift = [ssCtrl] then begin ActivePane.Reload; Key := 0; end;
+    VK_T: if Shift = [ssCtrl] then begin ActNewTab(nil); Key := 0; end;
+    VK_W: if Shift = [ssCtrl] then begin ActCloseTab(nil); Key := 0; end;
+    VK_N: if Shift = [ssCtrl, ssShift] then begin ActNewFolder(nil); Key := 0; end;
+  end;
+  if Key = 0 then Exit;
+  // User-defined shortcuts from actions.ini
+  SC := ShortCut(Key, Shift);
+  for I := 0 to Settings.Actions.Count - 1 do
+  begin
+    A := TCustomAction(Settings.Actions[I]);
+    if (A.Shortcut <> '') and (TextToShortCut(A.Shortcut) = SC) then
     begin
-      Pw := '';
-      ListArchiveTop(Paths[I], '', TopItems, Enc, NeedPw, Unsafe, Err);
-      if NeedPw and not TextDialog(ExtractFileName(Paths[I]),
-        'This archive is encrypted. Password:', Pw, True) then Continue;
-      J := MakeTestJob(Paths[I], Pw);
-      J.OnFinished := @JobFinished;
-      Jobs.Add(J);
+      RunCustom(A);
+      Key := 0;
+      Exit;
+    end;
+  end;
+end;
+
+procedure TMainForm.FormMouseWheelEvent(Sender: TObject; Shift: TShiftState; WheelDelta: Integer;
+  MousePos: TPoint; var Handled: Boolean);
+begin
+  if ssCtrl in Shift then
+  begin
+    ZoomBy(Sign(WheelDelta));
+    Handled := True;
+  end;
+end;
+
+procedure TMainForm.FormResize(Sender: TObject);
+begin
+  if WindowState <> wsMaximized then
+  begin
+    Settings.WinWidth := Width;
+    Settings.WinHeight := Height;
+  end;
+  DoLayout;
+end;
+
+procedure TMainForm.FormShowEvent(Sender: TObject);
+var
+  I: Integer;
+  StartDir: string;
+begin
+  if FShown then Exit;
+  FShown := True;
+  ApplyZoom;
+  for I := 0 to 1 do
+    FPanes[I].LoadTabs(Settings.Panes[I].Tabs, Settings.Panes[I].ActiveTab);
+  StartDir := '';
+  if ParamCount >= 1 then
+  begin
+    StartDir := ExpandFileName(ParamStr(1));
+    if FileExists(StartDir) and not DirectoryExists(StartDir) then
+      FPanes[Settings.ActivePane].Navigate(ExtractFileDir(StartDir), True, ExtractFileName(StartDir))
+    else if DirectoryExists(StartDir) then
+      FPanes[Settings.ActivePane].Navigate(StartDir);
+  end;
+  RebuildPlaces;
+  SetActivePane(Settings.ActivePane);
+  DoLayout;
+  ActivePane.FocusGrid;
+  // After the window is up, so the question is not asked over nothing.
+  Application.QueueAsyncCall(@OfferShortcut, 0);
+end;
+
+procedure TMainForm.FwdClick(Sender: TObject);
+begin
+  ActivePane.GoForward;
+  ActivePane.FocusGrid;
+end;
+
+function TMainForm.GetClipboardPaths(APaths: TStrings; out ACut: Boolean): Boolean;
+var
+  MS: TMemoryStream;
+  SL: TStringList;
+  S: RawByteString;
+  I: Integer;
+  Line: string;
+begin
+  APaths.Clear;
+  ACut := False;
+  {$IFDEF WINDOWS}
+  // Explorer's file clipboard, so files move both ways between the two.
+  if GetClipboardFiles(APaths, ACut) then
+    Exit(True);
+  {$ENDIF}
+  MS := TMemoryStream.Create;
+  SL := TStringList.Create;
+  try
+    if Clipboard.HasFormat(FClipFormat) and Clipboard.GetFormat(FClipFormat, MS) then
+    begin
+      SetLength(S, MS.Size);
+      if MS.Size > 0 then Move(MS.Memory^, S[1], MS.Size);
+      SetCodePage(S, CP_UTF8, False);
+      SL.Text := S;
+      for I := 0 to SL.Count - 1 do
+      begin
+        Line := Trim(SL[I]);
+        if Line = '' then Continue;
+        if I = 0 then
+          ACut := Line = 'cut'
+        else if Copy(Line, 1, 7) = 'file://' then
+          APaths.Add(URIToPath(Line));
+      end;
+    end
+    else
+    begin
+      SL.Text := Clipboard.AsText;
+      for I := 0 to SL.Count - 1 do
+      begin
+        Line := Trim(SL[I]);
+        if Copy(Line, 1, 7) = 'file://' then Line := URIToPath(Line);
+        {$IFDEF WINDOWS}
+        // A path copied from Explorer's address bar may come quoted.
+        if (Length(Line) >= 2) and (Line[1] = '"') and (Line[Length(Line)] = '"') then
+          Line := Copy(Line, 2, Length(Line) - 2);
+        {$ENDIF}
+        if IsAbsolutePath(Line) and
+           (FileExists(Line) or DirectoryExists(Line)) then
+          APaths.Add(Line);
+      end;
     end;
   finally
-    TopItems.Free;
-    Paths.Free;
+    SL.Free;
+    MS.Free;
   end;
+  Result := APaths.Count > 0;
+end;
+
+function TMainForm.InTrash(const ADir: string): Boolean;
+begin
+  Result := (TrashFilesFolder <> '') and PathIsUnder(ADir, ParentDir(TrashFilesFolder));
+end;
+
+function TMainForm.JobConflict(AJob: TJob; const ADest: string; out AApplyToAll: Boolean): TConflictChoice;
+begin
+  Result := ConflictDialog(ADest, AApplyToAll);
+end;
+
+procedure TMainForm.JobFinished(AJob: TJob);
+var
+  Msg: string;
+  I: Integer;
+begin
+  if AJob.ResultDir <> '' then
+  begin
+    RefreshPanesFor(AJob.ResultDir);
+    if (AJob.ResultName <> '') and SamePath(ActivePane.Dir, AJob.ResultDir) then
+      ActivePane.SelectName(AJob.ResultName)
+    else if (AJob.ResultName <> '') and SamePath(OtherPane.Dir, AJob.ResultDir) then
+      OtherPane.SelectName(AJob.ResultName);
+  end;
+  RefreshPanesFor('');
+  if AJob.State = jsFailed then
+  begin
+    Msg := AJob.Title + ' finished with problems:' + LineEnding + LineEnding;
+    for I := 0 to Min(AJob.Errors.Count, 12) - 1 do
+      Msg := Msg + AJob.Errors[I] + LineEnding;
+    if AJob.Errors.Count > 12 then
+      Msg := Msg + Format('… and %d more.', [AJob.Errors.Count - 12]);
+    MessageDlg(Msg, mtWarning, [mbOK], 0);
+  end;
+  if (AJob is TCopyJob) and TCopyJob(AJob).IsMove and (AJob.State in [jsDone, jsFailed]) then
+    OfferEmptySourceRemoval(TCopyJob(AJob).MovedFrom);
+end;
+
+{ ---------- jobs ---------- }
+
+procedure TMainForm.JobsChanged(Sender: TObject);
+begin
+  UpdateJobsPanel;
+  if Min(Jobs.Count, 4) <> FLastJobCount then
+  begin
+    FLastJobCount := Min(Jobs.Count, 4);
+    DoLayout;     // the panel grows with the queue, up to four rows
+  end;
+  FJobTimer.Enabled := Jobs.ActiveCount > 0;
+end;
+
+procedure TMainForm.JobsDblClick(Sender: TObject);
+var
+  J: TJob;
+begin
+  if (FJobsList.ItemIndex < 0) or (FJobsList.ItemIndex >= Jobs.Count) then Exit;
+  J := Jobs.Job(FJobsList.ItemIndex);
+  if J.Errors.Count > 0 then
+    ConfirmListDialog(J.Title, 'Problems reported:', J.Errors, 'OK');
+end;
+
+procedure TMainForm.JobTimerTick(Sender: TObject);
+begin
+  UpdateJobsPanel;
+  if Jobs.ActiveCount = 0 then FJobTimer.Enabled := False;
+end;
+
+procedure TMainForm.LayoutStatus;
+var
+  W, H, Pad, FreeW, LinkW, StatW, N: Integer;
+begin
+  if FEm <= 0 then Exit;
+  Canvas.Font := Font;
+  W := FStatusBar.ClientWidth;
+  H := FStatusBar.ClientHeight;
+  Pad := Max(2, FEm div 2);
+  FreeW := Canvas.TextWidth(FFreeLabel.Caption) + Pad;
+  LinkW := 0;
+  if FEmptyLink.Caption <> '' then
+  begin
+    LinkW := Canvas.TextWidth(FEmptyLink.Caption) + Pad;
+    // Narrow window: shorten the link before squeezing the counts.
+    if W - FreeW - LinkW - Canvas.TextWidth(FStatusLabel.Caption) - 3 * Pad < 0 then
+    begin
+      N := ActivePane.EmptyFolderCount;
+      FEmptyLink.Caption := Format('%d empty — Remove', [N]);
+      LinkW := Canvas.TextWidth(FEmptyLink.Caption) + Pad;
+    end;
+  end;
+  StatW := Max(0, W - FreeW - LinkW - 3 * Pad);
+  FStatusLabel.SetBounds(Pad, 0, StatW, H);
+  FEmptyLink.SetBounds(Pad * 2 + StatW, 0, LinkW, H);
+  FFreeLabel.SetBounds(W - FreeW - Pad, 0, FreeW, H);
+end;
+
+procedure TMainForm.MenuBtnClick(Sender: TObject);
+var
+  P: TPoint;
+begin
+  BuildAppMenu;
+  P := FMenuBtn.ClientToScreen(Point(0, FMenuBtn.Height));
+  FAppMenu.PopUp(P.X, P.Y);
+end;
+
+{ Asked once at start-up when there is no desktop shortcut; a "No" is
+  remembered (OfferDesktopShortcut in settings.ini). }
+procedure TMainForm.OfferShortcut(Data: PtrInt);
+var
+  Report: string;
+begin
+  if not Settings.OfferShortcut or HaveShortcut then
+    Exit;
+  if QuestionDlg('Desktop shortcut',
+    'myfi has no desktop shortcut.  Create one now?' + LineEnding + LineEnding +
+    ShortcutDescription + LineEnding + LineEnding +
+    'If you choose No, myfi will not ask again; "Create desktop shortcut…" ' +
+    'in the main menu makes one at any time.',
+    mtConfirmation, [mrYes, 'Yes', 'IsDefault', mrNo, 'No'], 0) <> mrYes then
+  begin
+    Settings.OfferShortcut := False;
+    Settings.Save;
+    Exit;
+  end;
+  if MakeShortcut(Report) then
+    MessageDlg('Desktop shortcut', 'The shortcut has been made.' + LineEnding + LineEnding +
+      Report, mtInformation, [mbOK], 0)
+  else
+    MessageDlg('Desktop shortcut', Report + LineEnding + LineEnding +
+      'You can try again from "Create desktop shortcut…" in the main menu.',
+      mtError, [mbOK], 0);
+end;
+
+procedure TMainForm.OfferEmptySourceRemoval(ADirs: TStrings);
+var
+  Candidates, Dirs, Junk, AllDirs, AllJunk: TStringList;
+  I: Integer;
+begin
+  Candidates := TStringList.Create;
+  Dirs := TStringList.Create;
+  Junk := TStringList.Create;
+  AllDirs := TStringList.Create;
+  AllJunk := TStringList.Create;
+  try
+    for I := 0 to ADirs.Count - 1 do
+      if DirectoryExists(ADirs[I]) and not IsProtectedFolder(ADirs[I]) and IsEmptyTree(ADirs[I]) then
+      begin
+        CollectEmptyTrees(ADirs[I], True, Dirs, Junk);
+        AllDirs.AddStrings(Dirs);
+        AllJunk.AddStrings(Junk);
+        Candidates.Add(ADirs[I]);
+      end;
+    if Candidates.Count = 0 then Exit;
+    if Settings.AutoRemoveEmptySource or
+       ConfirmListDialog('Move left empty folders',
+         'The move left these folders empty. Remove them?', Candidates, 'Remove') then
+    begin
+      RemoveEmptyTrees(AllDirs, AllJunk);
+      RefreshPanesFor('');
+    end;
+  finally
+    AllJunk.Free;
+    AllDirs.Free;
+    Junk.Free;
+    Dirs.Free;
+    Candidates.Free;
+  end;
+end;
+
+function TMainForm.OtherPane: TFilePane;
+begin
+  Result := FPanes[1 - FActive];
+end;
+
+procedure TMainForm.PaneActivate(Sender: TObject);
+begin
+  if Sender = FPanes[0] then SetActivePane(0) else SetActivePane(1);
+end;
+
+procedure TMainForm.PaneChange(Sender: TObject);
+begin
+  if Sender = ActivePane then
+  begin
+    UpdateStatus;
+    FSidebar.Invalidate;
+    Caption := ExtractFileName(ActivePane.Dir) + ' — ' + AppTitle;
+  end;
+end;
+
+procedure TMainForm.PaneMenu(APane: TFilePane; const AScreenPt: TPoint; ABackground: Boolean);
+var
+  Items: TList;
+  Item: TFileItem;
+  Single, AllArchives, AnyDir: Boolean;
+  Sub: TMenuItem;
+  I: Integer;
+  TplDir: string;
+  SR: TSearchRec;
+  A: TCustomAction;
+  CustomAdded: Boolean;
+begin
+  PaneActivate(APane);
+  FCtxPane := APane;
+  FCtxBackground := ABackground;
+  FCtxMenu.Items.Clear;
+  if ABackground then
+  begin
+    AddItem(FCtxMenu.Items, 'New folder…', @ActNewFolder, 'F7');
+    Sub := AddItem(FCtxMenu.Items, 'New document', nil);
+    FCtxTemplates.Clear;
+    TplDir := XdgUserDir('TEMPLATES');
+    if (TplDir <> '') and (FindFirst(CombinePath(TplDir, '*'), faAnyFile, SR) = 0) then
+    try
+      repeat
+        if (SR.Name <> '.') and (SR.Name <> '..') and ((SR.Attr and faDirectory) = 0) then
+          FCtxTemplates.Add(CombinePath(TplDir, SR.Name));
+      until FindNext(SR) <> 0;
+    finally
+      FindClose(SR);
+    end;
+    FCtxTemplates.Sort;
+    for I := 0 to FCtxTemplates.Count - 1 do
+      AddItem(Sub, ChangeFileExt(ExtractFileName(FCtxTemplates[I]), ''), @ActNewDocument, '', I);
+    AddItem(Sub, 'Empty text file', @ActNewDocument, '', -1);
+    AddItem(FCtxMenu.Items, 'Open in Terminal', @ActTerminal, 'F4');
+    AddItem(FCtxMenu.Items, 'Paste', @ActPaste, 'Ctrl+V');
+    AddSeparator(FCtxMenu.Items);
+    AddItem(FCtxMenu.Items, 'Bookmark this folder', @ActBookmark, 'Ctrl+D');
+    AddItem(FCtxMenu.Items, 'Calculate folder sizes', @ActAllFolderSizes);
+    AddItem(FCtxMenu.Items, 'Remove empty folders here…', @ActRemoveEmptyHere);
+    AddItem(FCtxMenu.Items, 'Copy folder path', @ActCopyPath, 'Ctrl+Shift+C');
+    AddItem(FCtxMenu.Items, 'Properties', @ActProperties, 'Alt+Enter');
+    Items := TList.Create;
+  end
+  else
+  begin
+    Items := APane.SelectedItems;
+    if Items.Count = 0 then
+    begin
+      Items.Free;
+      Exit;
+    end;
+    Single := Items.Count = 1;
+    Item := TFileItem(Items[0]);
+    AllArchives := True;
+    AnyDir := False;
+    for I := 0 to Items.Count - 1 do
+    begin
+      if TFileItem(Items[I]).IsDir then AnyDir := True;
+      if TFileItem(Items[I]).IsDir or not IsArchiveName(TFileItem(Items[I]).Name) then
+        AllArchives := False;
+    end;
+    if Single then
+    begin
+      AddItem(FCtxMenu.Items, 'Open', @ActOpen, 'Enter');
+      if Item.IsDir then
+      begin
+        AddItem(FCtxMenu.Items, 'Open in other pane', @ActOpenOtherPane);
+        AddItem(FCtxMenu.Items, 'Open in new tab', @ActOpenNewTab);
+      end;
+    end;
+    AddItem(FCtxMenu.Items, 'Open in Terminal', @ActTerminal, 'F4');
+    AddSeparator(FCtxMenu.Items);
+    AddItem(FCtxMenu.Items, 'Copy to other pane…', @ActCopyOther, 'Shift+F5');
+    AddItem(FCtxMenu.Items, 'Move to other pane…', @ActMoveOther, 'F6');
+    AddItem(FCtxMenu.Items, 'Copy', @ActClipCopy, 'Ctrl+C');
+    AddItem(FCtxMenu.Items, 'Cut', @ActClipCut, 'Ctrl+X');
+    if Single then
+      AddItem(FCtxMenu.Items, 'Rename…', @ActRename, 'F2');
+    AddItem(FCtxMenu.Items, 'Move to Trash', @ActTrash, 'Del');
+    AddItem(FCtxMenu.Items, 'Delete permanently…', @ActDelete, 'Shift+Del');
+    AddSeparator(FCtxMenu.Items);
+    if AllArchives then
+    begin
+      AddItem(FCtxMenu.Items, 'Extract here (smart)', @ActExtractHere);
+      AddItem(FCtxMenu.Items, 'Extract to folder', @ActExtractFolder);
+      AddItem(FCtxMenu.Items, 'Extract to other pane', @ActExtractOther);
+      AddItem(FCtxMenu.Items, 'Test archive', @ActTestArchive);
+      AddSeparator(FCtxMenu.Items);
+    end;
+    Sub := AddItem(FCtxMenu.Items, 'Compress', nil);
+    AddItem(Sub, 'To .zip', @ActCompressZip);
+    AddItem(Sub, 'To .7z', @ActCompress7z);
+    AddItem(Sub, 'Options…', @ActCompressDialog);
+    if AnyDir then
+    begin
+      AddItem(FCtxMenu.Items, 'Calculate size', @ActFolderSize, 'Space');
+      AddItem(FCtxMenu.Items, 'Remove empty folders inside…', @ActRemoveEmpty);
+    end;
+    if Single and Item.IsDir then
+      AddItem(FCtxMenu.Items, 'Bookmark', @ActBookmark);
+    AddItem(FCtxMenu.Items, 'Bookmark this folder', @ActBookmark, 'Ctrl+D', 1);
+    Sub := AddItem(FCtxMenu.Items, 'Copy path', nil);
+    AddItem(Sub, 'Full path', @ActCopyPath, 'Ctrl+Shift+C', 0);
+    AddItem(Sub, 'Containing folder', @ActCopyPath, '', 1);
+    if FDualEffective and not SamePath(OtherPane.Dir, APane.Dir) then
+      AddItem(Sub, 'Relative to other pane', @ActCopyPath, '', 2);
+    if Single then
+      AddItem(FCtxMenu.Items, 'Properties', @ActProperties, 'Alt+Enter');
+  end;
+  try
+    CustomAdded := False;
+    for I := 0 to Settings.Actions.Count - 1 do
+    begin
+      A := TCustomAction(Settings.Actions[I]);
+      if CustomApplies(A, Items, ABackground) then
+      begin
+        if not CustomAdded then
+        begin
+          AddSeparator(FCtxMenu.Items);
+          CustomAdded := True;
+        end;
+        AddItem(FCtxMenu.Items, A.Caption, @ActCustom, A.Shortcut, I);
+      end;
+    end;
+  finally
+    Items.Free;
+  end;
+  FCtxMenu.PopUp(AScreenPt.X, AScreenPt.Y);
+end;
+
+procedure TMainForm.PaneOpen(APane: TFilePane; AItem: TFileItem);
+begin
+  if AItem.IsDir then
+    APane.Navigate(APane.PathOf(AItem))
+  else
+    OpenWithDefault(APane.PathOf(AItem), APane.Dir);
+end;
+
+procedure TMainForm.PaneZoom(APane: TFilePane; ADelta: Integer);
+begin
+  ZoomBy(ADelta);
+end;
+
+procedure TMainForm.PauseClick(Sender: TObject);
+var
+  I: Integer;
+  AnyPaused: Boolean;
+begin
+  if (FJobsList.ItemIndex >= 0) and (FJobsList.ItemIndex < Jobs.Count) then
+    Jobs.Job(FJobsList.ItemIndex).Paused := not Jobs.Job(FJobsList.ItemIndex).Paused
+  else
+  begin
+    AnyPaused := False;
+    for I := 0 to Jobs.Count - 1 do
+      if Jobs.Job(I).Paused then AnyPaused := True;
+    for I := 0 to Jobs.Count - 1 do
+      Jobs.Job(I).Paused := not AnyPaused;
+  end;
+  UpdateJobsPanel;
 end;
 
 procedure TMainForm.PruneEmpty(const ARoots: TStrings; AIncludeRoots: Boolean; const AWhy: string);
@@ -2051,154 +2064,112 @@ begin
   end;
 end;
 
-procedure TMainForm.ActRemoveEmpty(Sender: TObject);
+procedure TMainForm.QueueCopy(APaths: TStrings; const ADest: string; AMove: Boolean);
 var
-  Items: TList;
-  Roots: TStringList;
-  I: Integer;
+  J: TCopyJob;
 begin
-  Items := TargetItems;
-  Roots := TStringList.Create;
-  try
-    for I := 0 to Items.Count - 1 do
-      if TFileItem(Items[I]).IsDir and not TFileItem(Items[I]).IsLink then
-        Roots.Add(FCtxPane.PathOf(TFileItem(Items[I])));
-    if Roots.Count > 0 then
-      PruneEmpty(Roots, True, 'Inside the selected folder(s),');
-  finally
-    Roots.Free;
-    Items.Free;
-  end;
+  if APaths.Count = 0 then Exit;
+  J := TCopyJob.Create;
+  J.Sources.Assign(APaths);
+  J.DestDir := NormalizeDir(ADest);
+  J.IsMove := AMove;
+  J.Verify := Settings.VerifyCopies;
+  if APaths.Count = 1 then
+    J.Title := IfThen(AMove, 'Move ', 'Copy ') + ExtractFileName(APaths[0]) + ' to ' + ExtractFileName(J.DestDir)
+  else
+    J.Title := Format('%s %d items to %s', [IfThen(AMove, 'Move', 'Copy'), APaths.Count,
+      ExtractFileName(J.DestDir)]);
+  if IsRootDir(J.DestDir) then J.Title := J.Title + J.DestDir;
+  J.DevKey := StatDev(J.DestDir);
+  J.ResultDir := J.DestDir;
+  J.ResultName := ExtractFileName(APaths[0]);
+  J.OnFinished := @JobFinished;
+  J.OnConflict := @JobConflict;
+  Jobs.Add(J);
 end;
 
-procedure TMainForm.ActRemoveEmptyHere(Sender: TObject);
-var
-  Roots: TStringList;
-begin
-  if FCtxPane = nil then FCtxPane := ActivePane;
-  Roots := TStringList.Create;
-  try
-    Roots.Add(FCtxPane.Dir);
-    PruneEmpty(Roots, False, 'In ' + ExtractFileName(FCtxPane.Dir) + ',');
-  finally
-    Roots.Free;
-  end;
-end;
+{ ---------- sidebar ---------- }
 
-procedure TMainForm.EmptyLinkClick(Sender: TObject);
-var
-  Roots: TStringList;
-  I: Integer;
-  P: TFilePane;
-begin
-  P := ActivePane;
-  FCtxPane := P;
-  Roots := TStringList.Create;
-  try
-    for I := 0 to P.Items.Count - 1 do
-      if P.Items[I].IsDir and P.Items[I].EmptyTree and not P.Items[I].IsLink and
-         not IsProtectedFolder(P.PathOf(P.Items[I])) then
-        Roots.Add(P.PathOf(P.Items[I]));
-    if Roots.Count > 0 then
-      PruneEmpty(Roots, True, 'In ' + ExtractFileName(P.Dir) + ',');
-  finally
-    Roots.Free;
-  end;
-end;
+procedure TMainForm.RebuildPlaces;
 
-procedure TMainForm.OfferEmptySourceRemoval(ADirs: TStrings);
+  procedure Add(AKind: TPlaceKind; const ACaption, APath: string; ABookmark: Integer = -1);
+  var
+    P: TPlace;
+  begin
+    P := TPlace.Create;
+    P.Kind := AKind;
+    P.Caption := ACaption;
+    P.Path := APath;
+    P.BookmarkIndex := ABookmark;
+    FPlaces.Add(P);
+  end;
+
+const
+  Keys: array[0..5] of string = ('DESKTOP', 'DOCUMENTS', 'DOWNLOAD', 'MUSIC', 'PICTURES', 'VIDEOS');
 var
-  Candidates, Dirs, Junk, AllDirs, AllJunk: TStringList;
   I: Integer;
+  Xdg, Drives: TStringList;
+  D: string;
 begin
-  Candidates := TStringList.Create;
-  Dirs := TStringList.Create;
-  Junk := TStringList.Create;
-  AllDirs := TStringList.Create;
-  AllJunk := TStringList.Create;
+  for I := 0 to FPlaces.Count - 1 do
+    TPlace(FPlaces[I]).Free;
+  FPlaces.Clear;
+  Add(plHeader, 'Places', '');
+  Add(plPlace, 'Home', HomeDir);
+  Xdg := XdgUserDirs;
   try
-    for I := 0 to ADirs.Count - 1 do
-      if DirectoryExists(ADirs[I]) and not IsProtectedFolder(ADirs[I]) and IsEmptyTree(ADirs[I]) then
-      begin
-        CollectEmptyTrees(ADirs[I], True, Dirs, Junk);
-        AllDirs.AddStrings(Dirs);
-        AllJunk.AddStrings(Junk);
-        Candidates.Add(ADirs[I]);
-      end;
-    if Candidates.Count = 0 then Exit;
-    if Settings.AutoRemoveEmptySource or
-       ConfirmListDialog('Move left empty folders',
-         'The move left these folders empty. Remove them?', Candidates, 'Remove') then
+    for I := Low(Keys) to High(Keys) do
     begin
-      RemoveEmptyTrees(AllDirs, AllJunk);
-      RefreshPanesFor('');
+      D := Xdg.Values[Keys[I]];
+      if (D <> '') and DirectoryExists(D) then
+        Add(plPlace, ExtractFileName(D), D);
     end;
   finally
-    AllJunk.Free;
-    AllDirs.Free;
-    Junk.Free;
-    Dirs.Free;
-    Candidates.Free;
+    Xdg.Free;
   end;
-end;
+  D := TrashFilesFolder;
+  if (D <> '') and DirectoryExists(D) then Add(plPlace, 'Trash', D);
+  {$IFDEF UNIX}
+  Add(plPlace, 'Computer', PathDelim);
+  {$ENDIF}
 
-procedure TMainForm.ActFolderSize(Sender: TObject);
-begin
-  FCtxPane.CalculateFolderSizes(False);
-end;
-
-procedure TMainForm.ActAllFolderSizes(Sender: TObject);
-begin
-  if FCtxPane = nil then FCtxPane := ActivePane;
-  FCtxPane.SelectAll(False);
-  FCtxPane.CalculateFolderSizes(False);
-end;
-
-procedure TMainForm.ActBookmark(Sender: TObject);
-var
-  P: string;
-  Item: TFileItem;
-begin
-  if FCtxPane = nil then FCtxPane := ActivePane;
-  Item := FCtxPane.CursorItem;
-  if not FCtxBackground and (Item <> nil) and Item.IsDir and (Sender <> nil) then
-    P := FCtxPane.PathOf(Item)
-  else
-    P := FCtxPane.Dir;
-  FBookmarks.Load;          // pick up changes made in Nautilus meanwhile
-  if FBookmarks.IndexOfPath(P) >= 0 then
+  if FBookmarks.Count > 0 then
   begin
-    FStatusLabel.Caption := 'Already bookmarked: ' + P;
-    Exit;
+    Add(plHeader, 'Bookmarks', '');
+    for I := 0 to FBookmarks.Count - 1 do
+      Add(plBookmark, FBookmarks[I].DisplayName, FBookmarks[I].LocalPath, I);
   end;
-  FBookmarks.AddPath(P);
+
+  Drives := TStringList.Create;
   try
-    FBookmarks.Save;
-  except
-    on E: Exception do
-      MessageDlg('Could not save bookmarks: ' + E.Message, mtError, [mbOK], 0);
+    ListDrives(Drives);
+    if Drives.Count > 0 then
+      Add(plHeader, 'Drives', '');
+    for I := 0 to Drives.Count - 1 do
+      Add(plDrive, Drives.Names[I], Drives.ValueFromIndex[I]);
+  finally
+    Drives.Free;
   end;
-  RebuildPlaces;
-  FStatusLabel.Caption := 'Bookmarked: ' + P;
+
+  FSidebar.Items.BeginUpdate;
+  try
+    FSidebar.Items.Clear;
+    for I := 0 to FPlaces.Count - 1 do
+      FSidebar.Items.AddObject(TPlace(FPlaces[I]).Caption, TObject(FPlaces[I]));
+  finally
+    FSidebar.Items.EndUpdate;
+  end;
 end;
 
-procedure TMainForm.ActCopyPath(Sender: TObject);
+procedure TMainForm.RefreshPanesFor(const ADir: string);
 var
-  Paths: TStringList;
+  I: Integer;
 begin
-  if FCtxPane = nil then FCtxPane := ActivePane;
-  if FCtxBackground then
-    Clipboard.AsText := FCtxPane.Dir
-  else
-  begin
-    Paths := TargetPaths;
-    try
-      Paths.LineBreak := #10;
-      Clipboard.AsText := TrimRight(Paths.Text);
-    finally
-      Paths.Free;
-    end;
-  end;
+  for I := 0 to 1 do
+    if (ADir = '') or SamePath(FPanes[I].Dir, ADir) or
+       PathIsUnder(FPanes[I].Dir, NormalizeDir(ADir)) or
+       PathIsUnder(NormalizeDir(ADir), FPanes[I].Dir) then
+      FPanes[I].CheckForChanges;
 end;
 
 procedure TMainForm.RunCustom(AAction: TCustomAction);
@@ -2234,122 +2205,560 @@ begin
   end;
 end;
 
-procedure TMainForm.ActCustom(Sender: TObject);
+procedure TMainForm.SetActivePane(AIndex: Integer);
 begin
-  RunCustom(TCustomAction(Settings.Actions[TMenuItem(Sender).Tag]));
+  FActive := AIndex and 1;
+  Settings.ActivePane := FActive;
+  FPanes[FActive].SetActive(True);
+  FPanes[1 - FActive].SetActive(False);
+  if not FDualEffective then DoLayout;
+  FSidebar.Invalidate;
+  UpdateStatus;
 end;
 
-procedure TMainForm.ActNewTab(Sender: TObject);
-begin
-  ActivePane.NewTab;
-end;
-
-procedure TMainForm.ActCloseTab(Sender: TObject);
-begin
-  ActivePane.CloseTab;
-end;
-
-procedure TMainForm.ActZoomIn(Sender: TObject);
-begin
-  ZoomBy(1);
-end;
-
-procedure TMainForm.ActZoomOut(Sender: TObject);
-begin
-  ZoomBy(-1);
-end;
-
-procedure TMainForm.ActZoomReset(Sender: TObject);
-begin
-  ZoomBy(0);
-end;
-
-procedure TMainForm.ActToggleSidebar(Sender: TObject);
-begin
-  Settings.ShowSidebar := not Settings.ShowSidebar;
-  DoLayout;
-end;
-
-procedure TMainForm.ActRecent(Sender: TObject);
+procedure TMainForm.SetClipboardPaths(APaths: TStrings; ACut: Boolean);
 var
+  Gnome, Uris, Plain: TStringBuilder;
+  MS: TMemoryStream;
   I: Integer;
+  S: RawByteString;
 begin
-  I := TMenuItem(Sender).Tag;
-  if (I >= 0) and (I < Settings.Recent.Count) then
-    ActivePane.Navigate(Settings.Recent[I]);
-end;
-
-procedure TMainForm.ActOpenConfig(Sender: TObject);
-begin
-  ActivePane.Navigate(Settings.ConfigDir);
-end;
-
-procedure TMainForm.ActReloadConfig(Sender: TObject);
-begin
-  Settings.LoadKindsAndActions;
-  FPanes[0].Reload;
-  FPanes[1].Reload;
-  FStatusLabel.Caption := 'Reloaded kinds.ini and actions.ini.';
-end;
-
-procedure TMainForm.ActShowCopyLog(Sender: TObject);
-var
-  L: string;
-begin
-  L := Settings.ConfigFile('copy.log');
-  if FileExists(L) then
-    LaunchDetached('xdg-open', [L])
-  else
-    MessageDlg('No copies have been logged yet.', mtInformation, [mbOK], 0);
-end;
-
-procedure TMainForm.ActShortcuts(Sender: TObject);
-var
-  SL: TStringList;
-begin
-  SL := TStringList.Create;
+  {$IFDEF WINDOWS}
+  if SetClipboardFiles(APaths, ACut) then
+  begin
+    FCut := ACut;
+    Exit;
+  end;
+  {$ENDIF}
+  Gnome := TStringBuilder.Create;
+  Uris := TStringBuilder.Create;
+  Plain := TStringBuilder.Create;
+  MS := TMemoryStream.Create;
   try
-    SL.Add('Tab              switch pane');
-    SL.Add('Enter            open');
-    SL.Add('Backspace        parent folder');
-    SL.Add('Alt+Left/Right   back / forward');
-    SL.Add('Alt+Up           parent folder');
-    SL.Add('Ctrl+L           edit path');
-    SL.Add('Insert           select and move down');
-    SL.Add('Ctrl+click       toggle selection;  Shift+click  range');
-    SL.Add('Ctrl+A / Esc     select all / none');
-    SL.Add('Space            folder size');
-    SL.Add('type letters     jump to matching name');
-    SL.Add('F2               rename (again: whole name)');
-    SL.Add('F3               single / dual pane');
-    SL.Add('F4               open in Terminal');
-    SL.Add('F5 / F6          copy / move to other pane (verified)');
-    SL.Add('F7, Ctrl+Shift+N new folder');
-    SL.Add('F9               show / hide sidebar');
-    SL.Add('Del / Shift+Del  Trash / delete permanently');
-    SL.Add('Alt+Enter        properties');
-    SL.Add('Ctrl+C / X / V   copy / cut / paste (works with Nautilus)');
-    SL.Add('Ctrl+Shift+C     copy path');
-    SL.Add('Ctrl+D           bookmark folder');
-    SL.Add('Ctrl+R           refresh');
-    SL.Add('Ctrl+T / W       new tab / close tab;  Ctrl+Tab next tab');
-    SL.Add('Ctrl+wheel, Ctrl+Num+/-, Ctrl+0   zoom');
-    ConfirmListDialog('Keyboard shortcuts', 'myfi keyboard shortcuts:', SL, 'OK');
+    Gnome.Append(IfThen(ACut, 'cut', 'copy'));
+    for I := 0 to APaths.Count - 1 do
+    begin
+      Gnome.Append(#10).Append(URIEncodePath(APaths[I]));
+      Uris.Append(URIEncodePath(APaths[I])).Append(#13#10);
+      if I > 0 then Plain.Append(#10);
+      Plain.Append(APaths[I]);
+    end;
+    Clipboard.Open;
+    try
+      Clipboard.Clear;
+      S := Gnome.ToString;
+      MS.Clear;
+      MS.WriteBuffer(S[1], Length(S));
+      MS.Position := 0;
+      Clipboard.AddFormat(FClipFormat, MS);
+      S := Uris.ToString;
+      MS.Clear;
+      MS.WriteBuffer(S[1], Length(S));
+      MS.Position := 0;
+      Clipboard.AddFormat(FUriFormat, MS);
+      S := Plain.ToString;
+      MS.Clear;
+      MS.WriteBuffer(S[1], Length(S));
+      MS.Position := 0;
+      Clipboard.AddFormat(PredefinedClipboardFormat(pcfText), MS);
+    finally
+      Clipboard.Close;
+    end;
+    FCut := ACut;
   finally
-    SL.Free;
+    MS.Free;
+    Plain.Free;
+    Uris.Free;
+    Gnome.Free;
   end;
 end;
 
-procedure TMainForm.ActAbout(Sender: TObject);
+procedure TMainForm.ShowMenuAtCursor;
+var
+  R: TRect;
+  P: TPoint;
+  G: TDrawGrid;
 begin
-  MessageDlg(AppTitle + ' ' + AppVersion + LineEnding + LineEnding +
-    'My file manager: dual-pane, Detail view, nothing hidden.' + LineEnding +
-    'Settings: ' + Settings.ConfigDir, mtInformation, [mbOK], 0);
+  // Menu key / Shift+F10: the context menu for the cursor row.
+  G := ActivePane.Grid;
+  if ActivePane.CursorItem = nil then
+    PaneMenu(ActivePane, G.ClientToScreen(Point(FEm, FEm * 2)), True)
+  else
+  begin
+    R := G.CellRect(0, G.Row);
+    P := G.ClientToScreen(Point(R.Left + 3 * FEm, R.Bottom));
+    PaneMenu(ActivePane, P, False);
+  end;
 end;
 
-procedure TMainForm.ActQuit(Sender: TObject);
+procedure TMainForm.SidebarDrawItem(Control: TWinControl; Index: Integer; ARect: TRect;
+  State: TOwnerDrawState);
+var
+  C: TCanvas;
+  P: TPlace;
+  Current: Boolean;
+  TS: TTextStyle;
 begin
-  Close;
+  C := FSidebar.Canvas;
+  P := TPlace(FSidebar.Items.Objects[Index]);
+  Current := (P.Kind <> plHeader) and (P.Path <> '') and (ActivePane <> nil) and
+    (ActivePane.Dir = P.Path) or (Index = FSideDrop);
+  if Current then
+  begin
+    C.Brush.Color := clHighlight;
+    C.Font.Color := clHighlightText;
+  end
+  else
+  begin
+    C.Brush.Color := clWindow;
+    C.Font.Color := clWindowText;
+  end;
+  C.FillRect(ARect);
+  TS := C.TextStyle;
+  TS.Layout := tlCenter;
+  TS.SingleLine := True;
+  TS.EndEllipsis := True;
+  TS.Clipping := True;
+  if P.Kind = plHeader then
+  begin
+    C.Font.Style := [fsBold];
+    C.Font.Color := TColor(BlendColorRGB(ColorToRGB(clWindow), ColorToRGB(clWindowText), 0.55));
+    C.TextRect(ARect, ARect.Left + FEm div 2, ARect.Top, UTF8UpperCase(P.Caption), TS);
+    C.Font.Style := [];
+  end
+  else
+  begin
+    if (P.Kind = plBookmark) and (P.Path = '') then
+      C.Font.Color := TColor(BlendColorRGB(ColorToRGB(clWindow), ColorToRGB(clWindowText), 0.55));
+    C.TextRect(ARect, ARect.Left + FEm + FEm div 2, ARect.Top, P.Caption, TS);
+  end;
+end;
+
+procedure TMainForm.SidebarMouseUp(Sender: TObject; Button: TMouseButton; Shift: TShiftState; X, Y: Integer);
+var
+  I: Integer;
+  P: TPlace;
+  Pt: TPoint;
+begin
+  I := FSidebar.ItemAtPos(Point(X, Y), True);
+  if I < 0 then Exit;
+  P := TPlace(FSidebar.Items.Objects[I]);
+  if P.Kind = plHeader then Exit;
+  FSideIndex := I;
+  if Button = mbRight then
+  begin
+    FSideMenu.Items[1].Visible := P.Kind = plBookmark;
+    FSideMenu.Items[2].Visible := P.Kind = plBookmark;
+    FSideMenu.Items[3].Visible := P.Kind = plBookmark;
+    FSideMenu.Items[4].Visible := P.Kind = plBookmark;
+    FSideMenu.Items[5].Visible := P.Kind = plBookmark;
+    Pt := FSidebar.ClientToScreen(Point(X, Y));
+    FSideMenu.PopUp(Pt.X, Pt.Y);
+  end
+  else if Button = mbLeft then
+    SideOpen(nil);
+end;
+
+procedure TMainForm.SideMoveDown(Sender: TObject);
+var
+  P: TPlace;
+begin
+  P := TPlace(FSidebar.Items.Objects[FSideIndex]);
+  if P.Kind <> plBookmark then Exit;
+  FBookmarks.Move(P.BookmarkIndex, 1);
+  FBookmarks.Save;
+  RebuildPlaces;
+end;
+
+procedure TMainForm.SideMoveUp(Sender: TObject);
+var
+  P: TPlace;
+begin
+  P := TPlace(FSidebar.Items.Objects[FSideIndex]);
+  if P.Kind <> plBookmark then Exit;
+  FBookmarks.Move(P.BookmarkIndex, -1);
+  FBookmarks.Save;
+  RebuildPlaces;
+end;
+
+procedure TMainForm.SideOpen(Sender: TObject);
+var
+  P: TPlace;
+begin
+  if (FSideIndex < 0) or (FSideIndex >= FSidebar.Items.Count) then Exit;
+  P := TPlace(FSidebar.Items.Objects[FSideIndex]);
+  if P.Path = '' then
+  begin
+    MessageDlg('This bookmark points to a network location (' +
+      FBookmarks[P.BookmarkIndex].URI + '). Open it once in Nautilus or with "gio mount" ' +
+      'and it will appear under Drives.', mtInformation, [mbOK], 0);
+    Exit;
+  end;
+  ActivePane.Navigate(P.Path);
+  ActivePane.FocusGrid;
+end;
+
+procedure TMainForm.SideRemove(Sender: TObject);
+var
+  P: TPlace;
+begin
+  P := TPlace(FSidebar.Items.Objects[FSideIndex]);
+  if P.Kind <> plBookmark then Exit;
+  FBookmarks.Delete(P.BookmarkIndex);
+  FBookmarks.Save;
+  RebuildPlaces;
+end;
+
+procedure TMainForm.SideRename(Sender: TObject);
+var
+  P: TPlace;
+  S: string;
+begin
+  P := TPlace(FSidebar.Items.Objects[FSideIndex]);
+  if P.Kind <> plBookmark then Exit;
+  S := FBookmarks[P.BookmarkIndex].DisplayName;
+  if TextDialog('Rename bookmark', 'Label:', S) then
+  begin
+    FBookmarks[P.BookmarkIndex].Caption := Trim(S);
+    FBookmarks.Save;
+    RebuildPlaces;
+  end;
+end;
+
+{ ---------- action helpers ---------- }
+
+function TMainForm.TargetItems: TList;
+begin
+  if FCtxPane = nil then FCtxPane := ActivePane;
+  if FCtxBackground then
+    Result := TList.Create
+  else
+    Result := FCtxPane.SelectedItems;
+end;
+
+function TMainForm.TargetPaths: TStringList;
+begin
+  if FCtxPane = nil then FCtxPane := ActivePane;
+  if FCtxBackground then
+    Result := TStringList.Create
+  else
+    Result := FCtxPane.SelectedPaths;
+end;
+
+procedure TMainForm.UpClick(Sender: TObject);
+begin
+  ActivePane.GoUp;
+  ActivePane.FocusGrid;
+end;
+
+procedure TMainForm.UpdateJobsPanel;
+const
+  {$IFDEF WINDOWS}
+  Marks: array[TJobState] of string = ('…', '►', '√', '×', '—');   // WGL4 only
+  PausedMark = '||';
+  {$ELSE}
+  Marks: array[TJobState] of string = ('…', '▶', '✓', '✗', '—');
+  PausedMark = '⏸';
+  {$ENDIF}
+var
+  I, Sel: Integer;
+  J: TJob;
+  S: string;
+  Lines: TStringList;
+begin
+  Lines := TStringList.Create;
+  try
+    for I := 0 to Jobs.Count - 1 do
+    begin
+      J := Jobs.Job(I);
+      S := Marks[J.State] + '  ' + J.Title;
+      if J.Paused and (J.State = jsRunning) then S := PausedMark + '  ' + J.Title;
+      if J.State = jsRunning then
+      begin
+        if J.ProgressText <> '' then S := S + '  —  ' + J.ProgressText;
+        if J.Detail <> '' then S := S + '  —  ' + J.Detail;
+      end
+      else if J.State = jsFailed then
+        S := S + Format('  —  %d problem(s); double-click for details', [J.Errors.Count])
+      else if J.State = jsQueued then
+        S := S + '  —  waiting for the drive';
+      Lines.Add(S);
+    end;
+    Sel := FJobsList.ItemIndex;
+    if FJobsList.Items.Text <> Lines.Text then
+    begin
+      FJobsList.Items.Assign(Lines);
+      if Sel < FJobsList.Items.Count then FJobsList.ItemIndex := Sel;
+    end;
+  finally
+    Lines.Free;
+  end;
+end;
+
+procedure TMainForm.UpdateStatus;
+var
+  P: TFilePane;
+  N: Integer;
+  FreeB, TotalB: Int64;
+begin
+  if (FStatusLabel = nil) or (FPanes[FActive] = nil) then Exit;
+  P := ActivePane;
+  FStatusLabel.Caption := P.StatusText;
+  N := P.EmptyFolderCount;
+  if N > 0 then
+    FEmptyLink.Caption := Format('%d empty folder%s here — Remove', [N, IfThen(N = 1, '', 's')])
+  else
+    FEmptyLink.Caption := '';
+  if (P.Dir <> '') and FreeSpaceInfo(P.Dir, FreeB, TotalB) then
+    FFreeLabel.Caption := FormatSize(FreeB) + ' free of ' + FormatSize(TotalB)
+  else
+    FFreeLabel.Caption := '';
+  LayoutStatus;
+end;
+
+procedure TMainForm.WatchTimerTick(Sender: TObject);
+var
+  I: Integer;
+begin
+  for I := 0 to 1 do
+    if FPanes[I].Visible or (I = FActive) then
+      FPanes[I].CheckForChanges;
+end;
+
+{ ---------- drag and drop ---------- }
+
+{ Copies or moves APaths into ADest. Like Nautilus: within one filesystem a
+  drop moves, across filesystems it copies; Ctrl forces a copy, Shift a move. }
+procedure TMainForm.DropInto(APaths: TStrings; const ADest: string);
+var
+  I: Integer;
+  Move, AllHere: Boolean;
+begin
+  if (APaths = nil) or (APaths.Count = 0) or not DirectoryExists(ADest) then Exit;
+  AllHere := True;
+  for I := 0 to APaths.Count - 1 do
+  begin
+    if SamePath(APaths[I], ADest) or PathIsUnder(ADest, APaths[I]) then
+    begin
+      FStatusLabel.Caption := 'Cannot drop a folder into itself.';
+      Exit;
+    end;
+    if not SamePath(ExtractFileDir(APaths[I]), ADest) then AllHere := False;
+  end;
+  if AllHere then Exit;    // dropped where it already is
+  if (GetKeyState(VK_CONTROL) and $8000) <> 0 then
+    Move := False
+  else if (GetKeyState(VK_SHIFT) and $8000) <> 0 then
+    Move := True
+  else
+    Move := StatDev(ExtractFileDir(APaths[0])) = StatDev(ADest);
+  QueueCopy(APaths, ADest, Move);
+end;
+
+procedure TMainForm.FormDropFilesEvent(Sender: TObject; const FileNames: array of string);
+var
+  Paths: TStringList;
+  I: Integer;
+  Pt: TPoint;
+  Dest: string;
+  P: TPlace;
+begin
+  Paths := TStringList.Create;
+  try
+    for I := Low(FileNames) to High(FileNames) do
+      if FileNames[I] <> '' then
+        Paths.Add(ExcludeTrailingPathDelimiter(FileNames[I]));
+    if Paths.Count = 0 then Exit;
+    // The drop lands where the pointer is: a pane (or a folder row in it), a
+    // sidebar place, or else the active pane's folder.
+    Dest := ActivePane.Dir;
+    if FSidebar.Visible then
+    begin
+      Pt := FSidebar.ScreenToClient(Mouse.CursorPos);
+      if PtInRect(FSidebar.ClientRect, Pt) then
+      begin
+        P := SidePlaceAt(Pt.X, Pt.Y);
+        if P = nil then Exit;
+        Dest := P.Path;
+      end;
+    end;
+    for I := 0 to 1 do
+      if FPanes[I].Visible then
+      begin
+        Pt := FPanes[I].Grid.ScreenToClient(Mouse.CursorPos);
+        if PtInRect(FPanes[I].Grid.ClientRect, Pt) then
+          Dest := FPanes[I].DropDirAt(Pt.X, Pt.Y, Paths);
+      end;
+    DropInto(Paths, Dest);
+  finally
+    Paths.Free;
+  end;
+end;
+
+procedure TMainForm.GridDragDrop(Sender, Source: TObject; X, Y: Integer);
+var
+  Pane: TFilePane;
+begin
+  Pane := PaneOfGrid(Sender);
+  if (Pane = nil) or (FDragPaths = nil) then Exit;
+  Pane.ShowDropRow(-1);
+  DropInto(FDragPaths, Pane.DropDirAt(X, Y, FDragPaths));
+end;
+
+procedure TMainForm.GridDragOver(Sender, Source: TObject; X, Y: Integer; State: TDragState;
+  var Accept: Boolean);
+var
+  Pane: TFilePane;
+  R: Integer;
+begin
+  Pane := PaneOfGrid(Sender);
+  // LCL sends a leave just before the drop and goes by its Accept, so a leave
+  // only clears the highlight.
+  if State = dsDragLeave then
+  begin
+    if Pane <> nil then Pane.ShowDropRow(-1);
+    Exit;
+  end;
+  Accept := (Pane <> nil) and (FDragPaths <> nil) and (PaneOfGrid(Source) <> nil);
+  if not Accept then Exit;
+  R := Pane.DropRowAt(X, Y, FDragPaths);
+  Pane.ShowDropRow(R);
+  // Onto its own folder's background is no drop at all.
+  if (R <= 0) and (PaneOfGrid(Source) = Pane) then Accept := False;
+end;
+
+procedure TMainForm.GridEndDrag(Sender, Target: TObject; X, Y: Integer);
+var
+  I: Integer;
+begin
+  for I := 0 to 1 do FPanes[I].ShowDropRow(-1);
+  SetSideDrop(-1);
+  FDragOutTimer.Enabled := False;
+  FreeAndNil(FDragPaths);
+end;
+
+procedure TMainForm.GridStartDrag(Sender: TObject; var DragObject: TDragObject);
+var
+  Pane: TFilePane;
+begin
+  FreeAndNil(FDragPaths);
+  Pane := PaneOfGrid(Sender);
+  if Pane = nil then Exit;
+  FDragPaths := Pane.SelectedPaths;
+  if FDragPaths.Count = 0 then
+    FreeAndNil(FDragPaths)
+  else
+    FDragOutTimer.Enabled := NativeDragSupported;
+end;
+
+{ While an in-app drag is on, watch for the pointer leaving the window: then
+  end it and start a native drag other programs can take the files from. }
+procedure TMainForm.DragOutTimerTick(Sender: TObject);
+var
+  Pt, Org: TPoint;
+  Paths: TStringList;
+begin
+  if (FDragPaths = nil) or not DragManager.IsDragging then
+  begin
+    FDragOutTimer.Enabled := False;
+    Exit;
+  end;
+  Pt := Mouse.CursorPos;
+  Org := ClientToScreen(Point(0, 0));
+  if PtInRect(Rect(Org.X, Org.Y, Org.X + ClientWidth, Org.Y + ClientHeight), Pt) then Exit;
+  FDragOutTimer.Enabled := False;
+  Paths := TStringList.Create;
+  try
+    Paths.Assign(FDragPaths);
+    DragManager.DragStop(False);    // ends the in-app drag (GridEndDrag)
+    if not StartNativeDrag(Self, Paths) then
+      FStatusLabel.Caption := 'Could not start a drag to other programs.';
+  finally
+    Paths.Free;
+  end;
+end;
+
+function TMainForm.PaneOfGrid(AGrid: TObject): TFilePane;
+var
+  I: Integer;
+begin
+  Result := nil;
+  for I := 0 to 1 do
+    if (FPanes[I] <> nil) and (FPanes[I].Grid = AGrid) then
+      Exit(FPanes[I]);
+end;
+
+procedure TMainForm.SetSideDrop(AIndex: Integer);
+begin
+  if AIndex = FSideDrop then Exit;
+  FSideDrop := AIndex;
+  FSidebar.Invalidate;
+end;
+
+function TMainForm.SidePlaceAt(X, Y: Integer): TPlace;
+var
+  I: Integer;
+begin
+  Result := nil;
+  I := FSidebar.ItemAtPos(Point(X, Y), True);
+  if I < 0 then Exit;
+  Result := TPlace(FSidebar.Items.Objects[I]);
+  if (Result.Kind = plHeader) or (Result.Path = '') or not DirectoryExists(Result.Path) then
+    Result := nil;
+end;
+
+procedure TMainForm.SidebarDragDrop(Sender, Source: TObject; X, Y: Integer);
+var
+  P: TPlace;
+begin
+  SetSideDrop(-1);
+  P := SidePlaceAt(X, Y);
+  if (P <> nil) and (FDragPaths <> nil) then
+    DropInto(FDragPaths, P.Path);
+end;
+
+procedure TMainForm.SidebarDragOver(Sender, Source: TObject; X, Y: Integer; State: TDragState;
+  var Accept: Boolean);
+var
+  P: TPlace;
+begin
+  if State = dsDragLeave then
+  begin
+    SetSideDrop(-1);       // see GridDragOver: a leave keeps Accept
+    Exit;
+  end;
+  P := nil;
+  if (FDragPaths <> nil) and (PaneOfGrid(Source) <> nil) then
+    P := SidePlaceAt(X, Y);
+  Accept := P <> nil;
+  if Accept then
+    SetSideDrop(FSidebar.ItemAtPos(Point(X, Y), True))
+  else
+    SetSideDrop(-1);
+end;
+
+procedure TMainForm.ZoomBy(ADelta: Integer);
+begin
+  if ADelta = 0 then
+    Settings.ZoomStep := 0
+  else
+    Settings.ZoomStep := EnsureRange(Settings.ZoomStep + ADelta, -6, 12);
+  ApplyZoom;
+end;
+
+destructor TMainForm.Destroy;
+var
+  I: Integer;
+begin
+  FJobTimer.Enabled := False;
+  FWatchTimer.Enabled := False;
+  FreeAndNil(Jobs);
+  for I := 0 to FPlaces.Count - 1 do
+    TPlace(FPlaces[I]).Free;
+  FPlaces.Free;
+  FCtxTemplates.Free;
+  FBookmarks.Free;
+  inherited Destroy;
 end;
 
 end.

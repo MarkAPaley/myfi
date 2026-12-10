@@ -35,18 +35,19 @@ type
   TMultiHasher = class
   private
     FAlgos: THashAlgos;
+    FCRC: Cardinal;
+    FFinished: Boolean;
     FMD5: TMD5Context;
+    FResults: array[THashAlgo] of string;
     FSHA1: TSHA1Context;
     FSHA256: TSHA256Ctx;
     FSHA512: TSHA512Ctx;
-    FCRC: Cardinal;
-    FResults: array[THashAlgo] of string;
-    FFinished: Boolean;
+
   public
     constructor Create(AAlgos: THashAlgos);
-    procedure Update(const ABuf; ALen: LongInt);
-    procedure Finish;
     function Digest(AAlgo: THashAlgo): string;
+    procedure Finish;
+    procedure Update(const ABuf; ALen: LongInt);
     property Algos: THashAlgos read FAlgos;
   end;
 
@@ -75,7 +76,7 @@ function HashFile(const AFileName: string; AAlgos: THashAlgos;
 implementation
 
 uses
-  BaseUnix;
+  uPlatform;
 
 const
   K256: array[0..63] of DWord = (
@@ -112,15 +113,6 @@ const
 
 { ---------- SHA-256 ---------- }
 
-procedure SHA256Init(out C: TSHA256Ctx);
-begin
-  C.H[0] := $6a09e667; C.H[1] := $bb67ae85; C.H[2] := $3c6ef372; C.H[3] := $a54ff53a;
-  C.H[4] := $510e527f; C.H[5] := $9b05688c; C.H[6] := $1f83d9ab; C.H[7] := $5be0cd19;
-  C.BufLen := 0;
-  C.Total := 0;
-  FillChar(C.Buf, SizeOf(C.Buf), 0);
-end;
-
 procedure SHA256Block(var C: TSHA256Ctx; P: PByte);
 var
   W: array[0..63] of DWord;
@@ -149,6 +141,33 @@ begin
   end;
   Inc(C.H[0], A); Inc(C.H[1], B); Inc(C.H[2], CC); Inc(C.H[3], D);
   Inc(C.H[4], E); Inc(C.H[5], F); Inc(C.H[6], G); Inc(C.H[7], H);
+end;
+
+function SHA256FinalHex(var C: TSHA256Ctx): string;
+var
+  Bits: QWord;
+  Pad: array[0..71] of Byte;
+  PadLen, I: Integer;
+begin
+  Bits := C.Total * 8;
+  FillChar(Pad, SizeOf(Pad), 0);
+  Pad[0] := $80;
+  if C.BufLen < 56 then PadLen := 56 - C.BufLen else PadLen := 120 - C.BufLen;
+  for I := 0 to 7 do
+    Pad[PadLen + I] := Byte(Bits shr (56 - I * 8));
+  SHA256Update(C, Pad, PadLen + 8);
+  Result := '';
+  for I := 0 to 7 do
+    Result := Result + LowerCase(IntToHex(C.H[I], 8));
+end;
+
+procedure SHA256Init(out C: TSHA256Ctx);
+begin
+  C.H[0] := $6a09e667; C.H[1] := $bb67ae85; C.H[2] := $3c6ef372; C.H[3] := $a54ff53a;
+  C.H[4] := $510e527f; C.H[5] := $9b05688c; C.H[6] := $1f83d9ab; C.H[7] := $5be0cd19;
+  C.BufLen := 0;
+  C.Total := 0;
+  FillChar(C.Buf, SizeOf(C.Buf), 0);
 end;
 
 procedure SHA256Update(var C: TSHA256Ctx; const ABuf; ALen: LongInt);
@@ -181,35 +200,16 @@ begin
   end;
 end;
 
-function SHA256FinalHex(var C: TSHA256Ctx): string;
-var
-  Bits: QWord;
-  Pad: array[0..71] of Byte;
-  PadLen, I: Integer;
-begin
-  Bits := C.Total * 8;
-  FillChar(Pad, SizeOf(Pad), 0);
-  Pad[0] := $80;
-  if C.BufLen < 56 then PadLen := 56 - C.BufLen else PadLen := 120 - C.BufLen;
-  for I := 0 to 7 do
-    Pad[PadLen + I] := Byte(Bits shr (56 - I * 8));
-  SHA256Update(C, Pad, PadLen + 8);
-  Result := '';
-  for I := 0 to 7 do
-    Result := Result + LowerCase(IntToHex(C.H[I], 8));
-end;
-
 { ---------- SHA-512 ---------- }
 
-procedure SHA512Init(out C: TSHA512Ctx);
+function SHA256OfString(const S: RawByteString): string;
+var
+  C: TSHA256Ctx;
 begin
-  C.H[0] := QWord($6a09e667f3bcc908); C.H[1] := QWord($bb67ae8584caa73b);
-  C.H[2] := QWord($3c6ef372fe94f82b); C.H[3] := QWord($a54ff53a5f1d36f1);
-  C.H[4] := QWord($510e527fade682d1); C.H[5] := QWord($9b05688c2b3e6c1f);
-  C.H[6] := QWord($1f83d9abfb41bd6b); C.H[7] := QWord($5be0cd19137e2179);
-  C.BufLen := 0;
-  C.Total := 0;
-  FillChar(C.Buf, SizeOf(C.Buf), 0);
+  SHA256Init(C);
+  if S <> '' then
+    SHA256Update(C, S[1], Length(S));
+  Result := SHA256FinalHex(C);
 end;
 
 procedure SHA512Block(var C: TSHA512Ctx; P: PByte);
@@ -245,6 +245,46 @@ begin
   Inc(C.H[4], E); Inc(C.H[5], F); Inc(C.H[6], G); Inc(C.H[7], H);
 end;
 
+function SHA512FinalHex(var C: TSHA512Ctx): string;
+var
+  Bits: QWord;
+  Pad: array[0..143] of Byte;
+  PadLen, I: Integer;
+begin
+  Bits := C.Total * 8;
+  FillChar(Pad, SizeOf(Pad), 0);
+  Pad[0] := $80;
+  if C.BufLen < 112 then PadLen := 112 - C.BufLen else PadLen := 240 - C.BufLen;
+  // 128-bit length: upper 64 bits stay zero (files below 2 exabytes)
+  for I := 0 to 7 do
+    Pad[PadLen + 8 + I] := Byte(Bits shr (56 - I * 8));
+  SHA512Update(C, Pad, PadLen + 16);
+  Result := '';
+  for I := 0 to 7 do
+    Result := Result + LowerCase(IntToHex(C.H[I], 16));
+end;
+
+procedure SHA512Init(out C: TSHA512Ctx);
+begin
+  C.H[0] := QWord($6a09e667f3bcc908); C.H[1] := QWord($bb67ae8584caa73b);
+  C.H[2] := QWord($3c6ef372fe94f82b); C.H[3] := QWord($a54ff53a5f1d36f1);
+  C.H[4] := QWord($510e527fade682d1); C.H[5] := QWord($9b05688c2b3e6c1f);
+  C.H[6] := QWord($1f83d9abfb41bd6b); C.H[7] := QWord($5be0cd19137e2179);
+  C.BufLen := 0;
+  C.Total := 0;
+  FillChar(C.Buf, SizeOf(C.Buf), 0);
+end;
+
+function SHA512OfString(const S: RawByteString): string;
+var
+  C: TSHA512Ctx;
+begin
+  SHA512Init(C);
+  if S <> '' then
+    SHA512Update(C, S[1], Length(S));
+  Result := SHA512FinalHex(C);
+end;
+
 procedure SHA512Update(var C: TSHA512Ctx; const ABuf; ALen: LongInt);
 var
   P: PByte;
@@ -275,45 +315,6 @@ begin
   end;
 end;
 
-function SHA512FinalHex(var C: TSHA512Ctx): string;
-var
-  Bits: QWord;
-  Pad: array[0..143] of Byte;
-  PadLen, I: Integer;
-begin
-  Bits := C.Total * 8;
-  FillChar(Pad, SizeOf(Pad), 0);
-  Pad[0] := $80;
-  if C.BufLen < 112 then PadLen := 112 - C.BufLen else PadLen := 240 - C.BufLen;
-  // 128-bit length: upper 64 bits stay zero (files below 2 exabytes)
-  for I := 0 to 7 do
-    Pad[PadLen + 8 + I] := Byte(Bits shr (56 - I * 8));
-  SHA512Update(C, Pad, PadLen + 16);
-  Result := '';
-  for I := 0 to 7 do
-    Result := Result + LowerCase(IntToHex(C.H[I], 16));
-end;
-
-function SHA256OfString(const S: RawByteString): string;
-var
-  C: TSHA256Ctx;
-begin
-  SHA256Init(C);
-  if S <> '' then
-    SHA256Update(C, S[1], Length(S));
-  Result := SHA256FinalHex(C);
-end;
-
-function SHA512OfString(const S: RawByteString): string;
-var
-  C: TSHA512Ctx;
-begin
-  SHA512Init(C);
-  if S <> '' then
-    SHA512Update(C, S[1], Length(S));
-  Result := SHA512FinalHex(C);
-end;
-
 { ---------- TMultiHasher ---------- }
 
 constructor TMultiHasher.Create(AAlgos: THashAlgos);
@@ -327,14 +328,10 @@ begin
   FCRC := crc32(0, nil, 0);
 end;
 
-procedure TMultiHasher.Update(const ABuf; ALen: LongInt);
+function TMultiHasher.Digest(AAlgo: THashAlgo): string;
 begin
-  if ALen <= 0 then Exit;
-  if haMD5 in FAlgos then MD5Update(FMD5, PByte(@ABuf)^, ALen);
-  if haSHA1 in FAlgos then SHA1Update(FSHA1, PByte(@ABuf)^, ALen);
-  if haSHA256 in FAlgos then SHA256Update(FSHA256, ABuf, ALen);
-  if haSHA512 in FAlgos then SHA512Update(FSHA512, ABuf, ALen);
-  if haCRC32 in FAlgos then FCRC := crc32(FCRC, PByte(@ABuf), ALen);
+  Finish;
+  Result := FResults[AAlgo];
 end;
 
 procedure TMultiHasher.Finish;
@@ -359,10 +356,14 @@ begin
   if haCRC32 in FAlgos then FResults[haCRC32] := LowerCase(IntToHex(FCRC, 8));
 end;
 
-function TMultiHasher.Digest(AAlgo: THashAlgo): string;
+procedure TMultiHasher.Update(const ABuf; ALen: LongInt);
 begin
-  Finish;
-  Result := FResults[AAlgo];
+  if ALen <= 0 then Exit;
+  if haMD5 in FAlgos then MD5Update(FMD5, PByte(@ABuf)^, ALen);
+  if haSHA1 in FAlgos then SHA1Update(FSHA1, PByte(@ABuf)^, ALen);
+  if haSHA256 in FAlgos then SHA256Update(FSHA256, ABuf, ALen);
+  if haSHA512 in FAlgos then SHA512Update(FSHA512, ABuf, ALen);
+  if haCRC32 in FAlgos then FCRC := crc32(FCRC, PByte(@ABuf), ALen);
 end;
 
 function HashFile(const AFileName: string; AAlgos: THashAlgos;
@@ -370,22 +371,22 @@ function HashFile(const AFileName: string; AAlgos: THashAlgos;
 const
   BufSize = 1024 * 1024;
 var
-  FD: cint;
+  FD: THandle;
   Buf: PByte;
-  N: TSsize;
+  N: LongInt;
   Done: Int64;
   Cancel: Boolean;
 begin
   Result := False;
   AHasher := TMultiHasher.Create(AAlgos);
-  FD := FpOpen(AFileName, O_RDONLY);
-  if FD < 0 then Exit;
+  FD := OpenRead(AFileName);
+  if FD = feInvalidHandle then Exit;
   GetMem(Buf, BufSize);
   try
     Done := 0;
     Cancel := False;
     repeat
-      N := FpRead(FD, Buf^, BufSize);
+      N := FileRead(FD, Buf^, BufSize);
       if N < 0 then Exit;
       if N > 0 then
       begin
@@ -402,7 +403,7 @@ begin
     Result := True;
   finally
     FreeMem(Buf);
-    FpClose(FD);
+    FileClose(FD);
   end;
 end;
 

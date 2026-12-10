@@ -7,26 +7,27 @@ unit uFileItems;
 interface
 
 uses
-  Classes, SysUtils, BaseUnix, contnrs, LazUTF8, uUtils, uSettings;
+  Classes, SysUtils, contnrs, LazUTF8, uUtils, uPlatform, uSettings;
 
 type
   TFileItem = class
   public
-    Name: string;
+    Dev: QWord;
+    EmptyTree: Boolean;      // folder holding nothing but empty folders (or junk)
     Ext: string;             // lower case, no dot
     IsDir: Boolean;
     IsLink: Boolean;
-    LinkBroken: Boolean;
-    Size: Int64;             // files: bytes; folders: -1 until calculated
-    SizeBusy: Boolean;
-    MTime: TDateTime;
-    Mode: TMode;
-    Uid, Gid: Cardinal;
-    Dev: QWord;
     Kind: string;
     KindOrder: Integer;
-    EmptyTree: Boolean;      // folder holding nothing but empty folders (or junk)
+    LinkBroken: Boolean;
+    Mode: LongWord;          // Unix permission bits (synthesised on Windows)
+    Attr: LongWord;          // Windows attributes; 0 on Linux
+    MTime: TDateTime;
+    Name: string;
     Selected: Boolean;
+    Size: Int64;             // files: bytes; folders: -1 until calculated
+    SizeBusy: Boolean;
+    Uid, Gid: Cardinal;
     function DisplayType: string;
   end;
 
@@ -34,14 +35,15 @@ type
   private
     FItems: TFPList;
     function GetItem(I: Integer): TFileItem;
+
   public
     constructor Create;
-    destructor Destroy; override;
-    procedure Clear;
     procedure Add(AItem: TFileItem);
+    procedure Clear;
     function Count: Integer;
     function IndexOfName(const AName: string): Integer;
     procedure Sort(ACol: TSortColumn; ADesc, AByKind: Boolean);
+    destructor Destroy; override;
     property Items[I: Integer]: TFileItem read GetItem; default;
   end;
 
@@ -61,6 +63,41 @@ implementation
 var
   MimeGlobs: TFPStringHashTable = nil;
   MimeLoaded: Boolean = False;
+
+{ Where there is no shared MIME database (Windows), the common types. }
+procedure AddBuiltinMime;
+const
+  Table: array[0..59] of string = (
+    'txt=text/plain', 'log=text/plain', 'csv=text/csv', 'md=text/markdown',
+    'html=text/html', 'htm=text/html', 'css=text/css', 'xml=text/xml',
+    'json=application/json', 'js=text/javascript', 'ini=text/plain', 'cfg=text/plain',
+    'pas=text/x-pascal', 'pp=text/x-pascal', 'c=text/x-csrc', 'h=text/x-chdr',
+    'cpp=text/x-c++src', 'py=text/x-python', 'sh=application/x-shellscript',
+    'bat=application/x-bat', 'pdf=application/pdf', 'doc=application/msword',
+    'docx=application/vnd.openxmlformats-officedocument.wordprocessingml.document',
+    'xls=application/vnd.ms-excel',
+    'xlsx=application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
+    'ppt=application/vnd.ms-powerpoint', 'odt=application/vnd.oasis.opendocument.text',
+    'ods=application/vnd.oasis.opendocument.spreadsheet', 'rtf=application/rtf',
+    'epub=application/epub+zip', 'jpg=image/jpeg', 'jpeg=image/jpeg', 'png=image/png',
+    'gif=image/gif', 'bmp=image/bmp', 'webp=image/webp', 'svg=image/svg+xml',
+    'ico=image/vnd.microsoft.icon', 'tif=image/tiff', 'tiff=image/tiff',
+    'mp3=audio/mpeg', 'wav=audio/x-wav', 'flac=audio/flac', 'ogg=audio/ogg',
+    'm4a=audio/mp4', 'mp4=video/mp4', 'mkv=video/x-matroska', 'avi=video/x-msvideo',
+    'mov=video/quicktime', 'webm=video/webm', 'wmv=video/x-ms-wmv',
+    'zip=application/zip', '7z=application/x-7z-compressed', 'rar=application/vnd.rar',
+    'gz=application/gzip', 'tar=application/x-tar', 'iso=application/x-cd-image',
+    'exe=application/x-msdownload', 'msi=application/x-msi', 'dll=application/x-sharedlib');
+var
+  I, Eq: Integer;
+begin
+  for I := Low(Table) to High(Table) do
+  begin
+    Eq := Pos('=', Table[I]);
+    if MimeGlobs.Find(Copy(Table[I], 1, Eq - 1)) = nil then
+      MimeGlobs.Add(Copy(Table[I], 1, Eq - 1), Copy(Table[I], Eq + 1, MaxInt));
+  end;
+end;
 
 procedure LoadMimeGlobs;
 var
@@ -105,6 +142,8 @@ begin
   finally
     SL.Free;
   end;
+  if MimeGlobs.Count = 0 then
+    AddBuiltinMime;
 end;
 
 function MimeTypeForName(const AName: string): string;
@@ -191,11 +230,9 @@ begin
   FItems := TFPList.Create;
 end;
 
-destructor TFileList.Destroy;
+procedure TFileList.Add(AItem: TFileItem);
 begin
-  Clear;
-  FItems.Free;
-  inherited Destroy;
+  FItems.Add(AItem);
 end;
 
 procedure TFileList.Clear;
@@ -205,11 +242,6 @@ begin
   for I := 0 to FItems.Count - 1 do
     TFileItem(FItems[I]).Free;
   FItems.Clear;
-end;
-
-procedure TFileList.Add(AItem: TFileItem);
-begin
-  FItems.Add(AItem);
 end;
 
 function TFileList.Count: Integer;
@@ -228,6 +260,13 @@ begin
     if TFileItem(FItems[Result]).Name = AName then
       Exit;
   Result := -1;
+end;
+
+destructor TFileList.Destroy;
+begin
+  Clear;
+  FItems.Free;
+  inherited Destroy;
 end;
 
 type
@@ -250,6 +289,9 @@ begin
   // Folders always on top, whatever the sort.
   if A.IsDir <> B.IsDir then
     Exit(Ord(B.IsDir) * 2 - 1);
+  // By size, empty folders lead the folders, in either direction.
+  if (GSortCol = scSize) and A.IsDir and (A.EmptyTree <> B.EmptyTree) then
+    Exit(Ord(B.EmptyTree) * 2 - 1);
   Result := 0;
   case GSortCol of
     scName:
@@ -321,44 +363,28 @@ begin
   for I := 0 to FItems.Count - 1 do FItems[I] := Arr[I];
 end;
 
-{ ---------- scanning ---------- }
-
-function IsJunkName(const AName: string): Boolean;
-begin
-  Result := Settings.JunkFiles.IndexOf(AName) >= 0;
-end;
-
 function EmptyTreeWalk(const ADir: string; var ABudget: Integer): Boolean;
 var
-  D: PDir;
-  E: PDirent;
-  N, Full: string;
-  St: Stat;
+  Entries: TDirEntries;
+  Err: string;
+  I: Integer;
 begin
   Result := False;
   Dec(ABudget);
   if ABudget < 0 then Exit;
-  D := FpOpenDir(ADir);
-  if D = nil then Exit;
-  try
-    repeat
-      E := FpReadDir(D^);
-      if E = nil then Break;
-      N := StrPas(PChar(@E^.d_name[0]));
-      if (N = '.') or (N = '..') then Continue;
-      Full := CombinePath(ADir, N);
-      if FpLStat(Full, St) <> 0 then Exit;
-      if FpS_ISDIR(St.st_mode) then
-      begin
-        if not EmptyTreeWalk(Full, ABudget) then Exit;
-      end
-      else if not (Settings.JunkCountsAsEmpty and FpS_ISREG(St.st_mode) and IsJunkName(N)) then
-        Exit;
-    until False;
-    Result := True;
-  finally
-    FpCloseDir(D^);
+  if not ReadDirEntries(ADir, Entries, Err) then Exit;
+  for I := 0 to High(Entries) do
+  begin
+    if Entries[I].Failed then Exit;
+    if Entries[I].Info.IsDir then
+    begin
+      if not EmptyTreeWalk(CombinePath(ADir, Entries[I].Name), ABudget) then Exit;
+    end
+    else if not (Settings.JunkCountsAsEmpty and Entries[I].Info.IsFile and
+      IsJunkName(Entries[I].Name)) then
+      Exit;
   end;
+  Result := True;
 end;
 
 function IsEmptyTree(const ADir: string; ALimit: Integer): Boolean;
@@ -369,66 +395,64 @@ begin
   Result := EmptyTreeWalk(ADir, Budget);
 end;
 
+{ ---------- scanning ---------- }
+
+function IsJunkName(const AName: string): Boolean;
+begin
+  Result := Settings.JunkFiles.IndexOf(AName) >= 0;
+end;
+
 function ScanFolder(const ADir: string; AList: TFileList; out AError: string): Boolean;
 var
-  D: PDir;
-  E: PDirent;
+  Entries: TDirEntries;
+  I: Integer;
   N, Full: string;
-  St, Target: Stat;
+  St, Target: TFileInfo;
   Item: TFileItem;
   B: string;
 begin
   AError := '';
   AList.Clear;
-  D := FpOpenDir(ADir);
-  if D = nil then
-  begin
-    AError := SysErrorMessage(fpgeterrno);
+  if not ReadDirEntries(ADir, Entries, AError) then
     Exit(False);
-  end;
-  try
-    repeat
-      E := FpReadDir(D^);
-      if E = nil then Break;
-      N := StrPas(PChar(@E^.d_name[0]));
-      SetCodePage(RawByteString(N), CP_UTF8, False);
-      if (N = '.') or (N = '..') then Continue;
-      Full := CombinePath(ADir, N);
-      if FpLStat(Full, St) <> 0 then Continue;
-      Item := TFileItem.Create;
-      Item.Name := N;
-      Item.IsLink := FpS_ISLNK(St.st_mode);
-      if Item.IsLink then
-      begin
-        if FpStat(Full, Target) = 0 then
-          St := Target
-        else
-          Item.LinkBroken := True;
-      end;
-      Item.IsDir := FpS_ISDIR(St.st_mode);
-      Item.Mode := St.st_mode;
-      Item.Uid := St.st_uid;
-      Item.Gid := St.st_gid;
-      Item.Dev := St.st_dev;
-      Item.MTime := FileDateToDateTime(St.st_mtime);
-      if Item.IsDir then
-      begin
-        Item.Size := -1;
-        Item.Ext := '';
-        if not Item.IsLink then
-          Item.EmptyTree := IsEmptyTree(Full);
-      end
+  for I := 0 to High(Entries) do
+  begin
+    if Entries[I].Failed then Continue;
+    N := Entries[I].Name;
+    St := Entries[I].Info;
+    Full := CombinePath(ADir, N);
+    Item := TFileItem.Create;
+    Item.Name := N;
+    Item.IsLink := St.IsLink;
+    if Item.IsLink then
+    begin
+      if FileInfo(Full, Target) then
+        St := Target
       else
-      begin
-        Item.Size := St.st_size;
-        SplitExt(N, B, Item.Ext);
-        Item.Ext := UTF8LowerCase(Item.Ext);
-      end;
-      ResolveKind(Item);
-      AList.Add(Item);
-    until False;
-  finally
-    FpCloseDir(D^);
+        Item.LinkBroken := True;
+    end;
+    Item.IsDir := St.IsDir;
+    Item.Mode := St.Mode;
+    Item.Attr := St.Attr;
+    Item.Uid := St.Uid;
+    Item.Gid := St.Gid;
+    Item.Dev := Entries[I].Info.Dev;
+    Item.MTime := St.MTime;
+    if Item.IsDir then
+    begin
+      Item.Size := -1;
+      Item.Ext := '';
+      if not Item.IsLink then
+        Item.EmptyTree := IsEmptyTree(Full);
+    end
+    else
+    begin
+      Item.Size := St.Size;
+      SplitExt(N, B, Item.Ext);
+      Item.Ext := UTF8LowerCase(Item.Ext);
+    end;
+    ResolveKind(Item);
+    AList.Add(Item);
   end;
   Result := True;
 end;

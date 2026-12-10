@@ -47,20 +47,13 @@ end;
 type
   TRenameForm = class(TForm)
   public
-    Edit: TEdit;
-    BaseLen: Integer;
     AllowToggle: Boolean;
+    BaseLen: Integer;
+    Edit: TEdit;
+    procedure ApplySelection(Data: PtrInt);
     procedure EditKeyDown(Sender: TObject; var Key: Word; Shift: TShiftState);
     procedure FormShowEvent(Sender: TObject);
-    procedure ApplySelection(Data: PtrInt);
   end;
-
-procedure TRenameForm.FormShowEvent(Sender: TObject);
-begin
-  // Applied after the widget set has finished focusing the edit, which
-  // would otherwise select everything.
-  Application.QueueAsyncCall(@ApplySelection, 0);
-end;
 
 procedure TRenameForm.ApplySelection(Data: PtrInt);
 begin
@@ -85,159 +78,11 @@ begin
   end;
 end;
 
-function RenameDialog(const AOldName: string; out ANewName: string): Boolean;
-var
-  F: TRenameForm;
-  Em, W: Integer;
-  OK, Cancel: TButton;
-  Lbl: TLabel;
-  Base, Ext: string;
+procedure TRenameForm.FormShowEvent(Sender: TObject);
 begin
-  ANewName := AOldName;
-  F := TRenameForm.CreateNew(Application);
-  try
-    F.Caption := 'Rename';
-    F.BorderStyle := bsDialog;
-    F.Position := poOwnerFormCenter;
-    Em := DialogEm(F);
-    W := 34 * Em;
-    Lbl := TLabel.Create(F);
-    Lbl.Parent := F;
-    Lbl.Caption := 'New name (F2 toggles name / whole):';
-    Lbl.SetBounds(Em, Em, W - 2 * Em, Round(Em * 1.4));
-    F.Edit := TEdit.Create(F);
-    F.Edit.Parent := F;
-    F.Edit.Text := AOldName;
-    F.Edit.SetBounds(Em, Round(Em * 2.6), W - 2 * Em, Round(Em * 1.9));
-    F.Edit.OnKeyDown := @F.EditKeyDown;
-    F.Edit.AutoSelect := False;
-    F.AllowToggle := True;
-    SplitExt(AOldName, Base, Ext);
-    // Select only the base name, so typing never wipes out the extension.
-    F.BaseLen := UTF8Length(Base);
-    OK := MakeButton(F, 'Rename', mrOK);
-    OK.Default := True;
-    Cancel := MakeButton(F, 'Cancel', mrCancel);
-    Cancel.Cancel := True;
-    Cancel.SetBounds(W - Em - 7 * Em, Round(Em * 5.2), 7 * Em, Round(Em * 2));
-    OK.SetBounds(W - 2 * Em - 14 * Em, Round(Em * 5.2), 7 * Em, Round(Em * 2));
-    F.ClientWidth := W;
-    F.ClientHeight := Round(Em * 8);
-    F.OnShow := @F.FormShowEvent;
-    Result := (F.ShowModal = mrOK) and (Trim(F.Edit.Text) <> '') and (F.Edit.Text <> AOldName);
-    if Result then
-      ANewName := F.Edit.Text;
-  finally
-    F.Free;
-  end;
-end;
-
-function TextDialog(const ATitle, APrompt: string; var AValue: string; AMask: Boolean): Boolean;
-var
-  F: TRenameForm;
-  Em, W: Integer;
-  OK, Cancel: TButton;
-  Lbl: TLabel;
-begin
-  F := TRenameForm.CreateNew(Application);
-  try
-    F.Caption := ATitle;
-    F.BorderStyle := bsDialog;
-    F.Position := poOwnerFormCenter;
-    Em := DialogEm(F);
-    W := 46 * Em;
-    Lbl := TLabel.Create(F);
-    Lbl.Parent := F;
-    Lbl.Caption := APrompt;
-    Lbl.SetBounds(Em, Em, W - 2 * Em, Round(Em * 1.4));
-    F.Edit := TEdit.Create(F);
-    F.Edit.Parent := F;
-    F.Edit.Text := AValue;
-    F.Edit.AutoSelect := False;
-    if AMask then F.Edit.PasswordChar := '*';
-    F.Edit.SetBounds(Em, Round(Em * 2.6), W - 2 * Em, Round(Em * 1.9));
-    F.BaseLen := UTF8Length(AValue);
-    OK := MakeButton(F, 'OK', mrOK);
-    OK.Default := True;
-    Cancel := MakeButton(F, 'Cancel', mrCancel);
-    Cancel.Cancel := True;
-    Cancel.SetBounds(W - Em - 7 * Em, Round(Em * 5.2), 7 * Em, Round(Em * 2));
-    OK.SetBounds(W - 2 * Em - 14 * Em, Round(Em * 5.2), 7 * Em, Round(Em * 2));
-    F.ClientWidth := W;
-    F.ClientHeight := Round(Em * 8);
-    F.OnShow := @F.FormShowEvent;
-    Result := F.ShowModal = mrOK;
-    if Result then
-      AValue := F.Edit.Text;
-  finally
-    F.Free;
-  end;
-end;
-
-{ ---------- conflict ---------- }
-
-function ConflictDialog(const ADest: string; out AApplyAll: Boolean): TConflictChoice;
-const
-  Caps: array[0..3] of string = ('Overwrite', 'Skip', 'Keep both', 'Cancel');
-  Res: array[0..3] of TModalResult = (mrYes, mrNo, mrRetry, mrCancel);
-var
-  F: TForm;
-  Em, W, Y, BW: Integer;
-  Lbl, Info: TLabel;
-  All: TCheckBox;
-  B: array[0..3] of TButton;
-  I: Integer;
-  MR: TModalResult;
-begin
-  AApplyAll := False;
-  F := TForm.CreateNew(Application);
-  try
-    F.Caption := 'File already exists';
-    F.BorderStyle := bsDialog;
-    F.Position := poOwnerFormCenter;
-    Em := DialogEm(F);
-    W := 40 * Em;
-    Lbl := TLabel.Create(F);
-    Lbl.Parent := F;
-    Lbl.WordWrap := True;
-    Lbl.AutoSize := False;
-    Lbl.Caption := ExtractFileName(ADest) + ' already exists in ' + ExtractFileDir(ADest) + '.';
-    Lbl.SetBounds(Em, Em, W - 2 * Em, Em * 3);
-    Info := TLabel.Create(F);
-    Info.Parent := F;
-    if FileExists(ADest) then
-      Info.Caption := 'Existing: ' + FormatSize(FileSizeOf(ADest)) + ', modified ' +
-        FormatDateTime('yyyy-mm-dd hh:nn', FileDateToDateTime(FileAge(ADest)))
-    else
-      Info.Caption := '';
-    Info.SetBounds(Em, Em * 4 + Em div 2, W - 2 * Em, Round(Em * 1.4));
-    All := TCheckBox.Create(F);
-    All.Parent := F;
-    All.Caption := 'Do this for all remaining conflicts';
-    All.SetBounds(Em, Em * 6 + Em div 2, W - 2 * Em, Round(Em * 1.6));
-    Y := Em * 9;
-    BW := (W - 5 * Em) div 4;
-    for I := 0 to 3 do
-    begin
-      B[I] := MakeButton(F, Caps[I], Res[I]);
-      B[I].SetBounds(Em + I * (BW + Em), Y, BW, Em * 2);
-    end;
-    B[1].Default := True;
-    B[3].Cancel := True;
-    F.ClientWidth := W;
-    F.ClientHeight := Y + Em * 3;
-    MR := F.ShowModal;
-    AApplyAll := All.Checked;
-    case MR of
-      mrYes: Result := ccOverwrite;
-      mrNo: Result := ccSkip;
-      mrRetry: Result := ccKeepBoth;
-    else
-      Result := ccCancel;
-    end;
-  finally
-    F.Free;
-  end;
+  // Applied after the widget set has finished focusing the edit, which
+  // would otherwise select everything.
+  Application.QueueAsyncCall(@ApplySelection, 0);
 end;
 
 { ---------- compress ---------- }
@@ -389,6 +234,161 @@ begin
     F.ClientWidth := W;
     F.ClientHeight := H;
     Result := F.ShowModal = mrOK;
+  finally
+    F.Free;
+  end;
+end;
+
+{ ---------- conflict ---------- }
+
+function ConflictDialog(const ADest: string; out AApplyAll: Boolean): TConflictChoice;
+const
+  Caps: array[0..3] of string = ('Overwrite', 'Skip', 'Keep both', 'Cancel');
+  Res: array[0..3] of TModalResult = (mrYes, mrNo, mrRetry, mrCancel);
+var
+  F: TForm;
+  Em, W, Y, BW: Integer;
+  Lbl, Info: TLabel;
+  All: TCheckBox;
+  B: array[0..3] of TButton;
+  I: Integer;
+  MR: TModalResult;
+begin
+  AApplyAll := False;
+  F := TForm.CreateNew(Application);
+  try
+    F.Caption := 'File already exists';
+    F.BorderStyle := bsDialog;
+    F.Position := poOwnerFormCenter;
+    Em := DialogEm(F);
+    W := 40 * Em;
+    Lbl := TLabel.Create(F);
+    Lbl.Parent := F;
+    Lbl.WordWrap := True;
+    Lbl.AutoSize := False;
+    Lbl.Caption := ExtractFileName(ADest) + ' already exists in ' + ExtractFileDir(ADest) + '.';
+    Lbl.SetBounds(Em, Em, W - 2 * Em, Em * 3);
+    Info := TLabel.Create(F);
+    Info.Parent := F;
+    if FileExists(ADest) then
+      Info.Caption := 'Existing: ' + FormatSize(FileSizeOf(ADest)) + ', modified ' +
+        FormatDateTime('yyyy-mm-dd hh:nn', FileDateToDateTime(FileAge(ADest)))
+    else
+      Info.Caption := '';
+    Info.SetBounds(Em, Em * 4 + Em div 2, W - 2 * Em, Round(Em * 1.4));
+    All := TCheckBox.Create(F);
+    All.Parent := F;
+    All.Caption := 'Do this for all remaining conflicts';
+    All.SetBounds(Em, Em * 6 + Em div 2, W - 2 * Em, Round(Em * 1.6));
+    Y := Em * 9;
+    BW := (W - 5 * Em) div 4;
+    for I := 0 to 3 do
+    begin
+      B[I] := MakeButton(F, Caps[I], Res[I]);
+      B[I].SetBounds(Em + I * (BW + Em), Y, BW, Em * 2);
+    end;
+    B[1].Default := True;
+    B[3].Cancel := True;
+    F.ClientWidth := W;
+    F.ClientHeight := Y + Em * 3;
+    MR := F.ShowModal;
+    AApplyAll := All.Checked;
+    case MR of
+      mrYes: Result := ccOverwrite;
+      mrNo: Result := ccSkip;
+      mrRetry: Result := ccKeepBoth;
+    else
+      Result := ccCancel;
+    end;
+  finally
+    F.Free;
+  end;
+end;
+
+function RenameDialog(const AOldName: string; out ANewName: string): Boolean;
+var
+  F: TRenameForm;
+  Em, W: Integer;
+  OK, Cancel: TButton;
+  Lbl: TLabel;
+  Base, Ext: string;
+begin
+  ANewName := AOldName;
+  F := TRenameForm.CreateNew(Application);
+  try
+    F.Caption := 'Rename';
+    F.BorderStyle := bsDialog;
+    F.Position := poOwnerFormCenter;
+    Em := DialogEm(F);
+    W := 34 * Em;
+    Lbl := TLabel.Create(F);
+    Lbl.Parent := F;
+    Lbl.Caption := 'New name (F2 toggles name / whole):';
+    Lbl.SetBounds(Em, Em, W - 2 * Em, Round(Em * 1.4));
+    F.Edit := TEdit.Create(F);
+    F.Edit.Parent := F;
+    F.Edit.Text := AOldName;
+    F.Edit.SetBounds(Em, Round(Em * 2.6), W - 2 * Em, Round(Em * 1.9));
+    F.Edit.OnKeyDown := @F.EditKeyDown;
+    F.Edit.AutoSelect := False;
+    F.AllowToggle := True;
+    SplitExt(AOldName, Base, Ext);
+    // Select only the base name, so typing never wipes out the extension.
+    F.BaseLen := UTF8Length(Base);
+    OK := MakeButton(F, 'Rename', mrOK);
+    OK.Default := True;
+    Cancel := MakeButton(F, 'Cancel', mrCancel);
+    Cancel.Cancel := True;
+    Cancel.SetBounds(W - Em - 7 * Em, Round(Em * 5.2), 7 * Em, Round(Em * 2));
+    OK.SetBounds(W - 2 * Em - 14 * Em, Round(Em * 5.2), 7 * Em, Round(Em * 2));
+    F.ClientWidth := W;
+    F.ClientHeight := Round(Em * 8);
+    F.OnShow := @F.FormShowEvent;
+    Result := (F.ShowModal = mrOK) and (Trim(F.Edit.Text) <> '') and (F.Edit.Text <> AOldName);
+    if Result then
+      ANewName := F.Edit.Text;
+  finally
+    F.Free;
+  end;
+end;
+
+function TextDialog(const ATitle, APrompt: string; var AValue: string; AMask: Boolean): Boolean;
+var
+  F: TRenameForm;
+  Em, W: Integer;
+  OK, Cancel: TButton;
+  Lbl: TLabel;
+begin
+  F := TRenameForm.CreateNew(Application);
+  try
+    F.Caption := ATitle;
+    F.BorderStyle := bsDialog;
+    F.Position := poOwnerFormCenter;
+    Em := DialogEm(F);
+    W := 46 * Em;
+    Lbl := TLabel.Create(F);
+    Lbl.Parent := F;
+    Lbl.Caption := APrompt;
+    Lbl.SetBounds(Em, Em, W - 2 * Em, Round(Em * 1.4));
+    F.Edit := TEdit.Create(F);
+    F.Edit.Parent := F;
+    F.Edit.Text := AValue;
+    F.Edit.AutoSelect := False;
+    if AMask then F.Edit.PasswordChar := '*';
+    F.Edit.SetBounds(Em, Round(Em * 2.6), W - 2 * Em, Round(Em * 1.9));
+    F.BaseLen := UTF8Length(AValue);
+    OK := MakeButton(F, 'OK', mrOK);
+    OK.Default := True;
+    Cancel := MakeButton(F, 'Cancel', mrCancel);
+    Cancel.Cancel := True;
+    Cancel.SetBounds(W - Em - 7 * Em, Round(Em * 5.2), 7 * Em, Round(Em * 2));
+    OK.SetBounds(W - 2 * Em - 14 * Em, Round(Em * 5.2), 7 * Em, Round(Em * 2));
+    F.ClientWidth := W;
+    F.ClientHeight := Round(Em * 8);
+    F.OnShow := @F.FormShowEvent;
+    Result := F.ShowModal = mrOK;
+    if Result then
+      AValue := F.Edit.Text;
   finally
     F.Free;
   end;

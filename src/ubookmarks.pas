@@ -14,39 +14,32 @@ uses
 type
   TBookmark = class
   public
-    URI: string;
     Caption: string;      // label from the file, may be empty
-    function LocalPath: string;   // '' for non-local URIs
+    URI: string;
     function DisplayName: string;
+    function LocalPath: string;   // '' for non-local URIs
   end;
 
   TBookmarkList = class
   private
     FItems: TList;
     function GetItem(I: Integer): TBookmark;
+
   public
-    constructor Create;
-    destructor Destroy; override;
     class function FileName: string;
-    procedure Load;
-    procedure Save;
-    function Count: Integer;
-    function IndexOfPath(const APath: string): Integer;
+    constructor Create;
     procedure AddPath(const APath: string);
+    function Count: Integer;
     procedure Delete(I: Integer);
+    function IndexOfPath(const APath: string): Integer;
+    procedure Load;
     procedure Move(I, ADelta: Integer);
+    procedure Save;
+    destructor Destroy; override;
     property Items[I: Integer]: TBookmark read GetItem; default;
   end;
 
 implementation
-
-function TBookmark.LocalPath: string;
-begin
-  if Copy(URI, 1, 7) = 'file://' then
-    Result := NormalizeDir(URIDecode(Copy(URI, 8, MaxInt)))
-  else
-    Result := '';
-end;
 
 function TBookmark.DisplayName: string;
 var
@@ -63,25 +56,61 @@ begin
     Result := URIDecode(URI);
 end;
 
+function TBookmark.LocalPath: string;
+begin
+  if Copy(URI, 1, 7) = 'file://' then
+    Result := NormalizeDir(URIToPath(URI))
+  else
+    Result := '';
+end;
+
 constructor TBookmarkList.Create;
 begin
   inherited Create;
   FItems := TList.Create;
 end;
 
-destructor TBookmarkList.Destroy;
+procedure TBookmarkList.AddPath(const APath: string);
 var
-  I: Integer;
+  B: TBookmark;
 begin
-  for I := 0 to FItems.Count - 1 do
-    TBookmark(FItems[I]).Free;
-  FItems.Free;
-  inherited Destroy;
+  if IndexOfPath(APath) >= 0 then Exit;
+  B := TBookmark.Create;
+  B.URI := URIEncodePath(NormalizeDir(APath));
+  FItems.Add(B);
+end;
+
+function TBookmarkList.Count: Integer;
+begin
+  Result := FItems.Count;
+end;
+
+procedure TBookmarkList.Delete(I: Integer);
+begin
+  TBookmark(FItems[I]).Free;
+  FItems.Delete(I);
 end;
 
 class function TBookmarkList.FileName: string;
 begin
+  {$IFDEF WINDOWS}
+  // No GTK to share with: kept beside myfi's own settings.
+  Result := CombinePath(GetAppConfigDir(False), 'bookmarks');
+  {$ELSE}
   Result := CombinePath(CombinePath(CombinePath(HomeDir, '.config'), 'gtk-3.0'), 'bookmarks');
+  {$ENDIF}
+end;
+
+function TBookmarkList.GetItem(I: Integer): TBookmark;
+begin
+  Result := TBookmark(FItems[I]);
+end;
+
+function TBookmarkList.IndexOfPath(const APath: string): Integer;
+begin
+  for Result := 0 to FItems.Count - 1 do
+    if SamePath(Items[Result].LocalPath, APath) then Exit;
+  Result := -1;
 end;
 
 procedure TBookmarkList.Load;
@@ -118,6 +147,15 @@ begin
   end;
 end;
 
+procedure TBookmarkList.Move(I, ADelta: Integer);
+var
+  J: Integer;
+begin
+  J := I + ADelta;
+  if (J < 0) or (J >= FItems.Count) then Exit;
+  FItems.Exchange(I, J);
+end;
+
 procedure TBookmarkList.Save;
 var
   SB: TStringBuilder;
@@ -138,46 +176,14 @@ begin
   end;
 end;
 
-function TBookmarkList.Count: Integer;
-begin
-  Result := FItems.Count;
-end;
-
-function TBookmarkList.GetItem(I: Integer): TBookmark;
-begin
-  Result := TBookmark(FItems[I]);
-end;
-
-function TBookmarkList.IndexOfPath(const APath: string): Integer;
-begin
-  for Result := 0 to FItems.Count - 1 do
-    if Items[Result].LocalPath = NormalizeDir(APath) then Exit;
-  Result := -1;
-end;
-
-procedure TBookmarkList.AddPath(const APath: string);
+destructor TBookmarkList.Destroy;
 var
-  B: TBookmark;
+  I: Integer;
 begin
-  if IndexOfPath(APath) >= 0 then Exit;
-  B := TBookmark.Create;
-  B.URI := URIEncodePath(NormalizeDir(APath));
-  FItems.Add(B);
-end;
-
-procedure TBookmarkList.Delete(I: Integer);
-begin
-  TBookmark(FItems[I]).Free;
-  FItems.Delete(I);
-end;
-
-procedure TBookmarkList.Move(I, ADelta: Integer);
-var
-  J: Integer;
-begin
-  J := I + ADelta;
-  if (J < 0) or (J >= FItems.Count) then Exit;
-  FItems.Exchange(I, J);
+  for I := 0 to FItems.Count - 1 do
+    TBookmark(FItems[I]).Free;
+  FItems.Free;
+  inherited Destroy;
 end;
 
 end.

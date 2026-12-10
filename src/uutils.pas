@@ -9,7 +9,7 @@ unit uUtils;
 interface
 
 uses
-  Classes, SysUtils, BaseUnix, Unix, Process, LazUTF8, LazFileUtils;
+  Classes, SysUtils, Process, LazUTF8, LazFileUtils, uPlatform;
 
 type
   TFilePath = record
@@ -20,7 +20,14 @@ type
 
 function CombinePath(const ADir, AName: string): string;
 function ParentDir(const APath: string): string;
+{ Drops trailing separators (a root keeps its own: "/", "C:\"); on Windows
+  also turns "/" into "\". }
 function NormalizeDir(const APath: string): string;
+function IsAbsolutePath(const APath: string): Boolean;
+{ True for "/" and, on Windows, for "C:\" and "\\server\share". }
+function IsRootDir(const APath: string): Boolean;
+{ Same path: case-insensitive on Windows. }
+function SamePath(const A, B: string): Boolean;
 
 { Natural, case-insensitive, Unicode-aware compare: 'file2' < 'file10'. }
 function NaturalCompare(const A, B: string): Integer;
@@ -36,6 +43,8 @@ function FormatCount(N: Int64): string;
 
 function URIEncodePath(const APath: string): string;   // file:///... form
 function URIDecode(const S: string): string;
+{ The local path in a file:// URI, or '' when it is not one. }
+function URIToPath(const AURI: string): string;
 
 function ShellQuote(const S: string): string;
 
@@ -65,6 +74,14 @@ function BlendColorRGB(C1, C2: LongInt; AFraction: Double): LongInt;
 
 function FreeSpaceInfo(const APath: string; out AFree, ATotal: Int64): Boolean;
 function StatDev(const APath: string): QWord;
+
+{$IFDEF WINDOWS}
+{ SysUtils' versions give up on reparse points they cannot resolve (OneDrive
+  placeholders, Wine's links into Linux folders); these ask the file system
+  directly.  Units list uUtils after SysUtils, so these are the ones used. }
+function DirectoryExists(const APath: string): Boolean;
+function FileExists(const APath: string): Boolean;
+{$ENDIF}
 function FileSizeOf(const APath: string): Int64;
 
 implementation
@@ -76,15 +93,18 @@ var
 begin
   if AName = '' then
     Exit(ADir);
-  if (ADir = '') or (AName[1] = PathDelim) then
+  if (ADir = '') or IsAbsolutePath(AName) then
     Exit(AName);
   N := AName;
+  {$IFDEF WINDOWS}
+  N := StringReplace(N, '/', '\', [rfReplaceAll]);
+  {$ENDIF}
   while (Length(N) > 0) and (N[1] = PathDelim) do
     Delete(N, 1, 1);
   SB := TStringBuilder.Create(Length(ADir) + Length(N) + 1);
   try
     SB.Append(ADir);
-    if ADir[Length(ADir)] <> PathDelim then
+    if not (ADir[Length(ADir)] in AllowDirectorySeparators) then
       SB.Append(PathDelim);
     SB.Append(N);
     Result := SB.ToString;
@@ -96,32 +116,6 @@ end;
 function CombinePath(const ADir, AName: string): string;
 begin
   Result := TFilePath.Combine(ADir, AName);
-end;
-
-function NormalizeDir(const APath: string): string;
-begin
-  Result := APath;
-  while (Length(Result) > 1) and (Result[Length(Result)] = PathDelim) do
-    Delete(Result, Length(Result), 1);
-  if Result = '' then
-    Result := PathDelim;
-end;
-
-function ParentDir(const APath: string): string;
-var
-  P: string;
-  I: Integer;
-begin
-  P := NormalizeDir(APath);
-  if P = PathDelim then
-    Exit(PathDelim);
-  I := Length(P);
-  while (I > 0) and (P[I] <> PathDelim) do
-    Dec(I);
-  if I <= 1 then
-    Result := PathDelim
-  else
-    Result := Copy(P, 1, I - 1);
 end;
 
 function IsDigitByte(C: Char): Boolean; inline;
@@ -177,39 +171,163 @@ begin
     Result := 1;
 end;
 
+function IsAbsolutePath(const APath: string): Boolean;
+begin
+  {$IFDEF WINDOWS}
+  Result := ((Length(APath) >= 3) and (APath[2] = ':') and (APath[3] in ['\', '/'])) or
+    ((APath <> '') and (APath[1] in ['\', '/']));
+  {$ELSE}
+  Result := (APath <> '') and (APath[1] = '/');
+  {$ENDIF}
+end;
+
+{$IFDEF WINDOWS}
+{ Length of the root part of a normalized Windows path: 3 for "C:\", the
+  length of "\\server\share" for a UNC path, 1 for "\", else 0. }
+function RootLength(const P: string): Integer;
+var
+  I, Seps: Integer;
+begin
+  Result := 0;
+  if (Length(P) >= 2) and (P[2] = ':') then
+  begin
+    if (Length(P) >= 3) and (P[3] = '\') then Result := 3 else Result := 2;
+  end
+  else if Copy(P, 1, 2) = '\\' then
+  begin
+    Seps := 0;
+    I := 3;
+    while I <= Length(P) do
+    begin
+      if P[I] = '\' then
+      begin
+        Inc(Seps);
+        if Seps = 2 then Exit(I - 1);
+      end;
+      Inc(I);
+    end;
+    Result := Length(P);
+  end
+  else if (P <> '') and (P[1] = '\') then
+    Result := 1;
+end;
+{$ENDIF}
+
+function NormalizeDir(const APath: string): string;
+{$IFDEF WINDOWS}
+var
+  R: Integer;
+begin
+  Result := StringReplace(APath, '/', '\', [rfReplaceAll]);
+  if Result = '' then
+    Exit('\');
+  if (Length(Result) = 2) and (Result[2] = ':') then
+    Result := Result + '\';
+  R := RootLength(Result);
+  while (Length(Result) > R) and (Length(Result) > 1) and (Result[Length(Result)] = '\') do
+    Delete(Result, Length(Result), 1);
+  if (Length(Result) >= 2) and (Result[2] = ':') then
+    Result[1] := UpCase(Result[1]);
+end;
+{$ELSE}
+begin
+  Result := APath;
+  while (Length(Result) > 1) and (Result[Length(Result)] = PathDelim) do
+    Delete(Result, Length(Result), 1);
+  if Result = '' then
+    Result := PathDelim;
+end;
+{$ENDIF}
+
+function IsRootDir(const APath: string): Boolean;
+{$IFDEF WINDOWS}
+var
+  P: string;
+begin
+  P := NormalizeDir(APath);
+  Result := RootLength(P) >= Length(P);
+end;
+{$ELSE}
+begin
+  Result := NormalizeDir(APath) = PathDelim;
+end;
+{$ENDIF}
+
+function SamePath(const A, B: string): Boolean;
+begin
+  {$IFDEF WINDOWS}
+  Result := UTF8LowerCase(NormalizeDir(A)) = UTF8LowerCase(NormalizeDir(B));
+  {$ELSE}
+  Result := NormalizeDir(A) = NormalizeDir(B);
+  {$ENDIF}
+end;
+
+function ParentDir(const APath: string): string;
+var
+  P: string;
+  I: Integer;
+begin
+  P := NormalizeDir(APath);
+  if IsRootDir(P) then
+    Exit(P);
+  I := Length(P);
+  while (I > 0) and (P[I] <> PathDelim) do
+    Dec(I);
+  {$IFDEF WINDOWS}
+  if I <= RootLength(P) then
+    Result := Copy(P, 1, RootLength(P))
+  else
+    Result := Copy(P, 1, I - 1);
+  if Result = '' then Result := P;
+  {$ELSE}
+  if I <= 1 then
+    Result := PathDelim
+  else
+    Result := Copy(P, 1, I - 1);
+  {$ENDIF}
+end;
+
 const
   CompoundExts: array[0..7] of string =
     ('.tar.gz', '.tar.xz', '.tar.bz2', '.tar.zst', '.tar.lz', '.tar.lzma',
      '.tar.7z', '.tar.z');
 
-procedure SplitExt(const AName: string; out ABase, AExt: string);
+procedure AtomicWriteText(const AFileName, AText: string);
 var
-  Lower: string;
-  I, P: Integer;
+  Tmp: string;
+  FD: THandle;
+  Data: RawByteString;
+  Written: LongInt;
 begin
-  Lower := UTF8LowerCase(AName);
-  for I := Low(CompoundExts) to High(CompoundExts) do
-    if (Length(Lower) > Length(CompoundExts[I])) and
-       (Copy(Lower, Length(Lower) - Length(CompoundExts[I]) + 1, MaxInt) = CompoundExts[I]) then
+  ForceDirectories(ExtractFileDir(AFileName));
+  Tmp := AFileName + '.tmp';
+  Data := AText;
+  FD := CreateWrite(Tmp, &644);
+  if FD = feInvalidHandle then
+    raise EInOutError.CreateFmt('Cannot write %s', [Tmp]);
+  try
+    if Length(Data) > 0 then
     begin
-      P := Length(AName) - Length(CompoundExts[I]) + 1;
-      ABase := Copy(AName, 1, P - 1);
-      AExt := Copy(AName, P + 1, MaxInt);
-      Exit;
+      Written := FileWrite(FD, Data[1], Length(Data));
+      if Written <> Length(Data) then
+        raise EInOutError.CreateFmt('Short write to %s', [Tmp]);
     end;
-  P := Length(AName);
-  while (P > 0) and (AName[P] <> '.') do
-    Dec(P);
-  if (P <= 1) or (P = Length(AName)) then
-  begin
-    ABase := AName;
-    AExt := '';
-  end
-  else
-  begin
-    ABase := Copy(AName, 1, P - 1);
-    AExt := Copy(AName, P + 1, MaxInt);
+    FlushToDisk(FD);
+  finally
+    FileClose(FD);
   end;
+  if not RenameEntry(Tmp, AFileName) then
+    raise EInOutError.CreateFmt('Cannot replace %s', [AFileName]);
+end;
+
+function BlendColorRGB(C1, C2: LongInt; AFraction: Double): LongInt;
+var
+  R, G, B: Integer;
+begin
+  R := Round((C1 and $FF) * (1 - AFraction) + (C2 and $FF) * AFraction);
+  G := Round(((C1 shr 8) and $FF) * (1 - AFraction) + ((C2 shr 8) and $FF) * AFraction);
+  B := Round(((C1 shr 16) and $FF) * (1 - AFraction) + ((C2 shr 16) and $FF) * AFraction);
+  Result := R or (G shl 8) or (B shl 16);
 end;
 
 function ExtOf(const AName: string): string;
@@ -218,6 +336,80 @@ var
 begin
   SplitExt(AName, B, Result);
   Result := UTF8LowerCase(Result);
+end;
+
+function FileSizeOf(const APath: string): Int64;
+var
+  Info: TFileInfo;
+begin
+  if FileInfo(APath, Info) then
+    Result := Info.Size
+  else
+    Result := -1;
+end;
+
+function IsRunnable(const ACandidate: string): Boolean;
+begin
+  {$IFDEF WINDOWS}
+  Result := FileExists(ACandidate) and not DirectoryExists(ACandidate);
+  {$ELSE}
+  Result := FileIsExecutable(ACandidate) and not DirectoryExists(ACandidate);
+  {$ENDIF}
+end;
+
+function FindExe(const AName: string): string;
+var
+  Dirs, Exts: TStringList;
+  I, J: Integer;
+  Candidate: string;
+begin
+  Result := '';
+  Exts := TStringList.Create;
+  Dirs := TStringList.Create;
+  try
+    Exts.Add('');
+    {$IFDEF WINDOWS}
+    // "7z" means 7z.exe; a name that already has an extension is taken as is.
+    if ExtractFileExt(AName) = '' then
+    begin
+      Exts.Delimiter := ';';
+      Exts.StrictDelimiter := True;
+      Exts.DelimitedText := GetEnvironmentVariable('PATHEXT');
+      if Exts.Count = 0 then Exts.DelimitedText := '.COM;.EXE;.BAT;.CMD';
+      Exts.Insert(0, '.exe');
+    end;
+    {$ENDIF}
+    if (Pos(PathDelim, AName) > 0) {$IFDEF WINDOWS}or (Pos('/', AName) > 0){$ENDIF} then
+    begin
+      for J := 0 to Exts.Count - 1 do
+        if IsRunnable(AName + Exts[J]) then Exit(AName + Exts[J]);
+      Exit;
+    end;
+    Dirs.Delimiter := PathSeparator;
+    Dirs.StrictDelimiter := True;
+    Dirs.DelimitedText := GetEnvironmentVariable('PATH');
+    {$IFDEF WINDOWS}
+    Dirs.Insert(0, ExtractFileDir(ParamStr(0)));   // tools shipped beside myfi
+    {$ENDIF}
+    for I := 0 to Dirs.Count - 1 do
+    begin
+      if Dirs[I] = '' then Continue;
+      for J := 0 to Exts.Count - 1 do
+      begin
+        Candidate := CombinePath(Trim(Dirs[I]), AName + Exts[J]);
+        if IsRunnable(Candidate) then
+          Exit(Candidate);
+      end;
+    end;
+  finally
+    Dirs.Free;
+    Exts.Free;
+  end;
+end;
+
+function FormatCount(N: Int64): string;
+begin
+  Result := Format('%.0n', [N * 1.0]);
 end;
 
 function FormatSize(ABytes: Int64): string;
@@ -244,94 +436,124 @@ begin
     Result := Format('%.1f %s', [V, Units[U]]);
 end;
 
-function FormatCount(N: Int64): string;
+{$IFDEF WINDOWS}
+function DirectoryExists(const APath: string): Boolean;
+var
+  Info: TFileInfo;
 begin
-  Result := Format('%.0n', [N * 1.0]);
+  Result := (APath <> '') and uPlatform.FileInfo(APath, Info) and Info.IsDir;
 end;
 
-function URIEncodePath(const APath: string): string;
-const
-  Safe = ['A'..'Z', 'a'..'z', '0'..'9', '-', '_', '.', '~', '/'];
+function FileExists(const APath: string): Boolean;
 var
-  SB: TStringBuilder;
+  Info: TFileInfo;
+begin
+  Result := (APath <> '') and uPlatform.FileInfo(APath, Info) and not Info.IsDir;
+end;
+{$ENDIF}
+
+function FreeSpaceInfo(const APath: string; out AFree, ATotal: Int64): Boolean;
+begin
+  Result := DiskSpace(APath, AFree, ATotal);
+end;
+
+function HomeDir: string;
+begin
+  {$IFDEF WINDOWS}
+  Result := GetEnvironmentVariable('USERPROFILE');
+  {$ELSE}
+  Result := GetEnvironmentVariable('HOME');
+  {$ENDIF}
+  if Result = '' then
+    Result := GetUserDir;
+  Result := NormalizeDir(Result);
+end;
+
+procedure LaunchDetached(const AExe: string; const AArgs: array of string;
+  const ADir: string);
+var
+  P: TProcess;
   I: Integer;
 begin
-  SB := TStringBuilder.Create(Length(APath) + 16);
+  P := TProcess.Create(nil);
   try
-    SB.Append('file://');
-    for I := 1 to Length(APath) do
-      if APath[I] in Safe then
-        SB.Append(APath[I])
-      else
-        SB.Append('%' + IntToHex(Ord(APath[I]), 2));
-    Result := SB.ToString;
+    {$IFDEF WINDOWS}
+    // Windows processes never become zombies: start it and let go.
+    P.Executable := AExe;
+    if FindExe(AExe) <> '' then P.Executable := FindExe(AExe);
+    for I := Low(AArgs) to High(AArgs) do
+      P.Parameters.Add(AArgs[I]);
+    if ADir <> '' then
+      P.CurrentDirectory := ADir;
+    P.Options := [];
+    P.ShowWindow := swoShowNormal;
+    {$ELSE}
+    // sh starts the program in the background and exits at once, so the
+    // program is re-parented to init and never becomes our zombie.
+    P.Executable := '/bin/sh';
+    P.Parameters.Add('-c');
+    P.Parameters.Add('setsid "$0" "$@" >/dev/null 2>&1 </dev/null &');
+    P.Parameters.Add(AExe);
+    for I := Low(AArgs) to High(AArgs) do
+      P.Parameters.Add(AArgs[I]);
+    if ADir <> '' then
+      P.CurrentDirectory := ADir;
+    P.Options := [poWaitOnExit];
+    {$ENDIF}
+    P.Execute;
   finally
-    SB.Free;
+    P.Free;
   end;
 end;
 
-function URIDecode(const S: string): string;
+procedure LaunchShell(const ACommand, ADir: string);
+{$IFDEF WINDOWS}
 var
-  I, V: Integer;
-  Buf: RawByteString;
-  N: Integer;
+  P: TProcess;
+  Shell: string;
 begin
-  SetLength(Buf, Length(S));
-  N := 0;
-  I := 1;
-  while I <= Length(S) do
-  begin
-    if (S[I] = '%') and (I + 2 <= Length(S)) and
-       TryStrToInt('$' + Copy(S, I + 1, 2), V) then
-    begin
-      Inc(N);
-      Buf[N] := Chr(V);
-      Inc(I, 3);
-    end
-    else
-    begin
-      Inc(N);
-      Buf[N] := S[I];
-      Inc(I);
-    end;
-  end;
-  SetLength(Buf, N);
-  SetCodePage(Buf, CP_UTF8, False);
-  Result := Buf;
-end;
-
-function ShellQuote(const S: string): string;
-begin
-  Result := '''' + StringReplace(S, '''', '''\''''', [rfReplaceAll]) + '''';
-end;
-
-function FindExe(const AName: string): string;
-var
-  Dirs: TStringList;
-  I: Integer;
-  Candidate: string;
-begin
-  Result := '';
-  if Pos(PathDelim, AName) > 0 then
-  begin
-    if FpAccess(AName, X_OK) = 0 then Result := AName;
-    Exit;
-  end;
-  Dirs := TStringList.Create;
+  // cmd /S /C "…" strips exactly the outer quotes, so the command keeps its
+  // own quoting.  No console of its own: a program that wants one (a
+  // terminal, "start") opens it.
+  Shell := GetEnvironmentVariable('ComSpec');
+  if Shell = '' then Shell := 'cmd.exe';
+  P := TProcess.Create(nil);
   try
-    Dirs.Delimiter := ':';
-    Dirs.StrictDelimiter := True;
-    Dirs.DelimitedText := GetEnvironmentVariable('PATH');
-    for I := 0 to Dirs.Count - 1 do
-    begin
-      if Dirs[I] = '' then Continue;
-      Candidate := CombinePath(Dirs[I], AName);
-      if (FpAccess(Candidate, X_OK) = 0) and not DirectoryExists(Candidate) then
-        Exit(Candidate);
-    end;
+    P.Executable := Shell;
+    P.SkipCommandLineQuotes := True;
+    P.Parameters.Add('/S');
+    P.Parameters.Add('/C');
+    P.Parameters.Add('"' + ACommand + '"');
+    if ADir <> '' then
+      P.CurrentDirectory := ADir;
+    P.Options := [poNoConsole];
+    P.Execute;
   finally
-    Dirs.Free;
+    P.Free;
   end;
+end;
+{$ELSE}
+begin
+  LaunchDetached('/bin/sh', ['-c', ACommand], ADir);
+end;
+{$ENDIF}
+
+function PathIsUnder(const APath, ARoot: string): Boolean;
+var
+  R, P: string;
+begin
+  R := NormalizeDir(ARoot);
+  P := APath;
+  {$IFDEF WINDOWS}
+  R := UTF8LowerCase(R);
+  P := UTF8LowerCase(NormalizeDir(P));
+  if IsRootDir(R) and (R[Length(R)] = PathDelim) then
+    Exit(Copy(P, 1, Length(R)) = R);
+  {$ELSE}
+  if R = PathDelim then
+    Exit(True);
+  {$ENDIF}
+  Result := (P = R) or (Copy(P, 1, Length(R) + 1) = R + PathDelim);
 end;
 
 function RunCapture(const AExe: string; const AArgs: array of string;
@@ -354,7 +576,12 @@ begin
       P.Parameters.Add(AArgs[I]);
     if ADir <> '' then
       P.CurrentDirectory := ADir;
+    {$IFDEF WINDOWS}
+    if FindExe(AExe) <> '' then P.Executable := FindExe(AExe);
+    P.Options := [poUsePipes, poNoConsole];
+    {$ELSE}
     P.Options := [poUsePipes];
+    {$ENDIF}
     if AMergeErr then
       P.Options := P.Options + [poStderrToOutPut];
     try
@@ -392,41 +619,156 @@ begin
   end;
 end;
 
-procedure LaunchDetached(const AExe: string; const AArgs: array of string;
-  const ADir: string);
-var
-  P: TProcess;
-  I: Integer;
+function ShellQuote(const S: string): string;
 begin
-  // sh starts the program in the background and exits at once, so the
-  // program is re-parented to init and never becomes our zombie.
-  P := TProcess.Create(nil);
-  try
-    P.Executable := '/bin/sh';
-    P.Parameters.Add('-c');
-    P.Parameters.Add('setsid "$0" "$@" >/dev/null 2>&1 </dev/null &');
-    P.Parameters.Add(AExe);
-    for I := Low(AArgs) to High(AArgs) do
-      P.Parameters.Add(AArgs[I]);
-    if ADir <> '' then
-      P.CurrentDirectory := ADir;
-    P.Options := [poWaitOnExit];
-    P.Execute;
-  finally
-    P.Free;
+  {$IFDEF WINDOWS}
+  // cmd.exe: a Windows path cannot hold a double quote.
+  Result := '"' + S + '"';
+  {$ELSE}
+  Result := '''' + StringReplace(S, '''', '''\''''', [rfReplaceAll]) + '''';
+  {$ENDIF}
+end;
+
+procedure SplitExt(const AName: string; out ABase, AExt: string);
+var
+  Lower: string;
+  I, P: Integer;
+begin
+  Lower := UTF8LowerCase(AName);
+  for I := Low(CompoundExts) to High(CompoundExts) do
+    if (Length(Lower) > Length(CompoundExts[I])) and
+       (Copy(Lower, Length(Lower) - Length(CompoundExts[I]) + 1, MaxInt) = CompoundExts[I]) then
+    begin
+      P := Length(AName) - Length(CompoundExts[I]) + 1;
+      ABase := Copy(AName, 1, P - 1);
+      AExt := Copy(AName, P + 1, MaxInt);
+      Exit;
+    end;
+  P := Length(AName);
+  while (P > 0) and (AName[P] <> '.') do
+    Dec(P);
+  if (P <= 1) or (P = Length(AName)) then
+  begin
+    ABase := AName;
+    AExt := '';
+  end
+  else
+  begin
+    ABase := Copy(AName, 1, P - 1);
+    AExt := Copy(AName, P + 1, MaxInt);
   end;
 end;
 
-procedure LaunchShell(const ACommand, ADir: string);
+function StatDev(const APath: string): QWord;
 begin
-  LaunchDetached('/bin/sh', ['-c', ACommand], ADir);
+  Result := VolumeKey(APath);
 end;
 
-function HomeDir: string;
+function UniqueName(const ADir, AName: string): string;
+var
+  Base, Ext, Candidate: string;
+  N: Integer;
 begin
-  Result := NormalizeDir(GetEnvironmentVariable('HOME'));
-  if Result = PathDelim then
-    Result := NormalizeDir(GetUserDir);
+  Candidate := CombinePath(ADir, AName);
+  if not PathExistsL(Candidate) then
+    Exit(Candidate);
+  SplitExt(AName, Base, Ext);
+  N := 2;
+  repeat
+    if Ext <> '' then
+      Candidate := CombinePath(ADir, Format('%s (%d).%s', [Base, N, Ext]))
+    else
+      Candidate := CombinePath(ADir, Format('%s (%d)', [Base, N]));
+    Inc(N);
+  until not PathExistsL(Candidate);
+  Result := Candidate;
+end;
+
+function URIDecode(const S: string): string;
+var
+  I, V: Integer;
+  Buf: RawByteString;
+  N: Integer;
+begin
+  SetLength(Buf, Length(S));
+  N := 0;
+  I := 1;
+  while I <= Length(S) do
+  begin
+    if (S[I] = '%') and (I + 2 <= Length(S)) and
+       TryStrToInt('$' + Copy(S, I + 1, 2), V) then
+    begin
+      Inc(N);
+      Buf[N] := Chr(V);
+      Inc(I, 3);
+    end
+    else
+    begin
+      Inc(N);
+      Buf[N] := S[I];
+      Inc(I);
+    end;
+  end;
+  SetLength(Buf, N);
+  SetCodePage(Buf, CP_UTF8, False);
+  Result := Buf;
+end;
+
+function URIEncodePath(const APath: string): string;
+const
+  Safe = ['A'..'Z', 'a'..'z', '0'..'9', '-', '_', '.', '~', '/'];
+var
+  SB: TStringBuilder;
+  I: Integer;
+  P: string;
+begin
+  P := APath;
+  {$IFDEF WINDOWS}
+  // file:///C:/dir for a drive path, file://server/share for a UNC one.
+  P := StringReplace(P, '\', '/', [rfReplaceAll]);
+  if Copy(P, 1, 2) = '//' then
+    Delete(P, 1, 2)
+  else
+    P := '/' + P;
+  {$ENDIF}
+  SB := TStringBuilder.Create(Length(P) + 16);
+  try
+    SB.Append('file://');
+    for I := 1 to Length(P) do
+      if (P[I] in Safe) {$IFDEF WINDOWS}or ((I = 3) and (P[I] = ':')){$ENDIF} then
+        SB.Append(P[I])
+      else
+        SB.Append('%' + IntToHex(Ord(P[I]), 2));
+    Result := SB.ToString;
+  finally
+    SB.Free;
+  end;
+end;
+
+function URIToPath(const AURI: string): string;
+begin
+  if Copy(AURI, 1, 7) <> 'file://' then
+    Exit('');
+  Result := URIDecode(Copy(AURI, 8, MaxInt));
+  {$IFDEF WINDOWS}
+  if (Length(Result) >= 3) and (Result[1] = '/') and (Result[3] = ':') then
+    Delete(Result, 1, 1)                       // /C:/dir
+  else if (Result <> '') and (Result[1] <> '/') then
+    Result := '//' + Result;                   // server/share
+  Result := StringReplace(Result, '/', '\', [rfReplaceAll]);
+  {$ENDIF}
+end;
+
+function XdgUserDir(const AKey: string): string;
+var
+  SL: TStringList;
+begin
+  SL := XdgUserDirs;
+  try
+    Result := SL.Values[AKey];
+  finally
+    SL.Free;
+  end;
 end;
 
 function XdgUserDirs: TStringList;
@@ -436,6 +778,10 @@ var
   Line, Key, Val, FileName: string;
 begin
   Result := TStringList.Create;
+  {$IFDEF WINDOWS}
+  WindowsUserDirs(Result);
+  Exit;
+  {$ENDIF}
   FileName := CombinePath(CombinePath(HomeDir, '.config'), 'user-dirs.dirs');
   if not FileExists(FileName) then
     Exit;
@@ -465,121 +811,6 @@ begin
   finally
     SL.Free;
   end;
-end;
-
-function XdgUserDir(const AKey: string): string;
-var
-  SL: TStringList;
-begin
-  SL := XdgUserDirs;
-  try
-    Result := SL.Values[AKey];
-  finally
-    SL.Free;
-  end;
-end;
-
-procedure AtomicWriteText(const AFileName, AText: string);
-var
-  Tmp: string;
-  FD: cint;
-  Data: RawByteString;
-  Written: TSsize;
-begin
-  ForceDirectories(ExtractFileDir(AFileName));
-  Tmp := AFileName + '.tmp';
-  Data := AText;
-  FD := FpOpen(Tmp, O_WRONLY or O_CREAT or O_TRUNC, &644);
-  if FD < 0 then
-    raise EInOutError.CreateFmt('Cannot write %s', [Tmp]);
-  try
-    if Length(Data) > 0 then
-    begin
-      Written := FpWrite(FD, Data[1], Length(Data));
-      if Written <> Length(Data) then
-        raise EInOutError.CreateFmt('Short write to %s', [Tmp]);
-    end;
-    FpFsync(FD);
-  finally
-    FpClose(FD);
-  end;
-  if FpRename(Tmp, AFileName) <> 0 then
-    raise EInOutError.CreateFmt('Cannot replace %s', [AFileName]);
-end;
-
-function UniqueName(const ADir, AName: string): string;
-var
-  Base, Ext, Candidate: string;
-  N: Integer;
-begin
-  Candidate := CombinePath(ADir, AName);
-  if not FileExists(Candidate) and not DirectoryExists(Candidate) and
-     (FpReadLink(Candidate) = '') then
-    Exit(Candidate);
-  SplitExt(AName, Base, Ext);
-  N := 2;
-  repeat
-    if Ext <> '' then
-      Candidate := CombinePath(ADir, Format('%s (%d).%s', [Base, N, Ext]))
-    else
-      Candidate := CombinePath(ADir, Format('%s (%d)', [Base, N]));
-    Inc(N);
-  until not FileExists(Candidate) and not DirectoryExists(Candidate);
-  Result := Candidate;
-end;
-
-function PathIsUnder(const APath, ARoot: string): Boolean;
-var
-  R: string;
-begin
-  R := NormalizeDir(ARoot);
-  if R = PathDelim then
-    Exit(True);
-  Result := (APath = R) or (Copy(APath, 1, Length(R) + 1) = R + PathDelim);
-end;
-
-function BlendColorRGB(C1, C2: LongInt; AFraction: Double): LongInt;
-var
-  R, G, B: Integer;
-begin
-  R := Round((C1 and $FF) * (1 - AFraction) + (C2 and $FF) * AFraction);
-  G := Round(((C1 shr 8) and $FF) * (1 - AFraction) + ((C2 shr 8) and $FF) * AFraction);
-  B := Round(((C1 shr 16) and $FF) * (1 - AFraction) + ((C2 shr 16) and $FF) * AFraction);
-  Result := R or (G shl 8) or (B shl 16);
-end;
-
-function FreeSpaceInfo(const APath: string; out AFree, ATotal: Int64): Boolean;
-var
-  Info: TStatFS;
-begin
-  AFree := -1;
-  ATotal := -1;
-  Result := FpStatFS(PChar(APath), @Info) = 0;
-  if Result then
-  begin
-    AFree := Int64(Info.bavail) * Int64(Info.bsize);
-    ATotal := Int64(Info.blocks) * Int64(Info.bsize);
-  end;
-end;
-
-function FileSizeOf(const APath: string): Int64;
-var
-  St: Stat;
-begin
-  if FpStat(APath, St) = 0 then
-    Result := St.st_size
-  else
-    Result := -1;
-end;
-
-function StatDev(const APath: string): QWord;
-var
-  St: Stat;
-begin
-  if FpStat(APath, St) = 0 then
-    Result := St.st_dev
-  else
-    Result := 0;
 end;
 
 end.

@@ -7,17 +7,16 @@ unit uJobs;
 
   Copies are verified: the source is hashed while it is read, the
   destination is flushed and evicted from the page cache, then read back from
-  disk and compared. Each file is written under a temporary name and renamed
-  into place only after it verifies, so a failed copy never damages an
-  existing file. }
+  disk and compared (on Windows the read-back bypasses the cache). Each file
+  is written under a temporary name and renamed into place only after it
+  verifies, so a failed copy never damages an existing file. }
 
 {$mode objfpc}{$H+}
-{$linklib c}
 
 interface
 
 uses
-  Classes, SysUtils, SyncObjs, BaseUnix, Unix, Process, uUtils, uHash, uSettings;
+  Classes, SysUtils, SyncObjs, Process, uUtils, uPlatform, uHash, uSettings;
 
 type
   TJobState = (jsQueued, jsRunning, jsDone, jsFailed, jsCancelled);
@@ -38,51 +37,54 @@ type
 
   TJob = class
   private
-    FLock: TCriticalSection;
-    FDetail: string;
-    FThread: TJobThread;
-    // conflict hand-off to the UI thread
-    FAskDest: string;
     FAskAll: Boolean;
     FAskAnswer: TConflictChoice;
+    // conflict hand-off to the UI thread
+    FAskDest: string;
+    FDetail: string;
+    FLock: TCriticalSection;
+    FThread: TJobThread;
     procedure DoAsk;
     procedure FinishedInMain;
     function GetDetail: string;
     procedure SetDetail(const AValue: string);
+
   protected
-    procedure Run; virtual; abstract;
-    function WaitIfPaused: Boolean;     // False when cancelled
     procedure AddError(const AMsg: string);
     function AskConflict(const ADest: string; out AAll: Boolean): TConflictChoice;
+    procedure Run; virtual; abstract;
+    function WaitIfPaused: Boolean;     // False when cancelled
+
   public
-    Title: string;
-    State: TJobState;
-    DevKey: QWord;
-    Total, Done: Int64;              // progress units (bytes, or percent)
-    Errors: TStringList;
-    Summary: string;
-    Paused: Boolean;
     CancelRequested: Boolean;
-    OnFinished: TJobEvent;
+    DevKey: QWord;
+    Errors: TStringList;
     OnConflict: TConflictEvent;
-    Tag: PtrInt;
+    OnFinished: TJobEvent;
+    Paused: Boolean;
     ResultDir: string;       // folder to refresh when done
     ResultName: string;      // item to put the cursor on when done
+    State: TJobState;
+    Summary: string;
+    Tag: PtrInt;
+    Title: string;
+    Total, Done: Int64;              // progress units (bytes, or percent)
     constructor Create;
-    destructor Destroy; override;
     function ProgressText: string;
+    destructor Destroy; override;
     property Detail: string read GetDetail write SetDetail;
   end;
 
   TCopyJob = class(TJob)
   protected
     procedure Run; override;
+
   public
-    Sources: TStringList;
     DestDir: string;
     IsMove: Boolean;
-    Verify: Boolean;
     MovedFrom: TStringList;          // parent folders of moved items
+    Sources: TStringList;
+    Verify: Boolean;
     constructor Create;
     destructor Destroy; override;
   end;
@@ -101,40 +103,38 @@ type
   { Runs 7z (or any command) and reads "NN%" progress from -bsp1 output. }
   TProcessJob = class(TJob)
   protected
-    procedure Run; override;
     function ErrorFromOutput(const AOut: string): string;
+    procedure Run; override;
+
   public
-    Exe: string;
     Args: TStringList;
-    WorkDir: string;
+    Exe: string;
     ExitCode: Integer;
     Output: string;
+    WorkDir: string;
     constructor Create;
     destructor Destroy; override;
   end;
 
   TJobQueue = class
   private
+    FClosing: Boolean;
     FJobs: TList;
     FOnChange: TNotifyEvent;
-    FClosing: Boolean;
     procedure JobThreadDone(AJob: TJob);
+
   public
     constructor Create;
-    destructor Destroy; override;
+    function ActiveCount: Integer;
     procedure Add(AJob: TJob);
-    procedure Pump;                  // starts queued jobs whose device is free
     procedure ClearFinished;
     function Count: Integer;
     function Job(I: Integer): TJob;
-    function ActiveCount: Integer;
+    procedure Pump;                  // starts queued jobs whose device is free
+    destructor Destroy; override;
     property OnChange: TNotifyEvent read FOnChange write FOnChange;
   end;
 
-const
-  POSIX_FADV_DONTNEED = 4;
-
-function posix_fadvise(fd: cint; offset, len: off_t; advice: cint): cint; cdecl; external 'c';
 function Find7z: string;
 
 var
@@ -147,6 +147,14 @@ begin
   Result := FindExe('7z');
   if Result = '' then Result := FindExe('7zz');
   if Result = '' then Result := FindExe('7za');
+  {$IFDEF WINDOWS}
+  if Result = '' then
+    Result := FindExe(CombinePath(GetEnvironmentVariable('ProgramFiles'), '7-Zip\7z.exe'));
+  if Result = '' then
+    Result := FindExe(CombinePath(GetEnvironmentVariable('ProgramW6432'), '7-Zip\7z.exe'));
+  if Result = '' then
+    Result := FindExe(CombinePath(GetEnvironmentVariable('ProgramFiles(x86)'), '7-Zip\7z.exe'));
+  {$ENDIF}
 end;
 
 { ---------- TJobThread ---------- }
@@ -190,35 +198,6 @@ begin
   State := jsQueued;
 end;
 
-destructor TJob.Destroy;
-begin
-  Errors.Free;
-  FLock.Free;
-  inherited Destroy;
-end;
-
-function TJob.GetDetail: string;
-begin
-  FLock.Enter;
-  try
-    Result := FDetail;
-    UniqueString(Result);
-  finally
-    FLock.Leave;
-  end;
-end;
-
-procedure TJob.SetDetail(const AValue: string);
-begin
-  FLock.Enter;
-  try
-    FDetail := AValue;
-    UniqueString(FDetail);
-  finally
-    FLock.Leave;
-  end;
-end;
-
 procedure TJob.AddError(const AMsg: string);
 begin
   FLock.Enter;
@@ -229,11 +208,24 @@ begin
   end;
 end;
 
-function TJob.WaitIfPaused: Boolean;
+function TJob.AskConflict(const ADest: string; out AAll: Boolean): TConflictChoice;
 begin
-  while Paused and not CancelRequested do
-    Sleep(100);
-  Result := not CancelRequested;
+  FAskDest := ADest;
+  FAskAll := False;
+  TThread.Synchronize(FThread, @DoAsk);
+  AAll := FAskAll;
+  Result := FAskAnswer;
+end;
+
+procedure TJob.DoAsk;
+begin
+  if Assigned(OnConflict) then
+    FAskAnswer := OnConflict(Self, FAskDest, FAskAll)
+  else
+  begin
+    FAskAnswer := ccSkip;
+    FAskAll := False;
+  end;
 end;
 
 procedure TJob.FinishedInMain;
@@ -248,24 +240,15 @@ begin
     Jobs.JobThreadDone(Self);
 end;
 
-procedure TJob.DoAsk;
+function TJob.GetDetail: string;
 begin
-  if Assigned(OnConflict) then
-    FAskAnswer := OnConflict(Self, FAskDest, FAskAll)
-  else
-  begin
-    FAskAnswer := ccSkip;
-    FAskAll := False;
+  FLock.Enter;
+  try
+    Result := FDetail;
+    UniqueString(Result);
+  finally
+    FLock.Leave;
   end;
-end;
-
-function TJob.AskConflict(const ADest: string; out AAll: Boolean): TConflictChoice;
-begin
-  FAskDest := ADest;
-  FAskAll := False;
-  TThread.Synchronize(FThread, @DoAsk);
-  AAll := FAskAll;
-  Result := FAskAnswer;
 end;
 
 function TJob.ProgressText: string;
@@ -276,7 +259,35 @@ begin
     Result := '';
 end;
 
+procedure TJob.SetDetail(const AValue: string);
+begin
+  FLock.Enter;
+  try
+    FDetail := AValue;
+    UniqueString(FDetail);
+  finally
+    FLock.Leave;
+  end;
+end;
+
+function TJob.WaitIfPaused: Boolean;
+begin
+  while Paused and not CancelRequested do
+    Sleep(100);
+  Result := not CancelRequested;
+end;
+
+destructor TJob.Destroy;
+begin
+  Errors.Free;
+  FLock.Free;
+  inherited Destroy;
+end;
+
 { ---------- TCopyJob ---------- }
+
+const
+  ChunkSize = 1024 * 1024;     // a multiple of UncachedAlign
 
 type
   TPlanKind = (pkDir, pkFile, pkLink);
@@ -284,9 +295,7 @@ type
     Kind: TPlanKind;
     Src, Dst: string;
     Size: Int64;
-    Mode: TMode;
-    MTime: Int64;
-    ATime: Int64;
+    Info: TFileInfo;         // permissions / attributes and dates to copy
     Copied: Boolean;
   end;
 
@@ -300,13 +309,6 @@ begin
   Verify := True;
 end;
 
-destructor TCopyJob.Destroy;
-begin
-  Sources.Free;
-  MovedFrom.Free;
-  inherited Destroy;
-end;
-
 procedure TCopyJob.Run;
 var
   Plan: array of TPlanEntry;
@@ -316,60 +318,48 @@ var
   ConflictAllChoice: TConflictChoice;
   Buf: PByte;
 
-  procedure AddPlan(AKind: TPlanKind; const ASrc, ADst: string; const St: Stat);
+  procedure AddPlan(AKind: TPlanKind; const ASrc, ADst: string; const St: TFileInfo);
   begin
     if PlanCount = Length(Plan) then
       SetLength(Plan, PlanCount * 2 + 64);
     Plan[PlanCount].Kind := AKind;
     Plan[PlanCount].Src := ASrc;
     Plan[PlanCount].Dst := ADst;
-    Plan[PlanCount].Size := St.st_size;
-    Plan[PlanCount].Mode := St.st_mode and &7777;
-    Plan[PlanCount].MTime := St.st_mtime;
-    Plan[PlanCount].ATime := St.st_atime;
+    Plan[PlanCount].Size := St.Size;
+    Plan[PlanCount].Info := St;
     Plan[PlanCount].Copied := False;
     if AKind = pkFile then
-      Inc(Total, St.st_size * (1 + Ord(Verify)));
+      Inc(Total, St.Size * (1 + Ord(Verify)));
     Inc(PlanCount);
   end;
 
   procedure Enumerate(const ASrc, ADst: string);
   var
-    St: Stat;
-    D: PDir;
-    E: PDirent;
-    N: string;
+    St: TFileInfo;
+    Entries: TDirEntries;
+    Err: string;
+    I: Integer;
   begin
     if CancelRequested then Exit;
-    if FpLStat(ASrc, St) <> 0 then
+    if not LInfo(ASrc, St, False) then
     begin
-      AddError('Cannot read ' + ASrc + ': ' + SysErrorMessage(fpgeterrno));
+      AddError('Cannot read ' + ASrc + ': ' + LastErrorText);
       Exit;
     end;
-    if FpS_ISLNK(St.st_mode) then
+    if St.IsLink then
       AddPlan(pkLink, ASrc, ADst, St)
-    else if FpS_ISDIR(St.st_mode) then
+    else if St.IsDir then
     begin
       AddPlan(pkDir, ASrc, ADst, St);
-      D := FpOpenDir(ASrc);
-      if D = nil then
+      if not ReadDirEntries(ASrc, Entries, Err) then
       begin
-        AddError('Cannot open folder ' + ASrc);
+        AddError('Cannot open folder ' + ASrc + ': ' + Err);
         Exit;
       end;
-      try
-        repeat
-          E := FpReadDir(D^);
-          if E = nil then Break;
-          N := StrPas(PChar(@E^.d_name[0]));
-          if (N = '.') or (N = '..') then Continue;
-          Enumerate(CombinePath(ASrc, N), CombinePath(ADst, N));
-        until False;
-      finally
-        FpCloseDir(D^);
-      end;
+      for I := 0 to High(Entries) do
+        Enumerate(CombinePath(ASrc, Entries[I].Name), CombinePath(ADst, Entries[I].Name));
     end
-    else if FpS_ISREG(St.st_mode) then
+    else if St.IsFile then
       AddPlan(pkFile, ASrc, ADst, St)
     else
       AddError('Skipped special file ' + ASrc);
@@ -379,11 +369,10 @@ var
   var
     Choice: TConflictChoice;
     All: Boolean;
-    St: Stat;
   begin
     AFinal := ADst;
     Result := True;
-    if FpLStat(ADst, St) <> 0 then Exit;     // no conflict
+    if not PathExistsL(ADst) then Exit;     // no conflict
     if ConflictAll then
       Choice := ConflictAllChoice
     else
@@ -407,17 +396,17 @@ var
     end;
   end;
 
-  function HashFd(FD: cint; out AHash: string): Boolean;
+  function HashFd(FD: THandle; out AHash: string): Boolean;
   var
     H: TMultiHasher;
-    N: TSsize;
+    N: LongInt;
   begin
     Result := False;
     H := TMultiHasher.Create([haSHA256]);
     try
       repeat
         if not WaitIfPaused then Exit;
-        N := FpRead(FD, Buf^, 1024 * 1024);
+        N := FileRead(FD, Buf^, ChunkSize);
         if N < 0 then Exit;
         H.Update(Buf^, N);
         Inc(Done, N);
@@ -431,53 +420,60 @@ var
 
   function CopyFile(var AEntry: TPlanEntry; const ADst: string): Boolean;
   var
-    FIn, FOut: cint;
+    FIn, FOut: THandle;
     Tmp, SrcHash, DstHash, Status: string;
-    N, W, Off: TSsize;
+    N, W, Off: LongInt;
     H: TMultiHasher;
-    T: TUTimBuf;
+
+    procedure Abandon;
+    begin
+      if FOut <> feInvalidHandle then
+      begin
+        FileClose(FOut);
+        FOut := feInvalidHandle;
+      end;
+      DeleteEntry(Tmp);
+    end;
+
   begin
     Result := False;
     Tmp := CombinePath(ExtractFileDir(ADst), '.' + ExtractFileName(ADst) + '.myfi-part');
-    FIn := FpOpen(AEntry.Src, O_RDONLY);
-    if FIn < 0 then
+    FIn := OpenRead(AEntry.Src);
+    if FIn = feInvalidHandle then
     begin
-      AddError('Cannot read ' + AEntry.Src + ': ' + SysErrorMessage(fpgeterrno));
+      AddError('Cannot read ' + AEntry.Src + ': ' + LastErrorText);
       Exit;
     end;
     H := TMultiHasher.Create([haSHA256]);
-    FOut := FpOpen(Tmp, O_WRONLY or O_CREAT or O_TRUNC, &600);
+    FOut := CreateWrite(Tmp, &600);
     try
-      if FOut < 0 then
+      if FOut = feInvalidHandle then
       begin
-        AddError('Cannot write ' + ADst + ': ' + SysErrorMessage(fpgeterrno));
+        AddError('Cannot write ' + ADst + ': ' + LastErrorText);
         Exit;
       end;
       repeat
         if not WaitIfPaused then
         begin
-          FpClose(FOut); FOut := -1;
-          FpUnlink(Tmp);
+          Abandon;
           Exit;
         end;
-        N := FpRead(FIn, Buf^, 1024 * 1024);
+        N := FileRead(FIn, Buf^, ChunkSize);
         if N < 0 then
         begin
-          AddError('Read error in ' + AEntry.Src + ': ' + SysErrorMessage(fpgeterrno));
-          FpClose(FOut); FOut := -1;
-          FpUnlink(Tmp);
+          AddError('Read error in ' + AEntry.Src + ': ' + LastErrorText);
+          Abandon;
           Exit;
         end;
         H.Update(Buf^, N);
         Off := 0;
         while Off < N do
         begin
-          W := FpWrite(FOut, Buf[Off], N - Off);
+          W := FileWrite(FOut, Buf[Off], N - Off);
           if W <= 0 then
           begin
-            AddError('Write error in ' + ADst + ': ' + SysErrorMessage(fpgeterrno));
-            FpClose(FOut); FOut := -1;
-            FpUnlink(Tmp);
+            AddError('Write error in ' + ADst + ': ' + LastErrorText);
+            Abandon;
             Exit;
           end;
           Inc(Off, W);
@@ -485,64 +481,60 @@ var
         Inc(Done, N);
       until N = 0;
       SrcHash := H.Digest(haSHA256);
-      if FpFsync(FOut) <> 0 then
+      if not FlushToDisk(FOut) then
       begin
-        AddError('Could not flush ' + ADst + ' to disk: ' + SysErrorMessage(fpgeterrno));
-        FpClose(FOut); FOut := -1;
-        FpUnlink(Tmp);
+        AddError('Could not flush ' + ADst + ' to disk: ' + LastErrorText);
+        Abandon;
         Exit;
       end;
       // Drop the cached pages so the verify pass really reads the disk.
-      posix_fadvise(FOut, 0, 0, POSIX_FADV_DONTNEED);
-      FpClose(FOut);
-      FOut := -1;
+      DropCache(FOut);
+      FileClose(FOut);
+      FOut := feInvalidHandle;
       Status := 'COPIED';
       if Verify then
       begin
-        FOut := FpOpen(Tmp, O_RDONLY);
-        if FOut < 0 then
+        FOut := OpenReadUncached(Tmp);
+        if FOut = feInvalidHandle then
         begin
           AddError('Cannot re-read ' + ADst + ' to verify');
-          FpUnlink(Tmp);
+          DeleteEntry(Tmp);
           Exit;
         end;
-        posix_fadvise(FOut, 0, 0, POSIX_FADV_DONTNEED);
         if not HashFd(FOut, DstHash) then
         begin
-          FpClose(FOut); FOut := -1;
-          FpUnlink(Tmp);
+          Abandon;
           if not CancelRequested then
             AddError('Verify read failed for ' + ADst);
           Exit;
         end;
-        FpClose(FOut);
-        FOut := -1;
+        FileClose(FOut);
+        FOut := feInvalidHandle;
         if DstHash <> SrcHash then
         begin
           AddError('VERIFY MISMATCH: ' + ADst + ' (copy removed; source untouched)');
           LogLines.Add(Format('%s'#9'MISMATCH'#9'%d'#9'%s'#9'%s -> %s',
             [FormatDateTime('yyyy-mm-dd hh:nn:ss', Now), AEntry.Size, SrcHash, AEntry.Src, ADst]));
-          FpUnlink(Tmp);
+          DeleteEntry(Tmp);
           Exit;
         end;
         Status := 'VERIFIED';
       end;
-      FpChmod(Tmp, AEntry.Mode);
-      T.actime := AEntry.ATime;
-      T.modtime := AEntry.MTime;
-      FpUtime(PChar(Tmp), @T);
-      if FpRename(Tmp, ADst) <> 0 then
+      // Dates before permissions: a read-only file may refuse new dates.
+      SetRawTimes(Tmp, AEntry.Info.RawATime, AEntry.Info.RawMTime);
+      ApplyModeAndAttrs(Tmp, AEntry.Info);
+      if not RenameEntry(Tmp, ADst) then
       begin
-        AddError('Cannot put ' + ADst + ' in place: ' + SysErrorMessage(fpgeterrno));
-        FpUnlink(Tmp);
+        AddError('Cannot put ' + ADst + ' in place: ' + LastErrorText);
+        DeleteEntry(Tmp);
         Exit;
       end;
       LogLines.Add(Format('%s'#9'%s'#9'%d'#9'%s'#9'%s -> %s',
         [FormatDateTime('yyyy-mm-dd hh:nn:ss', Now), Status, AEntry.Size, SrcHash, AEntry.Src, ADst]));
       Result := True;
     finally
-      if FOut >= 0 then FpClose(FOut);
-      FpClose(FIn);
+      if FOut <> feInvalidHandle then FileClose(FOut);
+      FileClose(FIn);
       H.Free;
     end;
   end;
@@ -576,12 +568,12 @@ var
   I, J: Integer;
   SrcDev, DstDev: QWord;
   Name, Dst, Final: string;
-  St: Stat;
+  St: TFileInfo;
   Target: string;
   CanDelete: Boolean;
   Remap: TStringList;
   Top: TStringList;
-  T: TUTimBuf;
+  RawBuf: Pointer;
 begin
   State := jsRunning;
   PlanCount := 0;
@@ -590,7 +582,9 @@ begin
   LogLines := TStringList.Create;
   Remap := TStringList.Create;
   Top := TStringList.Create;
-  GetMem(Buf, 1024 * 1024);
+  // Aligned, as unbuffered reads on Windows require.
+  GetMem(RawBuf, ChunkSize + UncachedAlign);
+  Buf := PByte(Align(RawBuf, UncachedAlign));
   try
     DstDev := StatDev(DestDir);
     for I := 0 to Sources.Count - 1 do
@@ -600,7 +594,7 @@ begin
         AddError('Cannot copy a folder into itself: ' + Sources[I]);
         Continue;
       end;
-      if NormalizeDir(ExtractFileDir(Sources[I])) = NormalizeDir(DestDir) then
+      if SamePath(ExtractFileDir(Sources[I]), DestDir) then
       begin
         AddError('Source and destination are the same folder: ' + Sources[I]);
         Continue;
@@ -613,8 +607,8 @@ begin
     begin
       for I := Top.Count - 1 downto 0 do
       begin
-        if FpLStat(Top[I], St) <> 0 then Continue;
-        SrcDev := St.st_dev;
+        if not LInfo(Top[I], St) then Continue;
+        SrcDev := St.Dev;
         if SrcDev <> DstDev then Continue;
         Name := ExtractFileName(NormalizeDir(Top[I]));
         Dst := CombinePath(DestDir, Name);
@@ -625,9 +619,9 @@ begin
           Top.Delete(I);
           Continue;
         end;
-        if (Final = Dst) and DirectoryExists(Dst) and FpS_ISDIR(St.st_mode) then
+        if (Final = Dst) and DirectoryExists(Dst) and St.IsDir then
           Continue;  // merging into an existing folder: use the copy path
-        if FpRename(Top[I], Final) = 0 then
+        if RenameEntry(Top[I], Final) then
         begin
           MovedFrom.Add(NormalizeDir(ExtractFileDir(NormalizeDir(Top[I]))));
           LogLines.Add(Format('%s'#9'MOVED'#9'-'#9'-'#9'%s -> %s',
@@ -664,7 +658,7 @@ begin
             end
             else
             begin
-              if (FpLStat(Dst, St) = 0) then
+              if PathExistsL(Dst) then
               begin
                 if not Resolve(Dst, Final) then Continue;
                 if Final <> Dst then
@@ -673,27 +667,27 @@ begin
                   Dst := Final;
                 end
                 else
-                  FpUnlink(Dst);
+                  DeleteEntry(Dst);
               end;
-              if FpMkdir(Dst, Plan[I].Mode or &700) = 0 then
+              if MakeDir(Dst, (Plan[I].Info.Mode and &7777) or &700) then
               begin
                 Plan[I].Copied := True;
                 Plan[I].Dst := Dst;
               end
               else
-                AddError('Cannot create folder ' + Dst + ': ' + SysErrorMessage(fpgeterrno));
+                AddError('Cannot create folder ' + Dst + ': ' + LastErrorText);
             end;
           end;
         pkLink:
           begin
-            Target := FpReadLink(Plan[I].Src);
+            Target := ReadLinkTarget(Plan[I].Src);
             if Resolve(Dst, Final) then
             begin
-              if Final = Dst then FpUnlink(Dst);
-              if FpSymlink(PChar(Target), PChar(Final)) = 0 then
+              if Final = Dst then DeleteEntry(Dst);
+              if MakeLink(Target, Final, Plan[I].Info.LinkToDir) then
                 Plan[I].Copied := True
               else
-                AddError('Cannot create link ' + Final);
+                AddError('Cannot create link ' + Final + ': ' + LastErrorText);
             end;
           end;
         pkFile:
@@ -711,37 +705,42 @@ begin
     for I := PlanCount - 1 downto 0 do
       if (Plan[I].Kind = pkDir) and Plan[I].Copied then
       begin
-        T.actime := Plan[I].ATime;
-        T.modtime := Plan[I].MTime;
-        FpUtime(PChar(Plan[I].Dst), @T);
-        FpChmod(Plan[I].Dst, Plan[I].Mode);
+        SetRawTimes(Plan[I].Dst, Plan[I].Info.RawATime, Plan[I].Info.RawMTime);
+        ApplyModeAndAttrs(Plan[I].Dst, Plan[I].Info);
       end;
 
     if IsMove and not CancelRequested then
     begin
       for I := 0 to PlanCount - 1 do
         if Plan[I].Copied and (Plan[I].Kind <> pkDir) then
-          FpUnlink(Plan[I].Src);
+          DeleteEntry(Plan[I].Src);
       // Folders deepest first; rmdir leaves any folder that still holds a
       // skipped or failed file.
       for I := PlanCount - 1 downto 0 do
         if Plan[I].Kind = pkDir then
-          FpRmdir(Plan[I].Src);
+          RemoveEmptyDir(Plan[I].Src);
       for I := 0 to Top.Count - 1 do
       begin
-        CanDelete := not FileExists(Top[I]) and not DirectoryExists(Top[I]);
+        CanDelete := not PathExistsL(Top[I]);
         if CanDelete then
           MovedFrom.Add(NormalizeDir(ExtractFileDir(NormalizeDir(Top[I]))));
       end;
     end;
   finally
     WriteLog;
-    FreeMem(Buf);
+    FreeMem(RawBuf);
     Top.Free;
     Remap.Free;
     LogLines.Free;
     Detail := '';
   end;
+end;
+
+destructor TCopyJob.Destroy;
+begin
+  Sources.Free;
+  MovedFrom.Free;
+  inherited Destroy;
 end;
 
 { ---------- TDeleteJob ---------- }
@@ -752,40 +751,24 @@ begin
   Paths := TStringList.Create;
 end;
 
-destructor TDeleteJob.Destroy;
-begin
-  Paths.Free;
-  inherited Destroy;
-end;
-
 procedure TDeleteJob.Run;
 var
   Entries: TStringList;   // Objects: 1 = folder
 
   procedure Collect(const P: string);
   var
-    St: Stat;
-    D: PDir;
-    E: PDirent;
-    N: string;
+    St: TFileInfo;
+    Kids: TDirEntries;
+    Err: string;
+    I: Integer;
   begin
     if CancelRequested then Exit;
-    if FpLStat(P, St) <> 0 then Exit;
-    if FpS_ISDIR(St.st_mode) then
+    if not LInfo(P, St, False) then Exit;
+    if St.IsDir then
     begin
-      D := FpOpenDir(P);
-      if D <> nil then
-      try
-        repeat
-          E := FpReadDir(D^);
-          if E = nil then Break;
-          N := StrPas(PChar(@E^.d_name[0]));
-          if (N = '.') or (N = '..') then Continue;
-          Collect(CombinePath(P, N));
-        until False;
-      finally
-        FpCloseDir(D^);
-      end;
+      if ReadDirEntries(P, Kids, Err) then
+        for I := 0 to High(Kids) do
+          Collect(CombinePath(P, Kids[I].Name));
       Entries.AddObject(P, TObject(PtrInt(1)));   // after its contents
     end
     else
@@ -794,7 +777,7 @@ var
 
 var
   I: Integer;
-  R: cint;
+  R: Boolean;
 begin
   State := jsRunning;
   Entries := TStringList.Create;
@@ -807,17 +790,30 @@ begin
       if not WaitIfPaused then Exit;
       Detail := ExtractFileName(Entries[I]);
       if Entries.Objects[I] <> nil then
-        R := FpRmdir(Entries[I])
+        R := RemoveEmptyDir(Entries[I])
       else
-        R := FpUnlink(Entries[I]);
-      if R <> 0 then
-        AddError('Could not delete ' + Entries[I] + ': ' + SysErrorMessage(fpgeterrno));
+        R := DeleteEntry(Entries[I]);
+      if not R then
+        AddError('Could not delete ' + Entries[I] + ': ' + LastErrorText);
       Done := I + 1;
     end;
   finally
     Entries.Free;
     Detail := '';
   end;
+end;
+
+destructor TDeleteJob.Destroy;
+begin
+  Paths.Free;
+  inherited Destroy;
+end;
+
+constructor TProcessJob.Create;
+begin
+  inherited Create;
+  Args := TStringList.Create;
+  Total := 100;
 end;
 
 { ---------- TProcessJob ---------- }
@@ -851,19 +847,6 @@ begin
   end;
 end;
 
-constructor TProcessJob.Create;
-begin
-  inherited Create;
-  Args := TStringList.Create;
-  Total := 100;
-end;
-
-destructor TProcessJob.Destroy;
-begin
-  Args.Free;
-  inherited Destroy;
-end;
-
 procedure TProcessJob.Run;
 var
   P: TProcess;
@@ -878,9 +861,10 @@ begin
   P := TProcess.Create(nil);
   try
     P.Executable := Exe;
+    if FindExe(Exe) <> '' then P.Executable := FindExe(Exe);
     P.Parameters.Assign(Args);
     if WorkDir <> '' then P.CurrentDirectory := WorkDir;
-    P.Options := [poUsePipes, poStderrToOutPut];
+    P.Options := [poUsePipes, poStderrToOutPut {$IFDEF WINDOWS}, poNoConsole{$ENDIF}];
     P.Execute;
     P.CloseInput;       // 7z then fails cleanly instead of waiting for a password
     repeat
@@ -891,9 +875,9 @@ begin
       end;
       if Paused and not Stopped then
       begin
-        FpKill(P.ProcessID, SIGSTOP);
+        PauseProcess(P);
         while Paused and not CancelRequested do Sleep(100);
-        FpKill(P.ProcessID, SIGCONT);
+        ResumeProcess(P);
       end;
       N := 0;
       if P.Output.NumBytesAvailable > 0 then
@@ -942,6 +926,12 @@ begin
   end;
 end;
 
+destructor TProcessJob.Destroy;
+begin
+  Args.Free;
+  inherited Destroy;
+end;
+
 { ---------- TJobQueue ---------- }
 
 constructor TJobQueue.Create;
@@ -950,29 +940,14 @@ begin
   FJobs := TList.Create;
 end;
 
-destructor TJobQueue.Destroy;
+function TJobQueue.ActiveCount: Integer;
 var
   I: Integer;
-  J: TJob;
 begin
-  FClosing := True;
+  Result := 0;
   for I := 0 to FJobs.Count - 1 do
-  begin
-    TJob(FJobs[I]).CancelRequested := True;
-    TJob(FJobs[I]).Paused := False;
-  end;
-  for I := 0 to FJobs.Count - 1 do
-  begin
-    J := TJob(FJobs[I]);
-    if J.FThread <> nil then
-    begin
-      J.FThread.WaitFor;
-      FreeAndNil(J.FThread);   // also discards its pending completion call
-    end;
-    J.Free;
-  end;
-  FJobs.Free;
-  inherited Destroy;
+    if TJob(FJobs[I]).State in [jsQueued, jsRunning] then
+      Inc(Result);
 end;
 
 procedure TJobQueue.Add(AJob: TJob);
@@ -980,6 +955,29 @@ begin
   FJobs.Add(AJob);
   Pump;
   if Assigned(FOnChange) then FOnChange(Self);
+end;
+
+procedure TJobQueue.ClearFinished;
+var
+  I: Integer;
+begin
+  for I := FJobs.Count - 1 downto 0 do
+    if TJob(FJobs[I]).State in [jsDone, jsFailed, jsCancelled] then
+    begin
+      TJob(FJobs[I]).Free;
+      FJobs.Delete(I);
+    end;
+  if Assigned(FOnChange) then FOnChange(Self);
+end;
+
+function TJobQueue.Count: Integer;
+begin
+  Result := FJobs.Count;
+end;
+
+function TJobQueue.Job(I: Integer): TJob;
+begin
+  Result := TJob(FJobs[I]);
 end;
 
 procedure TJobQueue.JobThreadDone(AJob: TJob);
@@ -1011,37 +1009,29 @@ begin
   end;
 end;
 
-procedure TJobQueue.ClearFinished;
+destructor TJobQueue.Destroy;
 var
   I: Integer;
+  J: TJob;
 begin
-  for I := FJobs.Count - 1 downto 0 do
-    if TJob(FJobs[I]).State in [jsDone, jsFailed, jsCancelled] then
-    begin
-      TJob(FJobs[I]).Free;
-      FJobs.Delete(I);
-    end;
-  if Assigned(FOnChange) then FOnChange(Self);
-end;
-
-function TJobQueue.Count: Integer;
-begin
-  Result := FJobs.Count;
-end;
-
-function TJobQueue.Job(I: Integer): TJob;
-begin
-  Result := TJob(FJobs[I]);
-end;
-
-function TJobQueue.ActiveCount: Integer;
-var
-  I: Integer;
-begin
-  Result := 0;
+  FClosing := True;
   for I := 0 to FJobs.Count - 1 do
-    if TJob(FJobs[I]).State in [jsQueued, jsRunning] then
-      Inc(Result);
+  begin
+    TJob(FJobs[I]).CancelRequested := True;
+    TJob(FJobs[I]).Paused := False;
+  end;
+  for I := 0 to FJobs.Count - 1 do
+  begin
+    J := TJob(FJobs[I]);
+    if J.FThread <> nil then
+    begin
+      J.FThread.WaitFor;
+      FreeAndNil(J.FThread);   // also discards its pending completion call
+    end;
+    J.Free;
+  end;
+  FJobs.Free;
+  inherited Destroy;
 end;
 
 end.

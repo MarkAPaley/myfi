@@ -1,8 +1,7 @@
 <?xml version="1.0" encoding="UTF-8"?>
 <CONFIG>
   <ProjectOptions>
-    <Version Value="12"/>
-    <PathDelim Value="/"/>
+    <Version Value="13"/>
     <General>
       <Flags>
         <MainUnitHasCreateFormStatements Value="False"/>
@@ -11,7 +10,6 @@
       </Flags>
       <SessionStorage Value="InProjectDir"/>
       <Title Value="myfi"/>
-      <Scaled Value="False"/>
       <ResourceType Value="res"/>
       <UseXPManifest Value="True"/>
     </General>
@@ -20,7 +18,6 @@
       <Item Name="Release">
         <CompilerOptions>
           <Version Value="11"/>
-          <PathDelim Value="/"/>
           <Target>
             <Filename Value="myfi"/>
           </Target>
@@ -41,6 +38,246 @@
           </Linking>
         </CompilerOptions>
       </Item>
+      <Item Name="Windows Debug">
+        <CompilerOptions>
+          <Version Value="11"/>
+          <Target>
+            <Filename Value="myfi.exe"/>
+          </Target>
+          <SearchPaths>
+            <IncludeFiles Value="$(ProjOutDir)"/>
+            <OtherUnitFiles Value="src"/>
+            <UnitOutputDirectory Value="lib/$(TargetCPU)-$(TargetOS)-dbg"/>
+          </SearchPaths>
+          <Parsing>
+            <SyntaxOptions>
+              <IncludeAssertionCode Value="True"/>
+            </SyntaxOptions>
+          </Parsing>
+          <CodeGeneration>
+            <TargetCPU Value="x86_64"/>
+            <TargetOS Value="win64"/>
+            <Optimizations>
+              <OptimizationLevel Value="0"/>
+            </Optimizations>
+          </CodeGeneration>
+          <Linking>
+            <Debugging>
+              <DebugInfoType Value="dsDwarf3"/>
+              <UseHeaptrc Value="True"/>
+            </Debugging>
+            <Options>
+              <Win32>
+                <GraphicApplication Value="True"/>
+              </Win32>
+            </Options>
+          </Linking>
+          <Other>
+            <CustomOptions Value="-dDEBUG"/>
+          </Other>
+        </CompilerOptions>
+      </Item>
+      <Item Name="Windows Release">
+        <CompilerOptions>
+          <Version Value="11"/>
+          <Target>
+            <Filename Value="myfi.exe"/>
+          </Target>
+          <SearchPaths>
+            <IncludeFiles Value="$(ProjOutDir)"/>
+            <OtherUnitFiles Value="src"/>
+            <UnitOutputDirectory Value="lib/$(TargetCPU)-$(TargetOS)"/>
+          </SearchPaths>
+          <CodeGeneration>
+            <SmartLinkUnit Value="True"/>
+            <TargetCPU Value="x86_64"/>
+            <TargetOS Value="win64"/>
+            <Optimizations>
+              <OptimizationLevel Value="2"/>
+            </Optimizations>
+          </CodeGeneration>
+          <Linking>
+            <Debugging>
+              <GenerateDebugInfo Value="False"/>
+              <RunWithoutDebug Value="True"/>
+            </Debugging>
+            <LinkSmart Value="True"/>
+            <Options>
+              <Win32>
+                <GraphicApplication Value="True"/>
+              </Win32>
+            </Options>
+          </Linking>
+        </CompilerOptions>
+      </Item>
+      <Item Name="Linux WPO Pass1">
+        <CompilerOptions>
+          <Version Value="11"/>
+          <Target>
+            <Filename Value="myfi"/>
+          </Target>
+          <SearchPaths>
+            <IncludeFiles Value="$(ProjOutDir)"/>
+            <OtherUnitFiles Value="src"/>
+            <UnitOutputDirectory Value="lib/$(TargetCPU)-$(TargetOS)-wpo1"/>
+          </SearchPaths>
+          <Conditionals Value="WpoName := &apos;myfi_&apos; + TargetOS + &apos;_&apos; + TargetCPU + &apos;.wpo&apos;;
+        WpoDir := GetEnv(&apos;TEMP&apos;);      // set on Windows hosts
+        if WpoDir = &apos;&apos; then
+          WpoDir := &apos;/tmp&apos;;            // Linux host
+        CustomOptions += &apos; -FW&apos; + WpoDir + &apos;/&apos; + WpoName;"/>
+          <CodeGeneration>
+            <SmartLinkUnit Value="True"/>
+            <Optimizations>
+              <OptimizationLevel Value="3"/>
+            </Optimizations>
+          </CodeGeneration>
+          <Linking>
+            <Debugging>
+              <GenerateDebugInfo Value="False"/>
+              <RunWithoutDebug Value="True"/>
+            </Debugging>
+            <LinkSmart Value="True"/>
+          </Linking>
+          <Other>
+            <CustomOptions Value="-OWall
+        -CX
+        -XX
+        -Xs-
+        -dWPO"/>
+          </Other>
+        </CompilerOptions>
+      </Item>
+      <Item Name="Linux WPO Pass2">
+        <CompilerOptions>
+          <Version Value="11"/>
+          <Target>
+            <Filename Value="myfi"/>
+          </Target>
+          <SearchPaths>
+            <IncludeFiles Value="$(ProjOutDir)"/>
+            <OtherUnitFiles Value="src"/>
+            <UnitOutputDirectory Value="lib/$(TargetCPU)-$(TargetOS)-wpo2"/>
+          </SearchPaths>
+          <Conditionals Value="WpoName := &apos;myfi_&apos; + TargetOS + &apos;_&apos; + TargetCPU + &apos;.wpo&apos;;
+        WpoDir := GetEnv(&apos;TEMP&apos;);      // set on Windows hosts
+        if WpoDir = &apos;&apos; then
+          WpoDir := &apos;/tmp&apos;;            // Linux host
+        CustomOptions += &apos; -Fw&apos; + WpoDir + &apos;/&apos; + WpoName;"/>
+          <CodeGeneration>
+            <SmartLinkUnit Value="True"/>
+            <Optimizations>
+              <OptimizationLevel Value="3"/>
+            </Optimizations>
+          </CodeGeneration>
+          <Linking>
+            <Debugging>
+              <GenerateDebugInfo Value="False"/>
+              <RunWithoutDebug Value="True"/>
+            </Debugging>
+            <LinkSmart Value="True"/>
+          </Linking>
+          <Other>
+            <CustomOptions Value="-Owall
+        -B
+        -CX
+        -XX
+        -Xs
+        -dWPO"/>
+          </Other>
+        </CompilerOptions>
+      </Item>
+      <Item Name="Win64 WPO Pass1">
+        <CompilerOptions>
+          <Version Value="11"/>
+          <Target>
+            <Filename Value="myfi.exe"/>
+          </Target>
+          <SearchPaths>
+            <IncludeFiles Value="$(ProjOutDir)"/>
+            <OtherUnitFiles Value="src"/>
+            <UnitOutputDirectory Value="lib/$(TargetCPU)-$(TargetOS)-wpo1"/>
+          </SearchPaths>
+          <Conditionals Value="WpoName := &apos;myfi_&apos; + TargetOS + &apos;_&apos; + TargetCPU + &apos;.wpo&apos;;
+        WpoDir := GetEnv(&apos;TEMP&apos;);      // set on Windows hosts
+        if WpoDir = &apos;&apos; then
+          WpoDir := &apos;/tmp&apos;;            // Linux host
+        CustomOptions += &apos; -FW&apos; + WpoDir + &apos;/&apos; + WpoName;"/>
+          <CodeGeneration>
+            <SmartLinkUnit Value="True"/>
+            <TargetCPU Value="x86_64"/>
+            <TargetOS Value="win64"/>
+            <Optimizations>
+              <OptimizationLevel Value="3"/>
+            </Optimizations>
+          </CodeGeneration>
+          <Linking>
+            <Debugging>
+              <GenerateDebugInfo Value="False"/>
+              <RunWithoutDebug Value="True"/>
+            </Debugging>
+            <LinkSmart Value="True"/>
+            <Options>
+              <Win32>
+                <GraphicApplication Value="True"/>
+              </Win32>
+            </Options>
+          </Linking>
+          <Other>
+            <CustomOptions Value="-OWDEVIRTCALLS,OPTVMTS
+        -CX
+        -XX
+        -Xs
+        -dWPO"/>
+          </Other>
+        </CompilerOptions>
+      </Item>
+      <Item Name="Win64 WPO Pass2">
+        <CompilerOptions>
+          <Version Value="11"/>
+          <Target>
+            <Filename Value="myfi.exe"/>
+          </Target>
+          <SearchPaths>
+            <IncludeFiles Value="$(ProjOutDir)"/>
+            <OtherUnitFiles Value="src"/>
+            <UnitOutputDirectory Value="lib/$(TargetCPU)-$(TargetOS)-wpo2"/>
+          </SearchPaths>
+          <Conditionals Value="WpoName := &apos;myfi_&apos; + TargetOS + &apos;_&apos; + TargetCPU + &apos;.wpo&apos;;
+        WpoDir := GetEnv(&apos;TEMP&apos;);      // set on Windows hosts
+        if WpoDir = &apos;&apos; then
+          WpoDir := &apos;/tmp&apos;;            // Linux host
+        CustomOptions += &apos; -Fw&apos; + WpoDir + &apos;/&apos; + WpoName;"/>
+          <CodeGeneration>
+            <SmartLinkUnit Value="True"/>
+            <TargetCPU Value="x86_64"/>
+            <TargetOS Value="win64"/>
+            <Optimizations>
+              <OptimizationLevel Value="3"/>
+            </Optimizations>
+          </CodeGeneration>
+          <Linking>
+            <Debugging>
+              <GenerateDebugInfo Value="False"/>
+              <RunWithoutDebug Value="True"/>
+            </Debugging>
+            <LinkSmart Value="True"/>
+            <Options>
+              <Win32>
+                <GraphicApplication Value="True"/>
+              </Win32>
+            </Options>
+          </Linking>
+          <Other>
+            <CustomOptions Value="-OwDEVIRTCALLS,OPTVMTS
+        -B
+        -CX
+        -XX
+        -Xs
+        -dWPO"/>
+          </Other>
+        </CompilerOptions>
+      </Item>
     </BuildModes>
     <PublishOptions>
       <Version Value="2"/>
@@ -54,24 +291,73 @@
       </Item>
     </RequiredPackages>
     <Units>
-      <Unit><Filename Value="myfi.lpr"/><IsPartOfProject Value="True"/></Unit>
-      <Unit><Filename Value="src/uutils.pas"/><IsPartOfProject Value="True"/><UnitName Value="uUtils"/></Unit>
-      <Unit><Filename Value="src/uhash.pas"/><IsPartOfProject Value="True"/><UnitName Value="uHash"/></Unit>
-      <Unit><Filename Value="src/usettings.pas"/><IsPartOfProject Value="True"/><UnitName Value="uSettings"/></Unit>
-      <Unit><Filename Value="src/ufileitems.pas"/><IsPartOfProject Value="True"/><UnitName Value="uFileItems"/></Unit>
-      <Unit><Filename Value="src/uemptydirs.pas"/><IsPartOfProject Value="True"/><UnitName Value="uEmptyDirs"/></Unit>
-      <Unit><Filename Value="src/ujobs.pas"/><IsPartOfProject Value="True"/><UnitName Value="uJobs"/></Unit>
-      <Unit><Filename Value="src/ubookmarks.pas"/><IsPartOfProject Value="True"/><UnitName Value="uBookmarks"/></Unit>
-      <Unit><Filename Value="src/udialogs.pas"/><IsPartOfProject Value="True"/><UnitName Value="uDialogs"/></Unit>
-      <Unit><Filename Value="src/uarchive.pas"/><IsPartOfProject Value="True"/><UnitName Value="uArchive"/></Unit>
-      <Unit><Filename Value="src/uproperties.pas"/><IsPartOfProject Value="True"/><UnitName Value="uProperties"/></Unit>
-      <Unit><Filename Value="src/ufilepane.pas"/><IsPartOfProject Value="True"/><UnitName Value="uFilePane"/></Unit>
-      <Unit><Filename Value="src/umain.pas"/><IsPartOfProject Value="True"/><UnitName Value="uMain"/></Unit>
+      <Unit>
+        <Filename Value="myfi.lpr"/>
+      </Unit>
+      <Unit>
+        <Filename Value="src/uplatform.pas"/>
+        <UnitName Value="uPlatform"/>
+      </Unit>
+      <Unit>
+        <Filename Value="src/uutils.pas"/>
+        <UnitName Value="uUtils"/>
+      </Unit>
+      <Unit>
+        <Filename Value="src/uhash.pas"/>
+        <UnitName Value="uHash"/>
+      </Unit>
+      <Unit>
+        <Filename Value="src/usettings.pas"/>
+        <UnitName Value="uSettings"/>
+      </Unit>
+      <Unit>
+        <Filename Value="src/ufileitems.pas"/>
+        <UnitName Value="uFileItems"/>
+      </Unit>
+      <Unit>
+        <Filename Value="src/uemptydirs.pas"/>
+        <UnitName Value="uEmptyDirs"/>
+      </Unit>
+      <Unit>
+        <Filename Value="src/ujobs.pas"/>
+        <UnitName Value="uJobs"/>
+      </Unit>
+      <Unit>
+        <Filename Value="src/ubookmarks.pas"/>
+        <UnitName Value="uBookmarks"/>
+      </Unit>
+      <Unit>
+        <Filename Value="src/udialogs.pas"/>
+        <UnitName Value="uDialogs"/>
+      </Unit>
+      <Unit>
+        <Filename Value="src/uarchive.pas"/>
+        <UnitName Value="uArchive"/>
+      </Unit>
+      <Unit>
+        <Filename Value="src/uproperties.pas"/>
+        <UnitName Value="uProperties"/>
+      </Unit>
+      <Unit>
+        <Filename Value="src/ufontdialog.pas"/>
+        <UnitName Value="uFontDialog"/>
+      </Unit>
+      <Unit>
+        <Filename Value="src/udesktopshortcut.pas"/>
+        <UnitName Value="uDesktopShortcut"/>
+      </Unit>
+      <Unit>
+        <Filename Value="src/ufilepane.pas"/>
+        <UnitName Value="uFilePane"/>
+      </Unit>
+      <Unit>
+        <Filename Value="src/umain.pas"/>
+        <UnitName Value="uMain"/>
+      </Unit>
     </Units>
   </ProjectOptions>
   <CompilerOptions>
     <Version Value="11"/>
-    <PathDelim Value="/"/>
     <Target>
       <Filename Value="myfi"/>
     </Target>
@@ -80,22 +366,26 @@
       <OtherUnitFiles Value="src"/>
       <UnitOutputDirectory Value="lib/$(TargetCPU)-$(TargetOS)"/>
     </SearchPaths>
-    <Parsing>
-      <SyntaxOptions>
-        <SyntaxMode Value="ObjFPC"/>
-      </SyntaxOptions>
-    </Parsing>
     <Linking>
       <Debugging>
         <DebugInfoType Value="dsDwarf3"/>
       </Debugging>
     </Linking>
+    <Other>
+      <CustomOptions Value="-dDEBUG"/>
+    </Other>
   </CompilerOptions>
   <Debugging>
     <Exceptions>
-      <Item><Name Value="EAbort"/></Item>
-      <Item><Name Value="ECodetoolError"/></Item>
-      <Item><Name Value="EFOpenError"/></Item>
+      <Item>
+        <Name Value="EAbort"/>
+      </Item>
+      <Item>
+        <Name Value="ECodetoolError"/>
+      </Item>
+      <Item>
+        <Name Value="EFOpenError"/>
+      </Item>
     </Exceptions>
   </Debugging>
 </CONFIG>

@@ -1,6 +1,6 @@
 # myfi — my file manager
 
-A personal, dual-pane, Detail-view file browser for Ubuntu, written in
+A personal, dual-pane, Detail-view file browser for Ubuntu (and Windows), written in
 Lazarus / Free Pascal (`{$mode objfpc}`, UTF-8 throughout, no Delphi-only
 extensions). This is the **milestone 1 draft** from the myfi Design Plan.
 
@@ -19,6 +19,19 @@ lazbuild --ws=qt6 myfi.lpi          # Qt6:  needs the Qt6 LCL backend + libqt6pa
 ./myfi [folder-or-file]
 ```
 
+Build modes (pick one with `lazbuild --bm="<mode>" myfi.lpi`):
+
+| Mode | What it makes |
+| --- | --- |
+| `Default` / `Release` | Linux, with / without debug info |
+| `Windows Debug` / `Windows Release` | `myfi.exe` for Win64 (cross-compiled; needs the win64 FPC units) |
+| `Linux WPO Pass1`, then `Linux WPO Pass2` | Linux, whole-program optimised |
+| `Win64 WPO Pass1`, then `Win64 WPO Pass2` | Win64, whole-program optimised |
+
+The WPO passes go in pairs: Pass1 writes the feedback file
+(`/tmp/myfi_<os>_<cpu>.wpo`, or `%TEMP%` on a Windows host) and Pass2
+rebuilds everything with it.
+
 You can also open `myfi.lpi` in the Lazarus IDE and press F9. The code uses
 only plain LCL, so any widgetset works. Pick whichever looks best on your
 desktop. The draft was built and tested with GTK2 and Qt5.
@@ -32,6 +45,28 @@ desktop. The draft was built and tested with GTK2 and Qt5.
 | `gio` | `libglib2.0-bin` | Move to Trash |
 | `xdg-open` | `xdg-utils` | opening files with their default app |
 | `net` | `samba` | the Sharing tab (also join the `sambashare` group) |
+
+### On Windows
+
+The same program builds for Win64 (`Windows Release`). What differs:
+
+- **7-Zip** must be installed for compress / extract / test (it is found on
+  the `PATH`, beside `myfi.exe`, or in `Program Files\7-Zip`). tar archives
+  use the `tar.exe` that comes with Windows 10 and later.
+- **Del** moves to the Recycle Bin; files open with their default program.
+- Copy, Cut and Paste use Explorer's file clipboard, so files can be pasted
+  between myfi and Explorer either way.
+- Verified copies flush to disk, then read the copy back with the cache
+  bypassed (unbuffered I/O) before it is put in place.
+- Properties has an **Attributes** tab (read-only, hidden, archive) instead
+  of Permissions and Sharing.
+- Settings live in `%LOCALAPPDATA%\myfi\`, bookmarks there too (there is no
+  GTK bookmarks file to share). Custom actions and the terminal command run
+  through `cmd.exe`; the default terminal is Windows Terminal (`wt`), or
+  `cmd` if it is missing.
+- The sidebar lists the user's shell folders and the drives.
+- Symbolic links are copied as links; making one needs Developer Mode or an
+  administrator, and otherwise the copy reports an error for that link.
 
 ## Keyboard
 
@@ -47,20 +82,32 @@ desktop. The draft was built and tested with GTK2 and Qt5.
 | F2 | rename (base name selected; F2 again = whole name) |
 | F3 | single / dual pane |
 | F4 | Open in Terminal |
-| F5 / F6 | copy / move to the other pane (verified) |
+| F5, Ctrl+R | refresh |
+| Shift+F5 / F6 | copy / move to the other pane (verified) |
 | F7, Ctrl+Shift+N | new folder |
 | F9 | show / hide sidebar |
 | Del / Shift+Del | Trash / delete permanently |
 | Alt+Enter | Properties |
 | Menu key, Shift+F10 | context menu |
 | Ctrl+C / Ctrl+X / Ctrl+V | copy / cut / paste (Nautilus clipboard format) |
-| Ctrl+Shift+C | copy path |
+| Ctrl+Shift+C | copy full path (right-click → Copy path for folder / relative) |
 | Ctrl+D | bookmark folder |
-| Ctrl+R | refresh |
 | Ctrl+T / Ctrl+W / Ctrl+Tab | new tab / close tab / next tab |
 | Ctrl+wheel, Ctrl+Num+ / Num−, Ctrl+0 | zoom (all text and layout) |
 
+**Drag and drop.** Drag files to the other pane, onto a folder row, or onto a
+sidebar place. Within one drive a drop moves, across drives it copies; hold
+Ctrl to copy or Shift to move. Files can also be dropped in from other
+programs, and dragged out to them (Nautilus, Explorer, the desktop, a
+terminal, an upload box): there the receiving program chooses copy or move.
+
 Right-click a column header to switch Type sorting between extension and Kind.
+
+☰ → *Font…* picks the font and size for all of myfi's text (zoom still
+applies on top); *Default* goes back to the system font. ☰ → *Create desktop
+shortcut…* puts myfi in the applications menu and on the desktop (a `.lnk` on
+Windows; under Wine, a Linux shortcut that starts the `.exe` through Wine).
+myfi offers this once at start-up when there is no shortcut.
 
 ## Your files (`~/.config/myfi/`)
 
@@ -78,7 +125,9 @@ Use ☰ → *Reload Kinds and actions* after editing.
 
 Useful `settings.ini` switches in `[Behaviour]`: `TerminalCommand`,
 `VerifyCopies`, `ConfirmExtensionChange`, `JunkCountsAsEmpty`,
-`AutoRemoveEmptySource`, `DimDotfiles`, `JunkFiles`, `ProtectedFolders`.
+`AutoRemoveEmptySource`, `DimDotfiles`, `JunkFiles`, `ProtectedFolders`,
+`OfferDesktopShortcut`. `[Window]` holds `FontName` and `FontSize` (empty and
+0 mean the system's).
 
 ## What milestone 1 includes
 
@@ -87,7 +136,8 @@ Useful `settings.ini` switches in `[Behaviour]`: `TerminalCommand`,
 - Detail view only: owner-drawn grid with 1-pixel gridlines, hover, separate
   cursor and selection, hollow glyph for empty folders.
 - Sorting: natural, Unicode-aware names; Type by extension (compound
-  extensions like `.tar.gz` count as one); optional Kind grouping.
+  extensions like `.tar.gz` count as one); optional Kind grouping. By Size,
+  empty folders come first among the folders, in either direction.
 - Layout computed from font metrics in one routine (no anchors). Columns drop
   Date, then Size, at narrow widths, and the sidebar collapses at
   quarter-screen. Zoom is recomputed from the base every time, so it is
@@ -130,6 +180,7 @@ Useful `settings.ini` switches in `[Behaviour]`: `TerminalCommand`,
 
 | Unit | Role |
 | --- | --- |
+| `uPlatform` | everything that differs between Linux and Windows: file status, folder listing, links, dates and permissions, raw I/O for verified copies, volumes, drives, Trash / Recycle Bin, the Windows file clipboard |
 | `uUtils` | `CombinePath` (`TFilePath.Combine`), natural compare, extensions, URI coding, process launching, XDG folders, atomic writes |
 | `uHash` | the shared hash engine (SHA-256/512 implemented here, verified against coreutils) |
 | `uSettings` | settings, Kinds, custom actions |
@@ -139,6 +190,9 @@ Useful `settings.ini` switches in `[Behaviour]`: `TerminalCommand`,
 | `uArchive` | 7z / tar listing, smart-extract decisions, job builders |
 | `uBookmarks` | GTK bookmarks file |
 | `uDialogs` | rename, text, conflict, compress and preview dialogs |
+| `uFontDialog` | the Font dialog (adapted from OpenWP) |
+| `uDesktopShortcut` | desktop shortcut for Linux, Windows and Wine (adapted from OpenWP) |
+| `uDragOut` | dragging files out of myfi into other programs (GTK2 drag, Windows shell drag) |
 | `uProperties` | Properties dialog and its registered tabs |
 | `uFilePane` | one pane: tabs, path bar, owner-drawn grid, column layout |
 | `uMain` | main window, `DoLayout`, menus, keyboard, actions |

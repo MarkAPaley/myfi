@@ -5,28 +5,34 @@ unit uProperties;
   Sharing tabs. Built-in tabs: General, Hashes, Permissions, Sharing. }
 
 {$mode objfpc}{$H+}
+{$codepage utf8}
+// Literals such as ' — ' are UTF-8: without the directive above they were
+// re-encoded as Latin-1 when joined to a file name (the title-bar mojibake).
+// The joins now pass through UnicodeString; that round trip is lossless.
+{$WARN 4104 OFF}{$WARN 4105 OFF}
 
 interface
 
 uses
   Classes, SysUtils, Math, Forms, Controls, StdCtrls, ExtCtrls, ComCtrls, Graphics,
-  Clipbrd, Dialogs, BaseUnix, users, uUtils, uHash, uFileItems, uDialogs;
+  Clipbrd, Dialogs, {$IFDEF UNIX}BaseUnix, users,{$ENDIF} uUtils, uPlatform, uHash, uFileItems, uDialogs;
 
 type
   TPropTab = class
   protected
-    FPath: string;
-    FIsDir: Boolean;
-    FSheet: TTabSheet;
     FEm: Integer;
+    FIsDir: Boolean;
+    FPath: string;
+    FSheet: TTabSheet;
     function AddLabel(const S: string; X, Y, W: Integer; ABold: Boolean = False): TLabel;
     function AddValue(const S: string; X, Y, W: Integer): TEdit;
+
   public
-    constructor Create(const APath: string; AIsDir: Boolean; ASheet: TTabSheet; AEm: Integer); virtual;
     class function Applies(const APath: string; AIsDir: Boolean): Boolean; virtual;
     class function Title: string; virtual; abstract;
-    procedure Build; virtual; abstract;
+    constructor Create(const APath: string; AIsDir: Boolean; ASheet: TTabSheet; AEm: Integer); virtual;
     procedure Activated; virtual;     // tab became visible
+    procedure Build; virtual; abstract;
     procedure Shutdown; virtual;      // dialog closing: stop any work
   end;
   TPropTabClass = class of TPropTab;
@@ -56,16 +62,7 @@ begin
   FEm := AEm;
 end;
 
-class function TPropTab.Applies(const APath: string; AIsDir: Boolean): Boolean;
-begin
-  Result := True;
-end;
-
 procedure TPropTab.Activated;
-begin
-end;
-
-procedure TPropTab.Shutdown;
 begin
 end;
 
@@ -92,17 +89,27 @@ begin
   Result.SetBounds(X, Y + FEm div 6, W, Round(FEm * 1.6));
 end;
 
+class function TPropTab.Applies(const APath: string; AIsDir: Boolean): Boolean;
+begin
+  Result := True;
+end;
+
+procedure TPropTab.Shutdown;
+begin
+end;
+
 { ---------- General ---------- }
 
 type
   TStatThread = class(TThread)
-  public
-    Path: string;
-    Bytes: Int64;
-    Files, Dirs: Int64;
-    procedure Walk(const P: string);
   protected
     procedure Execute; override;
+
+  public
+    Bytes: Int64;
+    Files, Dirs: Int64;
+    Path: string;
+    procedure Walk(const P: string);
   end;
 
   TGeneralTab = class(TPropTab)
@@ -117,51 +124,36 @@ type
     procedure Shutdown; override;
   end;
 
-procedure TStatThread.Walk(const P: string);
-var
-  D: PDir;
-  E: PDirent;
-  N, Full: string;
-  St: Stat;
-begin
-  D := FpOpenDir(P);
-  if D = nil then Exit;
-  try
-    repeat
-      if Terminated then Exit;
-      E := FpReadDir(D^);
-      if E = nil then Break;
-      N := StrPas(PChar(@E^.d_name[0]));
-      if (N = '.') or (N = '..') then Continue;
-      Full := CombinePath(P, N);
-      if FpLStat(Full, St) <> 0 then Continue;
-      if FpS_ISDIR(St.st_mode) then
-      begin
-        Inc(Dirs);
-        Walk(Full);
-      end
-      else
-      begin
-        Inc(Files);
-        Inc(Bytes, St.st_size);
-      end;
-    until False;
-  finally
-    FpCloseDir(D^);
-  end;
-end;
-
 procedure TStatThread.Execute;
 begin
   Walk(Path);
 end;
 
-class function TGeneralTab.Title: string;
+procedure TStatThread.Walk(const P: string);
+var
+  Entries: TDirEntries;
+  Err: string;
+  I: Integer;
 begin
-  Result := 'General';
+  if not ReadDirEntries(P, Entries, Err) then Exit;
+  for I := 0 to High(Entries) do
+  begin
+    if Terminated then Exit;
+    if Entries[I].Failed then Continue;
+    if Entries[I].Info.IsDir then
+    begin
+      Inc(Dirs);
+      Walk(CombinePath(P, Entries[I].Name));
+    end
+    else
+    begin
+      Inc(Files);
+      Inc(Bytes, Entries[I].Info.Size);
+    end;
+  end;
 end;
 
-function ModeString(M: TMode): string;
+function ModeString(M: LongWord): string;
 const
   Flags: array[0..8] of Char = ('r', 'w', 'x', 'r', 'w', 'x', 'r', 'w', 'x');
 var
@@ -172,9 +164,27 @@ begin
     if (M and (1 shl (8 - I))) <> 0 then Result := Result + Flags[I] else Result := Result + '-';
 end;
 
+{ The attributes Windows shows, in words. }
+function AttrString(A: LongWord): string;
+const
+  Names: array[0..4] of string = ('Read-only', 'Hidden', 'System', 'Archive', 'Compressed');
+  Bits: array[0..4] of LongWord = ($1, $2, $4, $20, $800);
+var
+  I: Integer;
+begin
+  Result := '';
+  for I := Low(Bits) to High(Bits) do
+    if A and Bits[I] <> 0 then
+    begin
+      if Result <> '' then Result := Result + ', ';
+      Result := Result + Names[I];
+    end;
+  if Result = '' then Result := '(none)';
+end;
+
 procedure TGeneralTab.Build;
 var
-  St, LSt: Stat;
+  St, LSt: TFileInfo;
   Y, LW, VW: Integer;
   FreeB, TotalB: Int64;
   Mime, Kind, S: string;
@@ -192,8 +202,8 @@ begin
   VW := FSheet.ClientWidth - LW - 2 * FEm;
   if VW < 20 * FEm then VW := 30 * FEm;
   Y := FEm;
-  FpLStat(FPath, LSt);
-  if FpStat(FPath, St) <> 0 then St := LSt;
+  LInfo(FPath, LSt);
+  if not FileInfo(FPath, St) then St := LSt;
   Item := TFileItem.Create;
   try
     Item.Name := ExtractFileName(FPath);
@@ -206,8 +216,8 @@ begin
   end;
   Row('Name', ExtractFileName(FPath));
   Row('Location', ExtractFileDir(FPath));
-  if FpS_ISLNK(LSt.st_mode) then
-    Row('Link to', FpReadLink(FPath));
+  if LSt.IsLink then
+    Row('Link to', ReadLinkTarget(FPath));
   if FIsDir then
   begin
     Row('Kind', 'Folder');
@@ -228,25 +238,18 @@ begin
     S := Kind;
     if Mime <> '' then S := S + '  (' + Mime + ')';
     Row('Kind', S);
-    Row('Size', FormatSize(St.st_size) + '  (' + FormatCount(St.st_size) + ' bytes)');
+    Row('Size', FormatSize(St.Size) + '  (' + FormatCount(St.Size) + ' bytes)');
   end;
-  Row('Modified', FormatDateTime('yyyy-mm-dd hh:nn:ss', FileDateToDateTime(St.st_mtime)));
-  Row('Accessed', FormatDateTime('yyyy-mm-dd hh:nn:ss', FileDateToDateTime(St.st_atime)));
-  Row('Owner', GetUserName(St.st_uid) + ' : ' + GetGroupName(St.st_gid));
-  Row('Permissions', ModeString(St.st_mode) + Format('  (%s)', [OctStr(St.st_mode and &777, 3)]));
+  Row('Modified', FormatDateTime('yyyy-mm-dd hh:nn:ss', St.MTime));
+  Row('Accessed', FormatDateTime('yyyy-mm-dd hh:nn:ss', St.ATime));
+  {$IFDEF UNIX}
+  Row('Owner', GetUserName(St.Uid) + ' : ' + GetGroupName(St.Gid));
+  Row('Permissions', ModeString(St.Mode) + Format('  (%s)', [OctStr(St.Mode and &777, 3)]));
+  {$ELSE}
+  Row('Attributes', AttrString(St.Attr));
+  {$ENDIF}
   if FreeSpaceInfo(FPath, FreeB, TotalB) then
     Row('Drive', FormatSize(FreeB) + ' free of ' + FormatSize(TotalB));
-end;
-
-procedure TGeneralTab.Tick(Sender: TObject);
-begin
-  if FThread = nil then Exit;
-  FSizeValue.Text := Format('%s  —  %s files, %s folders',
-    [FormatSize(FThread.Bytes), FormatCount(FThread.Files), FormatCount(FThread.Dirs)]);
-  if FThread.Finished then
-    FTimer.Enabled := False
-  else
-    FSizeValue.Text := FSizeValue.Text + '  (counting…)';
 end;
 
 procedure TGeneralTab.Shutdown;
@@ -260,53 +263,70 @@ begin
   end;
 end;
 
+procedure TGeneralTab.Tick(Sender: TObject);
+begin
+  if FThread = nil then Exit;
+  FSizeValue.Text := Format('%s  —  %s files, %s folders',
+    [FormatSize(FThread.Bytes), FormatCount(FThread.Files), FormatCount(FThread.Dirs)]);
+  if FThread.Finished then
+    FTimer.Enabled := False
+  else
+    FSizeValue.Text := FSizeValue.Text + '  (counting…)';
+end;
+
+class function TGeneralTab.Title: string;
+begin
+  Result := 'General';
+end;
+
 { ---------- Hashes ---------- }
 
 type
   THashThread = class(TThread)
-  public
-    Path: string;
-    DoneBytes: Int64;
-    OK: Boolean;
-    Hasher: TMultiHasher;
-    procedure Progress(ADone: Int64; var ACancel: Boolean);
   protected
     procedure Execute; override;
+
   public
+    DoneBytes: Int64;
+    Hasher: TMultiHasher;
+    OK: Boolean;
+    Path: string;
+    procedure Progress(ADone: Int64; var ACancel: Boolean);
     destructor Destroy; override;
   end;
 
   THashTab = class(TPropTab)
   private
-    FEdits: array[THashAlgo] of TEdit;
     FBar: TProgressBar;
-    FStatus: TLabel;
     FCancel, FCompare: TButton;
+    FEdits: array[THashAlgo] of TEdit;
+    FStarted: Boolean;
+    FStatus: TLabel;
     FThread: THashThread;
     FTimer: TTimer;
     FTotal: Int64;
-    FStarted: Boolean;
-    procedure Tick(Sender: TObject);
     procedure CancelClick(Sender: TObject);
     procedure CompareClick(Sender: TObject);
     procedure Start;
+    procedure Tick(Sender: TObject);
+
   public
     class function Applies(const APath: string; AIsDir: Boolean): Boolean; override;
     class function Title: string; override;
-    procedure Build; override;
     procedure Activated; override;
+    procedure Build; override;
     procedure Shutdown; override;
   end;
+
+procedure THashThread.Execute;
+begin
+  OK := HashFile(Path, [haMD5, haSHA1, haSHA256, haSHA512, haCRC32], Hasher, @Progress);
+end;
 
 procedure THashThread.Progress(ADone: Int64; var ACancel: Boolean);
 begin
   DoneBytes := ADone;
   ACancel := Terminated;
-end;
-
-procedure THashThread.Execute;
-begin
-  OK := HashFile(Path, [haMD5, haSHA1, haSHA256, haSHA512, haCRC32], Hasher, @Progress);
 end;
 
 destructor THashThread.Destroy;
@@ -315,14 +335,14 @@ begin
   inherited Destroy;
 end;
 
+procedure THashTab.Activated;
+begin
+  if not FStarted then Start;
+end;
+
 class function THashTab.Applies(const APath: string; AIsDir: Boolean): Boolean;
 begin
   Result := not AIsDir;
-end;
-
-class function THashTab.Title: string;
-begin
-  Result := 'Hashes';
 end;
 
 procedure THashTab.Build;
@@ -366,49 +386,6 @@ begin
   FTimer.OnTimer := @Tick;
 end;
 
-procedure THashTab.Activated;
-begin
-  if not FStarted then Start;
-end;
-
-procedure THashTab.Start;
-var
-  St: Stat;
-begin
-  FStarted := True;
-  if FpStat(FPath, St) = 0 then FTotal := St.st_size else FTotal := 0;
-  FThread := THashThread.Create(True);
-  FThread.Path := FPath;
-  FThread.FreeOnTerminate := False;
-  FThread.Start;
-  FStatus.Caption := 'Computing…';
-  FTimer.Enabled := True;
-end;
-
-procedure THashTab.Tick(Sender: TObject);
-var
-  A: THashAlgo;
-begin
-  if FThread = nil then Exit;
-  if FTotal > 0 then
-    FBar.Position := Round(FThread.DoneBytes * 1000 / FTotal);
-  if not FThread.Finished then Exit;
-  FTimer.Enabled := False;
-  FCancel.Enabled := False;
-  if FThread.OK then
-  begin
-    for A := Low(THashAlgo) to High(THashAlgo) do
-      FEdits[A].Text := FThread.Hasher.Digest(A);
-    FBar.Position := FBar.Max;
-    FStatus.Caption := 'Done. Copy a published checksum, then Compare with clipboard.';
-    FCompare.Enabled := True;
-  end
-  else if FThread.Terminated then
-    FStatus.Caption := 'Cancelled.'
-  else
-    FStatus.Caption := 'Could not read the file.';
-end;
-
 procedure THashTab.CancelClick(Sender: TObject);
 begin
   if FThread <> nil then FThread.Terminate;
@@ -450,34 +427,74 @@ begin
   end;
 end;
 
+procedure THashTab.Start;
+begin
+  FStarted := True;
+  FTotal := Max(0, FileSizeOf(FPath));
+  FThread := THashThread.Create(True);
+  FThread.Path := FPath;
+  FThread.FreeOnTerminate := False;
+  FThread.Start;
+  FStatus.Caption := 'Computing…';
+  FTimer.Enabled := True;
+end;
+
+procedure THashTab.Tick(Sender: TObject);
+var
+  A: THashAlgo;
+begin
+  if FThread = nil then Exit;
+  if FTotal > 0 then
+    FBar.Position := Round(FThread.DoneBytes * 1000 / FTotal);
+  if not FThread.Finished then Exit;
+  FTimer.Enabled := False;
+  FCancel.Enabled := False;
+  if FThread.OK then
+  begin
+    for A := Low(THashAlgo) to High(THashAlgo) do
+      FEdits[A].Text := FThread.Hasher.Digest(A);
+    FBar.Position := FBar.Max;
+    FStatus.Caption := 'Done. Copy a published checksum, then Compare with clipboard.';
+    FCompare.Enabled := True;
+  end
+  else if FThread.Terminated then
+    FStatus.Caption := 'Cancelled.'
+  else
+    FStatus.Caption := 'Could not read the file.';
+end;
+
+class function THashTab.Title: string;
+begin
+  Result := 'Hashes';
+end;
+
+{$IFDEF UNIX}
 { ---------- Permissions ---------- }
 
 type
   TPermTab = class(TPropTab)
   private
     FChecks: array[0..8] of TCheckBox;
-    FOctal: TLabel;
     FMode: TMode;
-    procedure CheckChange(Sender: TObject);
+    FOctal: TLabel;
     procedure ApplyClick(Sender: TObject);
+    procedure CheckChange(Sender: TObject);
     function CurrentBits: TMode;
+
   public
     class function Title: string; override;
     procedure Build; override;
   end;
 
-class function TPermTab.Title: string;
+procedure TPermTab.ApplyClick(Sender: TObject);
 begin
-  Result := 'Permissions';
-end;
-
-function TPermTab.CurrentBits: TMode;
-var
-  I: Integer;
-begin
-  Result := FMode and not TMode(&777);
-  for I := 0 to 8 do
-    if FChecks[I].Checked then Result := Result or (1 shl (8 - I));
+  if FpChmod(FPath, CurrentBits and &7777) = 0 then
+  begin
+    FMode := CurrentBits;
+    MessageDlg('Permissions changed.', mtInformation, [mbOK], 0);
+  end
+  else
+    MessageDlg('Could not change permissions: ' + SysErrorMessage(fpgeterrno), mtError, [mbOK], 0);
 end;
 
 procedure TPermTab.Build;
@@ -539,15 +556,18 @@ begin
   FOctal.Caption := 'Mode: ' + ModeString(CurrentBits) + '   (' + OctStr(CurrentBits and &777, 3) + ')';
 end;
 
-procedure TPermTab.ApplyClick(Sender: TObject);
+function TPermTab.CurrentBits: TMode;
+var
+  I: Integer;
 begin
-  if FpChmod(FPath, CurrentBits and &7777) = 0 then
-  begin
-    FMode := CurrentBits;
-    MessageDlg('Permissions changed.', mtInformation, [mbOK], 0);
-  end
-  else
-    MessageDlg('Could not change permissions: ' + SysErrorMessage(fpgeterrno), mtError, [mbOK], 0);
+  Result := FMode and not TMode(&777);
+  for I := 0 to 8 do
+    if FChecks[I].Checked then Result := Result or (1 shl (8 - I));
+end;
+
+class function TPermTab.Title: string;
+begin
+  Result := 'Permissions';
 end;
 
 { ---------- Sharing (Samba usershares) ---------- }
@@ -555,15 +575,16 @@ end;
 type
   TShareTab = class(TPropTab)
   private
+    FExisting: string;
     FName, FComment: TEdit;
-    FWritable, FGuest: TCheckBox;
     FShareBtn, FUnshareBtn: TButton;
     FStatus: TLabel;
-    FExisting: string;
-    procedure ShareClick(Sender: TObject);
-    procedure UnshareClick(Sender: TObject);
+    FWritable, FGuest: TCheckBox;
     procedure LoadExisting;
     function Prerequisites(out AWhy: string): Boolean;
+    procedure ShareClick(Sender: TObject);
+    procedure UnshareClick(Sender: TObject);
+
   public
     class function Applies(const APath: string; AIsDir: Boolean): Boolean; override;
     class function Title: string; override;
@@ -573,74 +594,6 @@ type
 class function TShareTab.Applies(const APath: string; AIsDir: Boolean): Boolean;
 begin
   Result := AIsDir;
-end;
-
-class function TShareTab.Title: string;
-begin
-  Result := 'Sharing';
-end;
-
-function TShareTab.Prerequisites(out AWhy: string): Boolean;
-var
-  Groups: string;
-begin
-  AWhy := '';
-  if FindExe('net') = '' then
-  begin
-    AWhy := 'Samba is not installed. Install it with: sudo apt install samba';
-    Exit(False);
-  end;
-  RunCapture('id', ['-nG'], Groups);
-  if Pos(' sambashare ', ' ' + Trim(Groups) + ' ') = 0 then
-  begin
-    AWhy := 'You are not in the "sambashare" group. Run: sudo usermod -aG sambashare $USER' +
-      ', then log out and back in.';
-    Exit(False);
-  end;
-  Result := True;
-end;
-
-procedure TShareTab.LoadExisting;
-var
-  Output, Line, Section: string;
-  Lines: TStringList;
-  I: Integer;
-  Match: Boolean;
-begin
-  FExisting := '';
-  if FindExe('net') = '' then Exit;
-  if RunCapture('net', ['usershare', 'info'], Output) <> 0 then Exit;
-  Lines := TStringList.Create;
-  try
-    Lines.Text := Output;
-    Section := '';
-    Match := False;
-    for I := 0 to Lines.Count - 1 do
-    begin
-      Line := Trim(Lines[I]);
-      if (Line <> '') and (Line[1] = '[') then
-      begin
-        if Match then Break;
-        Section := Copy(Line, 2, Length(Line) - 2);
-      end
-      else if Copy(Line, 1, 5) = 'path=' then
-        Match := NormalizeDir(Copy(Line, 6, MaxInt)) = NormalizeDir(FPath)
-      else if Match and (Copy(Line, 1, 8) = 'comment=') then
-        FComment.Text := Copy(Line, 9, MaxInt)
-      else if Match and (Copy(Line, 1, 14) = 'usershare_acl=') then
-        FWritable.Checked := Pos(':F', Line) > 0
-      else if Match and (Copy(Line, 1, 9) = 'guest_ok=') then
-        FGuest.Checked := Copy(Line, 10, 1) = 'y';
-      if Match and (FExisting = '') then FExisting := Section;
-    end;
-  finally
-    Lines.Free;
-  end;
-  if FExisting <> '' then
-  begin
-    FName.Text := FExisting;
-    FStatus.Caption := 'This folder is shared as "' + FExisting + '".';
-  end;
 end;
 
 procedure TShareTab.Build;
@@ -702,6 +655,69 @@ begin
   end;
 end;
 
+procedure TShareTab.LoadExisting;
+var
+  Output, Line, Section: string;
+  Lines: TStringList;
+  I: Integer;
+  Match: Boolean;
+begin
+  FExisting := '';
+  if FindExe('net') = '' then Exit;
+  if RunCapture('net', ['usershare', 'info'], Output) <> 0 then Exit;
+  Lines := TStringList.Create;
+  try
+    Lines.Text := Output;
+    Section := '';
+    Match := False;
+    for I := 0 to Lines.Count - 1 do
+    begin
+      Line := Trim(Lines[I]);
+      if (Line <> '') and (Line[1] = '[') then
+      begin
+        if Match then Break;
+        Section := Copy(Line, 2, Length(Line) - 2);
+      end
+      else if Copy(Line, 1, 5) = 'path=' then
+        Match := NormalizeDir(Copy(Line, 6, MaxInt)) = NormalizeDir(FPath)
+      else if Match and (Copy(Line, 1, 8) = 'comment=') then
+        FComment.Text := Copy(Line, 9, MaxInt)
+      else if Match and (Copy(Line, 1, 14) = 'usershare_acl=') then
+        FWritable.Checked := Pos(':F', Line) > 0
+      else if Match and (Copy(Line, 1, 9) = 'guest_ok=') then
+        FGuest.Checked := Copy(Line, 10, 1) = 'y';
+      if Match and (FExisting = '') then FExisting := Section;
+    end;
+  finally
+    Lines.Free;
+  end;
+  if FExisting <> '' then
+  begin
+    FName.Text := FExisting;
+    FStatus.Caption := 'This folder is shared as "' + FExisting + '".';
+  end;
+end;
+
+function TShareTab.Prerequisites(out AWhy: string): Boolean;
+var
+  Groups: string;
+begin
+  AWhy := '';
+  if FindExe('net') = '' then
+  begin
+    AWhy := 'Samba is not installed. Install it with: sudo apt install samba';
+    Exit(False);
+  end;
+  RunCapture('id', ['-nG'], Groups);
+  if Pos(' sambashare ', ' ' + Trim(Groups) + ' ') = 0 then
+  begin
+    AWhy := 'You are not in the "sambashare" group. Run: sudo usermod -aG sambashare $USER' +
+      ', then log out and back in.';
+    Exit(False);
+  end;
+  Result := True;
+end;
+
 procedure TShareTab.ShareClick(Sender: TObject);
 var
   Output, Acl, Guest: string;
@@ -719,6 +735,11 @@ begin
   end
   else
     FStatus.Caption := 'Sharing failed: ' + Trim(Output);
+end;
+
+class function TShareTab.Title: string;
+begin
+  Result := 'Sharing';
 end;
 
 procedure TShareTab.UnshareClick(Sender: TObject);
@@ -739,22 +760,88 @@ begin
     FStatus.Caption := 'Could not stop sharing: ' + Trim(Output);
 end;
 
+{$ELSE}
+{ ---------- Attributes (Windows) ---------- }
+
+type
+  TAttrTab = class(TPropTab)
+  private
+    FAttr: LongWord;
+    FChecks: array[0..2] of TCheckBox;
+    procedure ApplyClick(Sender: TObject);
+  public
+    class function Title: string; override;
+    procedure Build; override;
+  end;
+
+const
+  AttrBits: array[0..2] of LongWord = ($1, $2, $20);   // read-only, hidden, archive
+  AttrNames: array[0..2] of string = ('Read-only', 'Hidden', 'Ready for archiving');
+
+procedure TAttrTab.ApplyClick(Sender: TObject);
+var
+  Info: TFileInfo;
+  I: Integer;
+begin
+  Info := Default(TFileInfo);
+  Info.Attr := FAttr;
+  for I := 0 to High(AttrBits) do
+    if FChecks[I].Checked then
+      Info.Attr := Info.Attr or AttrBits[I]
+    else
+      Info.Attr := Info.Attr and not AttrBits[I];
+  if ApplyModeAndAttrs(FPath, Info) then
+  begin
+    FAttr := Info.Attr;
+    MessageDlg('Attributes changed.', mtInformation, [mbOK], 0);
+  end
+  else
+    MessageDlg('Could not change attributes: ' + LastErrorText, mtError, [mbOK], 0);
+end;
+
+procedure TAttrTab.Build;
+var
+  Info: TFileInfo;
+  I, Y: Integer;
+  Btn: TButton;
+begin
+  LInfo(FPath, Info, False);
+  FAttr := Info.Attr;
+  Y := FEm;
+  for I := 0 to High(AttrBits) do
+  begin
+    FChecks[I] := TCheckBox.Create(FSheet);
+    FChecks[I].Parent := FSheet;
+    FChecks[I].Caption := AttrNames[I];
+    FChecks[I].Checked := FAttr and AttrBits[I] <> 0;
+    FChecks[I].SetBounds(FEm, Y, 30 * FEm, Round(FEm * 1.8));
+    Inc(Y, Round(FEm * 2.2));
+  end;
+  if FIsDir then
+    AddLabel('These apply to the folder itself, not to what it holds.', FEm, Y, 40 * FEm);
+  Btn := TButton.Create(FSheet);
+  Btn.Parent := FSheet;
+  Btn.Caption := 'Apply';
+  Btn.OnClick := @ApplyClick;
+  Btn.SetBounds(FEm, Y + FEm * 2, 8 * FEm, Round(FEm * 2));
+end;
+
+class function TAttrTab.Title: string;
+begin
+  Result := 'Attributes';
+end;
+{$ENDIF}
+
 { ---------- dialog ---------- }
 
 type
   TPropForm = class(TForm)
   public
-    Tabs: TList;
     Pages: TPageControl;
-    procedure PageChange(Sender: TObject);
+    Tabs: TList;
     procedure FormClose(Sender: TObject; var CloseAction: TCloseAction);
+    procedure PageChange(Sender: TObject);
   end;
-
-procedure TPropForm.PageChange(Sender: TObject);
-begin
-  if Pages.ActivePageIndex >= 0 then
-    TPropTab(Tabs[Pages.ActivePageIndex]).Activated;
-end;
 
 procedure TPropForm.FormClose(Sender: TObject; var CloseAction: TCloseAction);
 var
@@ -762,6 +849,12 @@ var
 begin
   for I := 0 to Tabs.Count - 1 do
     TPropTab(Tabs[I]).Shutdown;
+end;
+
+procedure TPropForm.PageChange(Sender: TObject);
+begin
+  if Pages.ActivePageIndex >= 0 then
+    TPropTab(Tabs[Pages.ActivePageIndex]).Activated;
 end;
 
 procedure ShowProperties(const APath: string);
@@ -772,10 +865,10 @@ var
   Cls: TPropTabClass;
   Sheet: TTabSheet;
   Tab: TPropTab;
-  St: Stat;
+  St: TFileInfo;
   CloseBtn: TButton;
 begin
-  IsDir := (FpStat(APath, St) = 0) and FpS_ISDIR(St.st_mode);
+  IsDir := FileInfo(APath, St) and St.IsDir;
   F := TPropForm.CreateNew(Application);
   F.Tabs := TList.Create;
   try
@@ -827,8 +920,12 @@ end;
 initialization
   RegisterPropTab(TGeneralTab);
   RegisterPropTab(THashTab);
+  {$IFDEF UNIX}
   RegisterPropTab(TPermTab);
   RegisterPropTab(TShareTab);
+  {$ELSE}
+  RegisterPropTab(TAttrTab);
+  {$ENDIF}
 finalization
   TabClasses.Free;
 end.
