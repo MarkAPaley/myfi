@@ -2,7 +2,7 @@
 
 A personal, dual-pane, Detail-view file browser for Ubuntu (and Windows), written in
 Lazarus / Free Pascal (`{$mode objfpc}`, UTF-8 throughout, no Delphi-only
-extensions). This is the **milestone 1 draft** from the myfi Design Plan.
+extensions). This is **milestone 1** (version 0.2) from the myfi Design Plan.
 
 Guiding rules: nothing hidden (dotfiles and extensions always show, with no
 option to hide them), nothing buried in the right-click menu, and every copy
@@ -34,7 +34,7 @@ rebuilds everything with it.
 
 You can also open `myfi.lpi` in the Lazarus IDE and press F9. The code uses
 only plain LCL, so any widgetset works. Pick whichever looks best on your
-desktop. The draft was built and tested with GTK2 and Qt5.
+desktop. It was built and tested with GTK2 and Qt5.
 
 ### Runtime helpers (all standard on Ubuntu)
 
