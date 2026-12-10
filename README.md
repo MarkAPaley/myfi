@@ -198,3 +198,7 @@ Useful `settings.ini` switches in `[Behaviour]`: `TerminalCommand`,
 | `uProperties` | Properties dialog and its registered tabs |
 | `uFilePane` | one pane: tabs, path bar, owner-drawn grid, column layout |
 | `uMain` | main window, `DoLayout`, menus, keyboard, actions |
+
+## License
+
+MIT. See [LICENSE](LICENSE).
