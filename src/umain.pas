@@ -161,6 +161,7 @@ type
     procedure GridEndDrag(Sender, Target: TObject; X, Y: Integer);
     procedure GridStartDrag(Sender: TObject; var DragObject: TDragObject);
     procedure DragOutTimerTick(Sender: TObject);
+    procedure AppKeyDownBefore(Sender: TObject; var Key: Word; Shift: TShiftState);
     function PaneOfGrid(AGrid: TObject): TFilePane;
     function SidePlaceAt(X, Y: Integer): TPlace;
     procedure SidebarDragDrop(Sender, Source: TObject; X, Y: Integer);
@@ -259,6 +260,8 @@ begin
   OnKeyDown := @FormKeyDownEvent;
   OnCloseQuery := @FormCloseQueryEvent;
   OnMouseWheel := @FormMouseWheelEvent;
+  // Before any form or control: Ctrl+; works in every text field, dialogs too.
+  Application.AddOnKeyDownBeforeHandler(@AppKeyDownBefore);
   // Files dropped from other programs (Nautilus, the desktop, a browser).
   AllowDropFiles := True;
   OnDropFiles := @FormDropFilesEvent;
@@ -795,6 +798,7 @@ begin
     SL.Add('Alt+Enter        properties');
     SL.Add('Ctrl+C / X / V   copy / cut / paste (works with Nautilus)');
     SL.Add('Ctrl+Shift+C     copy path');
+    SL.Add('Ctrl+;           type date and time (in a text field)');
     SL.Add('Ctrl+D           bookmark folder');
     SL.Add('Ctrl+T / W       new tab / close tab;  Ctrl+Tab next tab');
     SL.Add('Ctrl+wheel, Ctrl+Num+/-, Ctrl+0   zoom');
@@ -2525,6 +2529,21 @@ begin
       FPanes[I].CheckForChanges;
 end;
 
+{ Ctrl+; in any editable text field (rename, new folder, path bar, dialogs)
+  types the date and time at the cursor, replacing any selection. The format
+  is TimestampFormat in settings.ini; by default 2026-12-10_1742- }
+procedure TMainForm.AppKeyDownBefore(Sender: TObject; var Key: Word; Shift: TShiftState);
+var
+  E: TCustomEdit;
+begin
+  if (Key <> VK_OEM_1) or (Shift <> [ssCtrl]) then Exit;
+  if not (Screen.ActiveControl is TCustomEdit) then Exit;
+  E := TCustomEdit(Screen.ActiveControl);
+  if E.ReadOnly then Exit;
+  E.SelText := FormatDateTime(Settings.TimestampFormat, Now);
+  Key := 0;
+end;
+
 { ---------- drag and drop ---------- }
 
 { Copies or moves APaths into ADest. Like Nautilus: within one filesystem a
@@ -2750,6 +2769,7 @@ destructor TMainForm.Destroy;
 var
   I: Integer;
 begin
+  Application.RemoveOnKeyDownBeforeHandler(@AppKeyDownBefore);
   FJobTimer.Enabled := False;
   FWatchTimer.Enabled := False;
   FreeAndNil(Jobs);

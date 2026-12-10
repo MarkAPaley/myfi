@@ -92,6 +92,7 @@ The same program builds for Win64 (`Windows Release`). What differs:
 | Ctrl+C / Ctrl+X / Ctrl+V | copy / cut / paste (Nautilus clipboard format) |
 | Ctrl+Shift+C | copy full path (right-click → Copy path for folder / relative) |
 | Ctrl+D | bookmark folder |
+| Ctrl+; | in a text field (rename, new folder, path bar): type the date and time, e.g. `2026-12-10_1742-` |
 | Ctrl+T / Ctrl+W / Ctrl+Tab | new tab / close tab / next tab |
 | Ctrl+wheel, Ctrl+Num+ / Num−, Ctrl+0 | zoom (all text and layout) |
 
@@ -126,7 +127,8 @@ Use ☰ → *Reload Kinds and actions* after editing.
 Useful `settings.ini` switches in `[Behaviour]`: `TerminalCommand`,
 `VerifyCopies`, `ConfirmExtensionChange`, `JunkCountsAsEmpty`,
 `AutoRemoveEmptySource`, `DimDotfiles`, `JunkFiles`, `ProtectedFolders`,
-`OfferDesktopShortcut`. `[Window]` holds `FontName` and `FontSize` (empty and
+`OfferDesktopShortcut`, `TimestampFormat` (for Ctrl+;, a FreePascal
+`FormatDateTime` pattern: `mm` is month, `nn` minutes; default `yyyy-mm-dd_hhnn-`). `[Window]` holds `FontName` and `FontSize` (empty and
 0 mean the system's).
 
 ## What milestone 1 includes

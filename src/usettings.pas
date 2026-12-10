@@ -61,6 +61,7 @@ type
     ShowSidebar: Boolean;
     SplitRatio: Double;
     TerminalCommand: string;
+    TimestampFormat: string;           // Ctrl+; in text fields; FormatDateTime
     VerifyCopies: Boolean;
     WinWidth, WinHeight: Integer;
     WinLeft, WinTop: Integer;
@@ -214,6 +215,7 @@ begin
     for J := 0 to Recent.Count - 1 do
       Ini.WriteString('Recent', 'Item' + IntToStr(J), Recent[J]);
     Ini.WriteString('Behaviour', 'TerminalCommand', TerminalCommand);
+    Ini.WriteString('Behaviour', 'TimestampFormat', TimestampFormat);
     Ini.WriteBool('Behaviour', 'VerifyCopies', VerifyCopies);
     Ini.WriteBool('Behaviour', 'ConfirmExtensionChange', ConfirmExtChange);
     Ini.WriteBool('Behaviour', 'JunkCountsAsEmpty', JunkCountsAsEmpty);
@@ -458,6 +460,9 @@ begin
     TerminalCommand := Ini.ReadString('Behaviour', 'TerminalCommand', '');
     if TerminalCommand = '' then
       TerminalCommand := DetectTerminalCommand;
+    // FormatDateTime: mm is month, nn is minutes (mm right after hh also means minutes).
+    TimestampFormat := Ini.ReadString('Behaviour', 'TimestampFormat', 'yyyy-mm-dd_hhnn-');
+    if Trim(TimestampFormat) = '' then TimestampFormat := 'yyyy-mm-dd_hhnn-';
     VerifyCopies := Ini.ReadBool('Behaviour', 'VerifyCopies', True);
     ConfirmExtChange := Ini.ReadBool('Behaviour', 'ConfirmExtensionChange', True);
     JunkCountsAsEmpty := Ini.ReadBool('Behaviour', 'JunkCountsAsEmpty', True);
