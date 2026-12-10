@@ -212,7 +212,7 @@ implementation
 
 const
   AppTitle = 'myfi';
-  AppVersion = '0.1 (milestone 1 draft)';
+  AppVersion = '0.2 (milestone 1 draft)';
   // Set by the build modes in myfi.lpi: -dWPO in the WPO passes, -dDEBUG in
   // Default and Windows Debug. Release builds show nothing.
   {$IF defined(WPO)}
