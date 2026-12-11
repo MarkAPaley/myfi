@@ -28,8 +28,14 @@ procedure CollectEmptyTrees(const ARoot: string; AIncludeRoot: Boolean;
   ADirs, AJunk: TStrings);
 
 { Junk goes to Trash (undoable), then folders go via rmdir, deepest first.
-  rmdir refuses anything not empty, so a file appearing mid-run is safe. }
-function RemoveEmptyTrees(ADirs, AJunk: TStrings): TPruneResult;
+  rmdir refuses anything not empty, so a file appearing mid-run is safe.
+  AKept, when given, receives "folder<Tab>reason" for each folder kept. }
+function RemoveEmptyTrees(ADirs, AJunk: TStrings; AKept: TStrings = nil): TPruneResult;
+
+{ True when this user may remove the folder: its parent can be written to
+  (and, if the parent is sticky like /tmp, one of the two is ours), and a
+  folder holding junk can itself be written to, so the junk can go. }
+function CanRemoveDir(const ADir: string; AHasJunk: Boolean): Boolean;
 
 function TrashPaths(APaths: TStrings; out AError: string): Boolean;
 
@@ -63,7 +69,32 @@ function NothingRemovableBelow(const APath: string): Boolean;
 implementation
 
 uses
-  SyncObjs;
+  SyncObjs{$IFDEF UNIX}, BaseUnix{$ENDIF};
+
+function CanRemoveDir(const ADir: string; AHasJunk: Boolean): Boolean;
+{$IFDEF UNIX}
+const
+  S_ISVTX = $200;   // sticky: only owners may remove entries
+var
+  Parent: string;
+  PS, DS: Stat;
+  Me: TUid;
+begin
+  Parent := ParentDir(NormalizeDir(ADir));
+  Result := (Parent <> '') and (FpAccess(Parent, W_OK or X_OK) = 0);
+  if not Result then Exit;
+  if AHasJunk and (FpAccess(ADir, W_OK or X_OK) <> 0) then Exit(False);
+  if (FpStat(Parent, PS) = 0) and (PS.st_mode and S_ISVTX <> 0) then
+  begin
+    Me := FpGetuid;
+    Result := (PS.st_uid = Me) or ((FpStat(ADir, DS) = 0) and (DS.st_uid = Me)) or (Me = 0);
+  end;
+end;
+{$ELSE}
+begin
+  Result := True;
+end;
+{$ENDIF}
 
 var
   XdgCache: TStringList = nil;
@@ -207,7 +238,7 @@ begin
   Result := IsVolumeRoot(NormalizeDir(APath));
 end;
 
-function RemoveEmptyTrees(ADirs, AJunk: TStrings): TPruneResult;
+function RemoveEmptyTrees(ADirs, AJunk: TStrings; AKept: TStrings): TPruneResult;
 var
   I: Integer;
   Log: TStringList;
@@ -230,6 +261,8 @@ begin
       begin
         Log.Add(FormatDateTime('yyyy-mm-dd hh:nn:ss', Now) + #9'TRASH FAILED'#9 + Err);
         Result.Failed := ADirs.Count;
+        if AKept <> nil then
+          AKept.Add('(nothing removed)'#9'the junk files could not go to the Trash: ' + Err);
         Exit;
       end;
     end;
@@ -242,8 +275,10 @@ begin
       else
       begin
         Inc(Result.Failed);
+        Err := LastErrorText;
         Log.Add(FormatDateTime('yyyy-mm-dd hh:nn:ss', Now) + #9'KEPT'#9 + ADirs[I] +
-          ' (' + LastErrorText + ')');
+          ' (' + Err + ')');
+        if AKept <> nil then AKept.Add(ADirs[I] + #9 + Err);
       end;
   finally
     LogName := Settings.ConfigFile('empty-folders.log');
@@ -330,6 +365,9 @@ begin
       else
         AllEmpty := False;
     end;
+    // A folder this user may not remove stays, and so does what holds it.
+    if AllEmpty and not CanRemoveDir(ADir, LocalJunk.Count > 0) then
+      AllEmpty := False;
     if AllEmpty and ((ALimits = nil) or not ALimits^.Stopped) then
     begin
       AJunk.AddStrings(LocalJunk);

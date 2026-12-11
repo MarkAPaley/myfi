@@ -2798,7 +2798,7 @@ end;
 
 procedure TMainForm.PruneEmpty(const ARoots: TStrings; AIncludeRoots: Boolean; const AWhy: string);
 var
-  Dirs, Junk, AllDirs, AllJunk, Preview: TStringList;
+  Dirs, Junk, AllDirs, AllJunk, Preview, Kept: TStringList;
   I: Integer;
   R: TPruneResult;
 begin
@@ -2807,6 +2807,7 @@ begin
   AllDirs := TStringList.Create;
   AllJunk := TStringList.Create;
   Preview := TStringList.Create;
+  Kept := TStringList.Create;
   try
     // Searching a big tree takes a moment: show that something is happening.
     // GTK shows a new pointer only once events are handled, so let it do
@@ -2843,14 +2844,17 @@ begin
       Preview, 'Remove') then Exit;
     Screen.Cursor := crHourGlass;
     try
-      R := RemoveEmptyTrees(AllDirs, AllJunk);
+      R := RemoveEmptyTrees(AllDirs, AllJunk, Kept);
     finally
       Screen.Cursor := crDefault;
     end;
     FStatusLabel.Caption := Format('Removed %d empty folder(s)%s.', [R.Removed,
-      IfThen(R.Failed > 0, Format(', %d kept (no longer empty or protected)', [R.Failed]), '')]);
+      IfThen(R.Failed > 0, Format(', %d kept', [R.Failed]), '')]);
     RefreshPanesFor('');
+    if Kept.Count > 0 then
+      PairsDialog(Format('%d folder(s) kept', [R.Failed]), Kept, 'Folder', 'Why');
   finally
+    Kept.Free;
     Preview.Free;
     AllJunk.Free;
     AllDirs.Free;

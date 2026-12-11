@@ -200,6 +200,9 @@ Useful `settings.ini` switches in `[Behaviour]`: `TerminalCommand`,
   application data (every hidden folder directly in home, such as `.steam`
   or `.wine`, and all inside it; Steam libraries, which hold `steamapps`;
   Wine and Proton prefixes, which hold `drive_c`) and your own list.
+  Folders you may not remove (the folder holding them is read-only, or
+  sticky and not yours) are not offered or counted; any kept during a
+  removal are listed afterwards with the reason.
 - New document from `~/Templates`, Open in Terminal (auto-detects Ptyxis,
   GNOME Terminal, Console, Konsole, Xfce, kitty), custom actions, settings
   persistence.
