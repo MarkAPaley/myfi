@@ -72,7 +72,7 @@ type
     FDragPaths: TStringList;        // what an in-app drag carries, or nil
     FDragOutTimer: TTimer;          // hands a drag leaving the window to the desktop
     FStatusBar: TPanel;
-    FStatusLabel, FEmptyLink, FFreeLabel: TLabel;
+    FStatusLabel, FFreeLabel: TLabel;
     FTopBar: TPanel;
     FUriFormat: TClipboardFormat;
     procedure ActAbout(Sender: TObject);
@@ -150,7 +150,6 @@ type
     procedure DividerMouseUp(Sender: TObject; Button: TMouseButton; Shift: TShiftState; X, Y: Integer);
     procedure DoLayout;
     procedure DualClick(Sender: TObject);
-    procedure EmptyLinkClick(Sender: TObject);
     procedure Extract(AMode: TExtractMode);
     procedure FormCloseQueryEvent(Sender: TObject; var CanClose: Boolean);
     procedure FormKeyDownEvent(Sender: TObject; var Key: Word; Shift: TShiftState);
@@ -1597,8 +1596,6 @@ begin
     Font.Size := Max(6, Round(Settings.FontSize * Settings.Zoom))
   else
     Font.Size := Max(6, Round(FBaseFontPt * Settings.Zoom));
-  FEmptyLink.Font.Name := Font.Name;   // own font (colour, underline)
-  FEmptyLink.Font.Size := Font.Size;
   Canvas.Font := Font;
   FEm := Max(8, Canvas.TextHeight('Ag'));
   FSidebar.ItemHeight := Round(FEm * 1.6);
@@ -1740,14 +1737,6 @@ begin
   FStatusLabel.Parent := FStatusBar;
   FStatusLabel.AutoSize := False;
   FStatusLabel.Layout := tlCenter;
-  FEmptyLink := TLabel.Create(FStatusBar);
-  FEmptyLink.Parent := FStatusBar;
-  FEmptyLink.AutoSize := False;
-  FEmptyLink.Layout := tlCenter;
-  FEmptyLink.Font.Color := clHighlight;
-  FEmptyLink.Font.Style := [fsUnderline];
-  FEmptyLink.Cursor := crHandPoint;
-  FEmptyLink.OnClick := @EmptyLinkClick;
   FFreeLabel := TLabel.Create(FStatusBar);
   FFreeLabel.Parent := FStatusBar;
   FFreeLabel.AutoSize := False;
@@ -1990,13 +1979,6 @@ begin
   Settings.DualPane := not Settings.DualPane;
   DoLayout;
   ActivePane.FocusGrid;
-end;
-
-{ The status-bar link: the same search as "Remove empty folders here". }
-procedure TMainForm.EmptyLinkClick(Sender: TObject);
-begin
-  FCtxPane := ActivePane;
-  ActRemoveEmptyHere(Sender);
 end;
 
 procedure TMainForm.Extract(AMode: TExtractMode);
@@ -2458,8 +2440,7 @@ end;
 
 procedure TMainForm.LayoutStatus;
 var
-  W, H, Pad, FreeW, LinkW, StatW, N: Integer;
-  Complete: Boolean;
+  W, H, Pad, FreeW, StatW: Integer;
 begin
   if FEm <= 0 then Exit;
   Canvas.Font := Font;
@@ -2467,21 +2448,8 @@ begin
   H := FStatusBar.ClientHeight;
   Pad := Max(2, FEm div 2);
   FreeW := Canvas.TextWidth(FFreeLabel.Caption) + Pad;
-  LinkW := 0;
-  if FEmptyLink.Caption <> '' then
-  begin
-    LinkW := Canvas.TextWidth(FEmptyLink.Caption) + Pad;
-    // Narrow window: shorten the link before squeezing the counts.
-    if W - FreeW - LinkW - Canvas.TextWidth(FStatusLabel.Caption) - 3 * Pad < 0 then
-    begin
-      N := ActivePane.EmptyFolderCount(Complete);
-      FEmptyLink.Caption := Format('%d%s empty — Remove', [N, IfThen(Complete, '', '+')]);
-      LinkW := Canvas.TextWidth(FEmptyLink.Caption) + Pad;
-    end;
-  end;
-  StatW := Max(0, W - FreeW - LinkW - 3 * Pad);
+  StatW := Max(0, W - FreeW - 3 * Pad);
   FStatusLabel.SetBounds(Pad, 0, StatW, H);
-  FEmptyLink.SetBounds(Pad * 2 + StatW, 0, LinkW, H);
   FFreeLabel.SetBounds(W - FreeW - Pad, 0, FreeW, H);
 end;
 
@@ -3321,19 +3289,11 @@ end;
 procedure TMainForm.UpdateStatus;
 var
   P: TFilePane;
-  N: Integer;
   FreeB, TotalB: Int64;
-  Complete: Boolean;
 begin
   if (FStatusLabel = nil) or (FPanes[FActive] = nil) then Exit;
   P := ActivePane;
   FStatusLabel.Caption := P.StatusText;
-  N := P.EmptyFolderCount(Complete);
-  if N > 0 then
-    FEmptyLink.Caption := Format('%d%s empty folder%s here and below — Remove',
-      [N, IfThen(Complete, '', '+'), IfThen(N = 1, '', 's')])
-  else
-    FEmptyLink.Caption := '';
   if (P.Dir <> '') and FreeSpaceInfo(P.Dir, FreeB, TotalB) then
     FFreeLabel.Caption := FormatSize(FreeB) + ' free of ' + FormatSize(TotalB)
   else

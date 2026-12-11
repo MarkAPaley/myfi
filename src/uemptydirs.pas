@@ -56,12 +56,6 @@ type
     procedure Cancel;
   end;
 
-{ Counts what CollectEmptyTrees(ARoot, False, ...) would collect, for the
-  status bar. Gives up (AComplete False) when cancelled or after about
-  ABudget entries. Safe to call from a background thread. }
-function CountEmptyTrees(const ARoot: string; AToken: ICancelToken;
-  ABudget: Integer; out AComplete: Boolean): Integer;
-
 { True when nothing at or below APath can ever be removed (system folders,
   .git, application settings): searching there is wasted. }
 function NothingRemovableBelow(const APath: string): Boolean;
@@ -400,37 +394,6 @@ begin
       if (Copy(AJunk[I], 1, Length(Prefix)) = Prefix) and
          (Pos(PathDelim, Copy(AJunk[I], Length(Prefix) + 1, MaxInt)) = 0) then
         AJunk.Delete(I);
-  end;
-end;
-
-function CountEmptyTrees(const ARoot: string; AToken: ICancelToken;
-  ABudget: Integer; out AComplete: Boolean): Integer;
-var
-  Dirs, Junk: TStringList;
-  L: TWalkLimits;
-  Root: string;
-  I: Integer;
-begin
-  Result := 0;
-  AComplete := True;
-  Root := NormalizeDir(ARoot);
-  if NothingRemovableBelow(Root) then Exit;
-  Dirs := TStringList.Create;
-  Junk := TStringList.Create;
-  try
-    L.Token := AToken;
-    L.Budget := ABudget;
-    L.Dev := StatDev(Root);
-    L.Stopped := False;
-    // The root itself is never counted, so the device test starts below it.
-    Walk(Root, Dirs, Junk, @L);
-    AComplete := not L.Stopped;
-    for I := 0 to Dirs.Count - 1 do
-      if not SamePath(Dirs[I], Root) and not IsProtectedFolder(Dirs[I]) then
-        Inc(Result);
-  finally
-    Junk.Free;
-    Dirs.Free;
   end;
 end;
 
