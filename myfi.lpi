@@ -327,6 +327,10 @@
         <UnitName Value="uBatchRename"/>
       </Unit>
       <Unit>
+        <Filename Value="src/ufind.pas"/>
+        <UnitName Value="uFind"/>
+      </Unit>
+      <Unit>
         <Filename Value="src/ujobs.pas"/>
         <UnitName Value="uJobs"/>
       </Unit>

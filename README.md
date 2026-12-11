@@ -168,6 +168,11 @@ Useful `settings.ini` switches in `[Behaviour]`: `TerminalCommand`,
   taken again), Empty Trash (also on the sidebar's Trash), Delete permanently.
   The sidebar shows Trash in bold while it holds anything. Drive trashes
   (`.Trash-<uid>`) work the same when opened.
+- Find files (Ctrl+Shift+F or Alt+F7): a window of its own that searches a
+  folder and everything below it in the background, listing results as they
+  come: part of a name or wildcards, optional text inside files, match case,
+  stay on this drive (which also keeps a search of / out of /proc). Links to
+  folders are not followed. Double-click a result to show it in the pane.
 - Batch rename (F2 with several selected, or Shift+F2): name and extension
   templates ([N] name, [E] extension, [C] counter with start/step/digits,
   [D] date, [P] folder), find and replace (plain or regular expression),
@@ -192,7 +197,7 @@ Useful `settings.ini` switches in `[Behaviour]`: `TerminalCommand`,
 
 ## Planned
 
-- **Next:** quick view pane (Ctrl+Q), find files.
+- **Next:** quick view pane (Ctrl+Q).
 - **After that:** archive manifest and restore to the original location across
   drives, tar backup mode, folder comparison, temp cleaner, multi-threaded
   fan-out on SSDs, browsing inside archives.
@@ -213,6 +218,7 @@ Useful `settings.ini` switches in `[Behaviour]`: `TerminalCommand`,
 | `uArchive` | 7z / tar listing, smart-extract decisions, job builders |
 | `uBookmarks` | GTK bookmarks file |
 | `uDialogs` | rename, text, conflict, compress and preview dialogs |
+| `uFind` | the Find files window and its search thread |
 | `uBatchRename` | the batch rename dialog and its rules (templates, find/replace, case, clash checks) |
 | `uUndo` | the undo stack, and RenameSet, the two-phase rename used by batch rename and undo |
 | `uFontDialog` | the Font dialog (adapted from OpenWP) |

@@ -17,7 +17,7 @@ uses
   Classes, SysUtils, Types, Math, Forms, Controls, Graphics, StdCtrls, ExtCtrls,
   Buttons, Menus, Dialogs, Grids, LCLType, LCLIntf, LCLProc, Clipbrd, LazUTF8, StrUtils,
   uUtils, uPlatform, uSettings, uFileItems, uFilePane, uJobs, uBookmarks, uEmptyDirs,
-  uDialogs, uArchive, uProperties, uFontDialog, uDesktopShortcut, uDragOut, uUndo, uBatchRename;
+  uDialogs, uArchive, uProperties, uFontDialog, uDesktopShortcut, uDragOut, uUndo, uBatchRename, uFind;
 
 type
   TPlaceKind = (plHeader, plPlace, plBookmark, plDrive);
@@ -198,6 +198,8 @@ type
     procedure ActUndo(Sender: TObject);
     procedure ActDuplicate(Sender: TObject);
     procedure ActBatchRename(Sender: TObject);
+    procedure ActFind(Sender: TObject);
+    procedure FindShowItem(const APath: string);
     procedure ActMakeLink(Sender: TObject);
     procedure PushUndo(AKind: TUndoKind; const ATitle: string; APairs: TStrings); overload;
     procedure PushUndo(AKind: TUndoKind; const ATitle, A, B: string); overload;
@@ -1049,6 +1051,28 @@ begin
   end;
 end;
 
+procedure TMainForm.ActFind(Sender: TObject);
+begin
+  if FCtxPane = nil then FCtxPane := ActivePane;
+  FindWindow.OnShowItem := @FindShowItem;
+  FindWindow.ShowFor(FCtxPane.Dir);
+end;
+
+{ A Find result: open its folder in the active pane, cursor on it. }
+procedure TMainForm.FindShowItem(const APath: string);
+begin
+  if not PathExistsL(APath) then
+  begin
+    FStatusLabel.Caption := 'No longer there: ' + APath;
+    Exit;
+  end;
+  ActivePane.ClearFilter;
+  ActivePane.Navigate(ExtractFileDir(APath), True, ExtractFileName(APath));
+  ActivePane.SelectName(ExtractFileName(APath));
+  BringToFront;
+  ActivePane.FocusGrid;
+end;
+
 procedure TMainForm.ActBatchRename(Sender: TObject);
 var
   Items: TList;
@@ -1337,6 +1361,7 @@ begin
     SL.Add('Num + / Num -    select / deselect by pattern (*.jpg;*.png)');
     SL.Add('Num *            invert selection');
     SL.Add('Ctrl+F           filter this folder (Esc clears it)');
+    SL.Add('Ctrl+Shift+F     find files here and below (also Alt+F7)');
     SL.Add('Ctrl+Z           undo the last rename, move, copy, trash or new item');
     SL.Add('Ctrl+Shift+D     duplicate (name (copy).ext beside it)');
     SL.Add('Space            folder size');
@@ -1537,6 +1562,7 @@ begin
   FAppMenu.Items.Clear;
   FCtxPane := ActivePane;
   AddItem(FAppMenu.Items, 'Undo last file operation', @ActUndo, 'Ctrl+Z');
+  AddItem(FAppMenu.Items, 'Find files…', @ActFind, 'Ctrl+Shift+F');
   AddSeparator(FAppMenu.Items);
   AddItem(FAppMenu.Items, 'New tab', @ActNewTab, 'Ctrl+T');
   AddItem(FAppMenu.Items, 'Close tab', @ActCloseTab, 'Ctrl+W');
@@ -2073,6 +2099,11 @@ begin
   begin
     ActivePane.ShowFilter; Key := 0; Exit;
   end;
+  if ((Shift = [ssCtrl, ssShift]) and (Key = VK_F)) or ((Shift = [ssAlt]) and (Key = VK_F7)) then
+  begin
+    FCtxPane := ActivePane;
+    ActFind(nil); Key := 0; Exit;
+  end;
 
   InGrid := (ActiveControl = FPanes[0].Grid) or (ActiveControl = FPanes[1].Grid);
   if not InGrid then Exit;   // typing in the path bar is left alone
@@ -2519,6 +2550,7 @@ begin
     AddItem(FCtxMenu.Items, 'Paste', @ActPaste, 'Ctrl+V');
     AddSeparator(FCtxMenu.Items);
     AddItem(FCtxMenu.Items, 'Filter…', @ActFilter, 'Ctrl+F');
+    AddItem(FCtxMenu.Items, 'Find files here…', @ActFind, 'Ctrl+Shift+F');
     AddItem(FCtxMenu.Items, 'Select by pattern…', @ActSelectPattern, '', 1).ShortCut :=
       Menus.ShortCut(VK_ADD, []);
     AddItem(FCtxMenu.Items, 'Deselect by pattern…', @ActSelectPattern, '', 0).ShortCut :=
