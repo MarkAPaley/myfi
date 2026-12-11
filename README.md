@@ -23,14 +23,28 @@ Build modes (pick one with `lazbuild --bm="<mode>" myfi.lpi`):
 
 | Mode | What it makes |
 | --- | --- |
-| `Default` / `Release` | Linux, with / without debug info |
-| `Windows Debug` / `Windows Release` | `myfi.exe` for Win64 (cross-compiled; needs the win64 FPC units) |
+| `Linux Debug` (the default) | `./myfi`, with debug info |
+| `Linux Release` | `bin/x86_64-linux/myfi` |
+| `Windows Debug` / `Windows Release` | `bin/x86_64-win64/myfi.exe` (cross-compiled; needs the win64 FPC units) |
+| `Win32 Release` | `bin/i386-win32/myfi.exe` (needs the i386-win32 units) |
 | `Linux WPO Pass1`, then `Linux WPO Pass2` | Linux, whole-program optimised |
 | `Win64 WPO Pass1`, then `Win64 WPO Pass2` | Win64, whole-program optimised |
+| `Win32 WPO Pass1`, then `Win32 WPO Pass2` | Win32, whole-program optimised |
 
 The WPO passes go in pairs: Pass1 writes the feedback file
 (`/tmp/myfi_<os>_<cpu>.wpo`, or `%TEMP%` on a Windows host) and Pass2
 rebuilds everything with it.
+
+### Release packages
+
+`./bundleme.sh` builds every WPO pair and packages the results in
+`bin/release/`: a Linux AppImage, Windows installers (Inno Setup under
+Wine) and portable zips for Win64 and Win32, an MSIX package for the
+Microsoft Store, and a SHA256SUMS file. `--help` lists the options for
+leaving parts out; the notes at the top of the script list the tools it
+needs (linuxdeploy, Wine with Inno Setup, makemsix, ImageMagick) and the
+settings. The MSIX package identity is a placeholder until myfi is
+reserved in Partner Center.
 
 You can also open `myfi.lpi` in the Lazarus IDE and press F9. The code uses
 only plain LCL, so any widgetset works. Pick whichever looks best on your

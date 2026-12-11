@@ -1,0 +1,21 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!-- myfi icon: two file panes side by side. -->
+<svg xmlns="http://www.w3.org/2000/svg" width="256" height="256" viewBox="0 0 256 256">
+  <rect x="8" y="8" width="240" height="240" rx="44" fill="#E95420"/>
+  <rect x="34" y="50" width="88" height="156" rx="12" fill="#FFFFFF"/>
+  <rect x="134" y="50" width="88" height="156" rx="12" fill="#FFFFFF"/>
+  <g fill="#E95420">
+    <rect x="46" y="66" width="20" height="14" rx="3"/>
+    <rect x="72" y="69" width="38" height="8" rx="4"/>
+    <rect x="46" y="94" width="20" height="14" rx="3"/>
+    <rect x="72" y="97" width="38" height="8" rx="4"/>
+    <rect x="46" y="122" width="20" height="14" rx="3"/>
+    <rect x="72" y="125" width="30" height="8" rx="4"/>
+  </g>
+  <g fill="#9A9A9A">
+    <rect x="146" y="69" width="64" height="8" rx="4"/>
+    <rect x="146" y="97" width="52" height="8" rx="4"/>
+    <rect x="146" y="125" width="64" height="8" rx="4"/>
+    <rect x="146" y="153" width="40" height="8" rx="4"/>
+  </g>
+</svg>

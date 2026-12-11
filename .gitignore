@@ -11,3 +11,7 @@ backup/
 
 # graphify knowledge graph (generated)
 graphify-out/
+
+# Release builds and packaging (bundleme.sh)
+bin/
+build/

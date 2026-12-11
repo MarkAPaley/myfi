@@ -11,15 +11,16 @@
       <SessionStorage Value="InProjectDir"/>
       <Title Value="myfi"/>
       <ResourceType Value="res"/>
+      <Icon Value="0"/>
       <UseXPManifest Value="True"/>
     </General>
     <BuildModes>
-      <Item Name="Default" Default="True"/>
-      <Item Name="Release">
+      <Item Name="Linux Debug" Default="True"/>
+      <Item Name="Linux Release">
         <CompilerOptions>
           <Version Value="11"/>
           <Target>
-            <Filename Value="myfi"/>
+            <Filename Value="bin/$(TargetCPU)-$(TargetOS)/myfi"/>
           </Target>
           <SearchPaths>
             <IncludeFiles Value="$(ProjOutDir)"/>
@@ -42,7 +43,7 @@
         <CompilerOptions>
           <Version Value="11"/>
           <Target>
-            <Filename Value="myfi.exe"/>
+            <Filename Value="bin/$(TargetCPU)-$(TargetOS)/myfi.exe"/>
           </Target>
           <SearchPaths>
             <IncludeFiles Value="$(ProjOutDir)"/>
@@ -81,7 +82,7 @@
         <CompilerOptions>
           <Version Value="11"/>
           <Target>
-            <Filename Value="myfi.exe"/>
+            <Filename Value="bin/$(TargetCPU)-$(TargetOS)/myfi.exe"/>
           </Target>
           <SearchPaths>
             <IncludeFiles Value="$(ProjOutDir)"/>
@@ -114,7 +115,7 @@
         <CompilerOptions>
           <Version Value="11"/>
           <Target>
-            <Filename Value="myfi"/>
+            <Filename Value="bin/$(TargetCPU)-$(TargetOS)/myfi"/>
           </Target>
           <SearchPaths>
             <IncludeFiles Value="$(ProjOutDir)"/>
@@ -152,7 +153,7 @@
         <CompilerOptions>
           <Version Value="11"/>
           <Target>
-            <Filename Value="myfi"/>
+            <Filename Value="bin/$(TargetCPU)-$(TargetOS)/myfi"/>
           </Target>
           <SearchPaths>
             <IncludeFiles Value="$(ProjOutDir)"/>
@@ -191,7 +192,7 @@
         <CompilerOptions>
           <Version Value="11"/>
           <Target>
-            <Filename Value="myfi.exe"/>
+            <Filename Value="bin/$(TargetCPU)-$(TargetOS)/myfi.exe"/>
           </Target>
           <SearchPaths>
             <IncludeFiles Value="$(ProjOutDir)"/>
@@ -236,7 +237,7 @@
         <CompilerOptions>
           <Version Value="11"/>
           <Target>
-            <Filename Value="myfi.exe"/>
+            <Filename Value="bin/$(TargetCPU)-$(TargetOS)/myfi.exe"/>
           </Target>
           <SearchPaths>
             <IncludeFiles Value="$(ProjOutDir)"/>
@@ -252,6 +253,130 @@
             <SmartLinkUnit Value="True"/>
             <TargetCPU Value="x86_64"/>
             <TargetOS Value="win64"/>
+            <Optimizations>
+              <OptimizationLevel Value="3"/>
+            </Optimizations>
+          </CodeGeneration>
+          <Linking>
+            <Debugging>
+              <GenerateDebugInfo Value="False"/>
+              <RunWithoutDebug Value="True"/>
+            </Debugging>
+            <LinkSmart Value="True"/>
+            <Options>
+              <Win32>
+                <GraphicApplication Value="True"/>
+              </Win32>
+            </Options>
+          </Linking>
+          <Other>
+            <CustomOptions Value="-OwDEVIRTCALLS,OPTVMTS
+        -B
+        -CX
+        -XX
+        -Xs
+        -dWPO"/>
+          </Other>
+        </CompilerOptions>
+      </Item>
+      <Item Name="Win32 Release">
+        <CompilerOptions>
+          <Version Value="11"/>
+          <Target>
+            <Filename Value="bin/$(TargetCPU)-$(TargetOS)/myfi.exe"/>
+          </Target>
+          <SearchPaths>
+            <IncludeFiles Value="$(ProjOutDir)"/>
+            <OtherUnitFiles Value="src"/>
+            <UnitOutputDirectory Value="lib/$(TargetCPU)-$(TargetOS)"/>
+          </SearchPaths>
+          <CodeGeneration>
+            <SmartLinkUnit Value="True"/>
+            <TargetCPU Value="i386"/>
+            <TargetOS Value="win32"/>
+            <Optimizations>
+              <OptimizationLevel Value="2"/>
+            </Optimizations>
+          </CodeGeneration>
+          <Linking>
+            <Debugging>
+              <GenerateDebugInfo Value="False"/>
+              <RunWithoutDebug Value="True"/>
+            </Debugging>
+            <LinkSmart Value="True"/>
+            <Options>
+              <Win32>
+                <GraphicApplication Value="True"/>
+              </Win32>
+            </Options>
+          </Linking>
+        </CompilerOptions>
+      </Item>
+      <Item Name="Win32 WPO Pass1">
+        <CompilerOptions>
+          <Version Value="11"/>
+          <Target>
+            <Filename Value="bin/$(TargetCPU)-$(TargetOS)/myfi.exe"/>
+          </Target>
+          <SearchPaths>
+            <IncludeFiles Value="$(ProjOutDir)"/>
+            <OtherUnitFiles Value="src"/>
+            <UnitOutputDirectory Value="lib/$(TargetCPU)-$(TargetOS)-wpo1"/>
+          </SearchPaths>
+          <Conditionals Value="WpoName := &apos;myfi_&apos; + TargetOS + &apos;_&apos; + TargetCPU + &apos;.wpo&apos;;
+        WpoDir := GetEnv(&apos;TEMP&apos;);      // set on Windows hosts
+        if WpoDir = &apos;&apos; then
+          WpoDir := &apos;/tmp&apos;;            // Linux host
+        CustomOptions += &apos; -FW&apos; + WpoDir + &apos;/&apos; + WpoName;"/>
+          <CodeGeneration>
+            <SmartLinkUnit Value="True"/>
+            <TargetCPU Value="i386"/>
+            <TargetOS Value="win32"/>
+            <Optimizations>
+              <OptimizationLevel Value="3"/>
+            </Optimizations>
+          </CodeGeneration>
+          <Linking>
+            <Debugging>
+              <GenerateDebugInfo Value="False"/>
+              <RunWithoutDebug Value="True"/>
+            </Debugging>
+            <LinkSmart Value="True"/>
+            <Options>
+              <Win32>
+                <GraphicApplication Value="True"/>
+              </Win32>
+            </Options>
+          </Linking>
+          <Other>
+            <CustomOptions Value="-OWDEVIRTCALLS,OPTVMTS
+        -CX
+        -XX
+        -Xs
+        -dWPO"/>
+          </Other>
+        </CompilerOptions>
+      </Item>
+      <Item Name="Win32 WPO Pass2">
+        <CompilerOptions>
+          <Version Value="11"/>
+          <Target>
+            <Filename Value="bin/$(TargetCPU)-$(TargetOS)/myfi.exe"/>
+          </Target>
+          <SearchPaths>
+            <IncludeFiles Value="$(ProjOutDir)"/>
+            <OtherUnitFiles Value="src"/>
+            <UnitOutputDirectory Value="lib/$(TargetCPU)-$(TargetOS)-wpo2"/>
+          </SearchPaths>
+          <Conditionals Value="WpoName := &apos;myfi_&apos; + TargetOS + &apos;_&apos; + TargetCPU + &apos;.wpo&apos;;
+        WpoDir := GetEnv(&apos;TEMP&apos;);      // set on Windows hosts
+        if WpoDir = &apos;&apos; then
+          WpoDir := &apos;/tmp&apos;;            // Linux host
+        CustomOptions += &apos; -Fw&apos; + WpoDir + &apos;/&apos; + WpoName;"/>
+          <CodeGeneration>
+            <SmartLinkUnit Value="True"/>
+            <TargetCPU Value="i386"/>
+            <TargetOS Value="win32"/>
             <Optimizations>
               <OptimizationLevel Value="3"/>
             </Optimizations>
