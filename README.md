@@ -2,7 +2,7 @@
 
 A personal, dual-pane, Detail-view file browser for Ubuntu (and Windows), written in
 Lazarus / Free Pascal (`{$mode objfpc}`, UTF-8 throughout, no Delphi-only
-extensions). This is **milestone 1** (version 0.2) from the myfi Design Plan.
+extensions). Current version: 0.2.
 
 Guiding rules: nothing hidden (dotfiles and extensions always show, with no
 option to hide them), nothing buried in the right-click menu, and every copy
@@ -131,7 +131,7 @@ Useful `settings.ini` switches in `[Behaviour]`: `TerminalCommand`,
 `FormatDateTime` pattern: `mm` is month, `nn` minutes; default `yyyy-mm-dd_hhnn-`). `[Window]` holds `FontName` and `FontSize` (empty and
 0 mean the system's).
 
-## What milestone 1 includes
+## Features
 
 - Dual pane with per-pane tabs and history; single-pane toggle; sidebar with
   Places, shared Bookmarks, Drives and GNOME network mounts.
@@ -169,14 +169,14 @@ Useful `settings.ini` switches in `[Behaviour]`: `TerminalCommand`,
   GNOME Terminal, Console, Konsole, Xfce, kitty), custom actions, settings
   persistence.
 
-## Not yet (per the Design Plan)
+## Planned
 
-- **Milestone 2:** quick view pane (Ctrl+Q), trash restore, undo, batch
-  rename, find files, Open with chooser.
-- **Milestone 3:** archive manifest and restore to the original location across
+- **Next:** quick view pane (Ctrl+Q), trash restore, undo, batch rename, find
+  files.
+- **After that:** archive manifest and restore to the original location across
   drives, tar backup mode, folder comparison, temp cleaner, multi-threaded
   fan-out on SSDs, browsing inside archives.
-- **Milestone 4:** VirtualTreeView swap if huge folders feel slow, hover
+- **Later, if needed:** VirtualTreeView swap if huge folders feel slow, hover
   previews, alternating rows.
 
 ## Source layout
