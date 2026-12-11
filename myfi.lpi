@@ -319,6 +319,10 @@
         <UnitName Value="uEmptyDirs"/>
       </Unit>
       <Unit>
+        <Filename Value="src/uundo.pas"/>
+        <UnitName Value="uUndo"/>
+      </Unit>
+      <Unit>
         <Filename Value="src/ujobs.pas"/>
         <UnitName Value="uJobs"/>
       </Unit>

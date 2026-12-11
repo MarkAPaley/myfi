@@ -168,6 +168,10 @@ Useful `settings.ini` switches in `[Behaviour]`: `TerminalCommand`,
   taken again), Empty Trash (also on the sidebar's Trash), Delete permanently.
   The sidebar shows Trash in bold while it holds anything. Drive trashes
   (`.Trash-<uid>`) work the same when opened.
+- Undo (Ctrl+Z, up to 50 steps): rename, move and drag-moves go back; copies
+  and new folders or documents go to the Trash; Move to Trash is restored.
+  Each step checks that nothing has taken the item's old place first, so undo
+  never overwrites. Permanent deletes cannot be undone.
 - Drives in the sidebar: Unmount, and Eject for removable disks (with `gio`,
   no root needed); panes showing the drive step out first.
 - Empty folders: shown as "empty", counted in the status bar with a
@@ -181,7 +185,7 @@ Useful `settings.ini` switches in `[Behaviour]`: `TerminalCommand`,
 
 ## Planned
 
-- **Next:** quick view pane (Ctrl+Q), undo, batch rename, find files.
+- **Next:** quick view pane (Ctrl+Q), batch rename, find files.
 - **After that:** archive manifest and restore to the original location across
   drives, tar backup mode, folder comparison, temp cleaner, multi-threaded
   fan-out on SSDs, browsing inside archives.

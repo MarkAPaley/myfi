@@ -83,7 +83,13 @@ type
     DestDir: string;
     IsMove: Boolean;
     MovedFrom: TStringList;          // parent folders of moved items
+    { For undo: Source=Destination of each item that arrived whole (for a
+      move, also left its source), under its final name. Items that
+      overwrote something, or merged into an existing folder, are left out:
+      undo cannot give back what they replaced. }
+    Results: TStringList;
     Sources: TStringList;
+    UndoJob: Boolean;                // run by Undo: not itself recorded
     Verify: Boolean;
     constructor Create;
     destructor Destroy; override;
@@ -297,12 +303,14 @@ type
     Size: Int64;
     Info: TFileInfo;         // permissions / attributes and dates to copy
     Copied: Boolean;
+    Replaced: Boolean;       // overwrote or merged into something there
   end;
 
 constructor TCopyJob.Create;
 begin
   inherited Create;
   Sources := TStringList.Create;
+  Results := TStringList.Create;
   MovedFrom := TStringList.Create;
   MovedFrom.Sorted := True;
   MovedFrom.Duplicates := dupIgnore;
@@ -317,6 +325,7 @@ var
   ConflictAll: Boolean;
   ConflictAllChoice: TConflictChoice;
   Buf: PByte;
+  Overwrote: Boolean;      // set by Resolve: the last answer was Overwrite
 
   procedure AddPlan(AKind: TPlanKind; const ASrc, ADst: string; const St: TFileInfo);
   begin
@@ -328,6 +337,7 @@ var
     Plan[PlanCount].Size := St.Size;
     Plan[PlanCount].Info := St;
     Plan[PlanCount].Copied := False;
+    Plan[PlanCount].Replaced := False;
     if AKind = pkFile then
       Inc(Total, St.Size * (1 + Ord(Verify)));
     Inc(PlanCount);
@@ -372,6 +382,7 @@ var
   begin
     AFinal := ADst;
     Result := True;
+    Overwrote := False;
     if not PathExistsL(ADst) then Exit;     // no conflict
     if ConflictAll then
       Choice := ConflictAllChoice
@@ -385,7 +396,7 @@ var
       end;
     end;
     case Choice of
-      ccOverwrite: ;
+      ccOverwrite: Overwrote := True;
       ccSkip: Result := False;
       ccKeepBoth: AFinal := UniqueName(ExtractFileDir(ADst), ExtractFileName(ADst));
       ccCancel:
@@ -623,6 +634,7 @@ begin
           Continue;  // merging into an existing folder: use the copy path
         if RenameEntry(Top[I], Final) then
         begin
+          if not Overwrote then Results.Add(Top[I] + '=' + Final);
           MovedFrom.Add(NormalizeDir(ExtractFileDir(NormalizeDir(Top[I]))));
           LogLines.Add(Format('%s'#9'MOVED'#9'-'#9'-'#9'%s -> %s',
             [FormatDateTime('yyyy-mm-dd hh:nn:ss', Now), Top[I], Final]));
@@ -654,6 +666,7 @@ begin
             if DirectoryExists(Dst) then
             begin
               Plan[I].Copied := True;       // merge into the existing folder
+              Plan[I].Replaced := True;
               Plan[I].Dst := Dst;
             end
             else
@@ -667,7 +680,10 @@ begin
                   Dst := Final;
                 end
                 else
+                begin
                   DeleteEntry(Dst);
+                  Plan[I].Replaced := True;
+                end;
               end;
               if MakeDir(Dst, (Plan[I].Info.Mode and &7777) or &700) then
               begin
@@ -684,6 +700,8 @@ begin
             if Resolve(Dst, Final) then
             begin
               if Final = Dst then DeleteEntry(Dst);
+              Plan[I].Replaced := Overwrote;
+              Plan[I].Dst := Final;
               if MakeLink(Target, Final, Plan[I].Info.LinkToDir) then
                 Plan[I].Copied := True
               else
@@ -692,7 +710,11 @@ begin
           end;
         pkFile:
           if Resolve(Dst, Final) then
-            Plan[I].Copied := CopyFile(Plan[I], Final)
+          begin
+            Plan[I].Replaced := Overwrote;
+            Plan[I].Dst := Final;
+            Plan[I].Copied := CopyFile(Plan[I], Final);
+          end
           else
             Inc(Done, Plan[I].Size * (1 + Ord(Verify)));
       end;
@@ -726,6 +748,12 @@ begin
           MovedFrom.Add(NormalizeDir(ExtractFileDir(NormalizeDir(Top[I]))));
       end;
     end;
+
+    // Top-level items that arrived whole, for undo.
+    for I := 0 to PlanCount - 1 do
+      if Plan[I].Copied and not Plan[I].Replaced and (Top.IndexOf(Plan[I].Src) >= 0) and
+         not (IsMove and PathExistsL(Plan[I].Src)) then
+        Results.Add(Plan[I].Src + '=' + Plan[I].Dst);
   finally
     WriteLog;
     FreeMem(RawBuf);
@@ -739,6 +767,7 @@ end;
 destructor TCopyJob.Destroy;
 begin
   Sources.Free;
+  Results.Free;
   MovedFrom.Free;
   inherited Destroy;
 end;

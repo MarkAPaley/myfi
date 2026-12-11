@@ -17,7 +17,7 @@ uses
   Classes, SysUtils, Types, Math, Forms, Controls, Graphics, StdCtrls, ExtCtrls,
   Buttons, Menus, Dialogs, Grids, LCLType, LCLIntf, LCLProc, Clipbrd, LazUTF8, StrUtils,
   uUtils, uPlatform, uSettings, uFileItems, uFilePane, uJobs, uBookmarks, uEmptyDirs,
-  uDialogs, uArchive, uProperties, uFontDialog, uDesktopShortcut, uDragOut;
+  uDialogs, uArchive, uProperties, uFontDialog, uDesktopShortcut, uDragOut, uUndo;
 
 type
   TPlaceKind = (plHeader, plPlace, plBookmark, plDrive);
@@ -63,6 +63,7 @@ type
     FSideIndex: Integer;
     FSelectPattern: string;    // last pattern of Select by pattern
     FTrashFull: Boolean;       // the Trash holds something: shown in bold
+    FUndo: TUndoStack;
     FSideDrop: Integer;             // sidebar row under a drag, or -1
     FDragPaths: TStringList;        // what an in-app drag carries, or nil
     FDragOutTimer: TTimer;          // hands a drag leaving the window to the desktop
@@ -192,7 +193,11 @@ type
     procedure PaneZoom(APane: TFilePane; ADelta: Integer);
     procedure PauseClick(Sender: TObject);
     procedure PruneEmpty(const ARoots: TStrings; AIncludeRoots: Boolean; const AWhy: string);
-    procedure QueueCopy(APaths: TStrings; const ADest: string; AMove: Boolean);
+    procedure QueueCopy(APaths: TStrings; const ADest: string; AMove: Boolean;
+      AUndoJob: Boolean = False);
+    procedure ActUndo(Sender: TObject);
+    procedure PushUndo(AKind: TUndoKind; const ATitle: string; APairs: TStrings); overload;
+    procedure PushUndo(AKind: TUndoKind; const ATitle, A, B: string); overload;
     procedure RebuildPlaces;
     procedure RefreshPanesFor(const ADir: string);
     procedure RunCustom(AAction: TCustomAction);
@@ -262,6 +267,7 @@ begin
   FPlaces := TList.Create;
   FCtxTemplates := TStringList.Create;
   FCtxApps := TStringList.Create;
+  FUndo := TUndoStack.Create;
   FBookmarks := TBookmarkList.Create;
   FBookmarks.Load;
   FClipFormat := RegisterClipboardFormat('x-special/gnome-copied-files');
@@ -603,6 +609,7 @@ begin
       Exit;
     end;
   end;
+  PushUndo(ukCreate, 'New document "' + ExtractFileName(Dst) + '"', Dst, '');
   FCtxPane.Reload;
   FCtxPane.SelectName(ExtractFileName(Dst));
   ActRename(nil);
@@ -626,6 +633,7 @@ begin
     MessageDlg('Could not create the folder: ' + LastErrorText, mtError, [mbOK], 0)
   else
   begin
+    PushUndo(ukCreate, 'New folder "' + FolderName + '"', CombinePath(FCtxPane.Dir, FolderName), '');
     FCtxPane.Reload;
     FCtxPane.SelectName(FolderName);
   end;
@@ -907,6 +915,70 @@ begin
   UpdateTrashState;
 end;
 
+{ Records an undo step from A=B pairs (see TUndoStep). }
+procedure TMainForm.PushUndo(AKind: TUndoKind; const ATitle: string; APairs: TStrings);
+var
+  S: TUndoStep;
+begin
+  S := TUndoStep.Create(AKind, ATitle);
+  S.Pairs.Assign(APairs);
+  FUndo.Push(S);
+end;
+
+procedure TMainForm.PushUndo(AKind: TUndoKind; const ATitle, A, B: string);
+var
+  S: TUndoStep;
+begin
+  S := TUndoStep.Create(AKind, ATitle);
+  S.Pairs.Add(A + '=' + B);
+  FUndo.Push(S);
+end;
+
+procedure TMainForm.ActUndo(Sender: TObject);
+var
+  Step: TUndoStep;
+  Dirs, Errs, Back, One: TStringList;
+  I: Integer;
+begin
+  Step := FUndo.Pop;
+  if Step = nil then
+  begin
+    FStatusLabel.Caption := 'Nothing to undo.';
+    Exit;
+  end;
+  Dirs := TStringList.Create;
+  Errs := TStringList.Create;
+  Back := TStringList.Create;
+  One := TStringList.Create;
+  try
+    UndoStep(Step, Dirs, Errs, Back);
+    // Items going back to another drive: verified moves, one per item.
+    for I := 0 to Back.Count - 1 do
+    begin
+      One.Clear;
+      One.Add(Back.Names[I]);
+      QueueCopy(One, Back.ValueFromIndex[I], True, True);
+    end;
+    for I := 0 to Dirs.Count - 1 do
+      RefreshPanesFor(Dirs[I]);
+    if Errs.Count = 0 then
+      FStatusLabel.Caption := 'Undone: ' + Step.Title
+    else
+    begin
+      FStatusLabel.Caption := 'Partly undone: ' + Step.Title;
+      MessageDlg('Undo: ' + Step.Title + LineEnding + LineEnding +
+        'Some of it could not be undone:' + LineEnding + Errs.Text, mtWarning, [mbOK], 0);
+    end;
+  finally
+    One.Free;
+    Back.Free;
+    Errs.Free;
+    Dirs.Free;
+    Step.Free;
+  end;
+  UpdateTrashState;
+end;
+
 procedure TMainForm.ActFilter(Sender: TObject);
 begin
   if FCtxPane = nil then FCtxPane := ActivePane;
@@ -1088,6 +1160,7 @@ begin
     MessageDlg('Rename failed: ' + LastErrorText, mtError, [mbOK], 0)
   else
   begin
+    PushUndo(ukRename, Format('Rename "%s" to "%s"', [Item.Name, NewName]), OldPath, NewPath);
     FCtxPane.Reload;
     FCtxPane.SelectName(NewName);
   end;
@@ -1111,6 +1184,7 @@ begin
     SL.Add('Num + / Num -    select / deselect by pattern (*.jpg;*.png)');
     SL.Add('Num *            invert selection');
     SL.Add('Ctrl+F           filter this folder (Esc clears it)');
+    SL.Add('Ctrl+Z           undo the last rename, move, copy, trash or new item');
     SL.Add('Space            folder size');
     SL.Add('type letters     jump to matching name');
     SL.Add('F2               rename (again: whole name)');
@@ -1202,6 +1276,8 @@ procedure TMainForm.ActTrash(Sender: TObject);
 var
   Paths: TStringList;
   Err: string;
+  Step: TUndoStep;
+  I: Integer;
 begin
   if FCtxPane = nil then FCtxPane := ActivePane;
   if InTrash(FCtxPane.Dir) then
@@ -1212,9 +1288,22 @@ begin
   Paths := TargetPaths;
   try
     if Paths.Count = 0 then Exit;
+    Step := TUndoStep.Create(ukTrash, '');
     if not TrashPaths(Paths, Err) then
       MessageDlg('Could not move to ' + {$IFDEF WINDOWS}'the Recycle Bin'{$ELSE}'Trash'{$ENDIF} + ': ' + Err + LineEnding +
         'Use Shift+Del to delete permanently.', mtError, [mbOK], 0);
+    {$IFDEF UNIX}
+    // What did go to the Trash can come back (even if some did not).
+    for I := 0 to Paths.Count - 1 do
+      if not PathExistsL(Paths[I]) then Step.Pairs.Add(Paths[I] + '=');
+    if Step.Pairs.Count = 1 then
+      Step.Title := 'Move "' + ExtractFileName(Step.Pairs.Names[0]) + '" to Trash'
+    else
+      Step.Title := Format('Move %d items to Trash', [Step.Pairs.Count]);
+    FUndo.Push(Step);
+    {$ELSE}
+    Step.Free;   // the Recycle Bin is not undone here
+    {$ENDIF}
     FCtxPane.Reload;
   finally
     Paths.Free;
@@ -1292,6 +1381,8 @@ var
 begin
   FAppMenu.Items.Clear;
   FCtxPane := ActivePane;
+  AddItem(FAppMenu.Items, 'Undo last file operation', @ActUndo, 'Ctrl+Z');
+  AddSeparator(FAppMenu.Items);
   AddItem(FAppMenu.Items, 'New tab', @ActNewTab, 'Ctrl+T');
   AddItem(FAppMenu.Items, 'Close tab', @ActCloseTab, 'Ctrl+W');
   AddItem(FAppMenu.Items, 'Single / dual pane', @DualClick, 'F3');
@@ -1882,6 +1973,7 @@ begin
     VK_T: if Shift = [ssCtrl] then begin ActNewTab(nil); Key := 0; end;
     VK_W: if Shift = [ssCtrl] then begin ActCloseTab(nil); Key := 0; end;
     VK_N: if Shift = [ssCtrl, ssShift] then begin ActNewFolder(nil); Key := 0; end;
+    VK_Z: if Shift = [ssCtrl] then begin ActUndo(nil); Key := 0; end;
     // Numpad + - *, as in Total Commander: select, deselect by pattern; invert.
     VK_ADD, VK_SUBTRACT, VK_MULTIPLY:
       if Shift = [] then
@@ -2043,6 +2135,11 @@ begin
     else if (AJob.ResultName <> '') and SamePath(OtherPane.Dir, AJob.ResultDir) then
       OtherPane.SelectName(AJob.ResultName);
   end;
+  if (AJob is TCopyJob) and not TCopyJob(AJob).UndoJob and (TCopyJob(AJob).Results.Count > 0) then
+    if TCopyJob(AJob).IsMove then
+      PushUndo(ukMove, AJob.Title, TCopyJob(AJob).Results)
+    else
+      PushUndo(ukCopy, AJob.Title, TCopyJob(AJob).Results);
   // Items that left the Trash take their .trashinfo with them.
   if AJob is TDeleteJob then
     for I := 0 to TDeleteJob(AJob).Paths.Count - 1 do
@@ -2232,6 +2329,11 @@ begin
   FCtxMenu.Items.Clear;
   if ABackground then
   begin
+    if FUndo.Count > 0 then
+    begin
+      AddItem(FCtxMenu.Items, 'Undo: ' + FUndo.Peek.Title, @ActUndo, 'Ctrl+Z');
+      AddSeparator(FCtxMenu.Items);
+    end;
     if APane.InTrash then
     begin
       AddItem(FCtxMenu.Items, 'Empty Trash…', @ActEmptyTrash);
@@ -2449,12 +2551,14 @@ begin
   end;
 end;
 
-procedure TMainForm.QueueCopy(APaths: TStrings; const ADest: string; AMove: Boolean);
+procedure TMainForm.QueueCopy(APaths: TStrings; const ADest: string; AMove: Boolean;
+  AUndoJob: Boolean);
 var
   J: TCopyJob;
 begin
   if APaths.Count = 0 then Exit;
   J := TCopyJob.Create;
+  J.UndoJob := AUndoJob;
   J.Sources.Assign(APaths);
   J.DestDir := NormalizeDir(ADest);
   J.IsMove := AMove;
@@ -2465,6 +2569,7 @@ begin
     J.Title := Format('%s %d items to %s', [IfThen(AMove, 'Move', 'Copy'), APaths.Count,
       ExtractFileName(J.DestDir)]);
   if IsRootDir(J.DestDir) then J.Title := J.Title + J.DestDir;
+  if AUndoJob then J.Title := 'Undo: ' + J.Title;
   J.DevKey := StatDev(J.DestDir);
   J.ResultDir := J.DestDir;
   J.ResultName := ExtractFileName(APaths[0]);
@@ -3176,6 +3281,7 @@ begin
   FPlaces.Free;
   FCtxTemplates.Free;
   FCtxApps.Free;
+  FUndo.Free;
   FBookmarks.Free;
   inherited Destroy;
 end;

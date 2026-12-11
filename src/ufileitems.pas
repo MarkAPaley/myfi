@@ -73,8 +73,21 @@ procedure LoadTrashInfo(const ADir: string; AList: TFileList);
 { Removes the .trashinfo of an item that has left the Trash (deleted, moved
   out or restored), so it does not linger. Does nothing elsewhere. }
 procedure ForgetTrashed(const APath: string);
+{ Reads <AInfoDir>/<AName>.trashinfo: the original path (made absolute) and
+  the deletion date (0 if missing). }
+function ReadTrashInfo(const AInfoDir, AName: string; out AOrigin: string;
+  out ADate: TDateTime): Boolean;
+{ Where in a Trash APath went when it was trashed at or after ASince: the
+  item's path in <trash>/files, or ''. Looks in the home Trash and in the
+  Trash of the drive APath is on; the newest match wins. }
+function FindTrashed(const APath: string; ASince: TDateTime): string;
 
 implementation
+
+{$IFDEF UNIX}
+uses
+  BaseUnix;
+{$ENDIF}
 
 var
   MimeGlobs: TFPStringHashTable = nil;
@@ -464,43 +477,104 @@ begin
     TryEncodeDateTime(Y, Mo, D, H, Mi, Se, 0, ADate);
 end;
 
+function ReadTrashInfo(const AInfoDir, AName: string; out AOrigin: string;
+  out ADate: TDateTime): Boolean;
+var
+  F: TStringList;
+  J: Integer;
+  Line: string;
+begin
+  AOrigin := '';
+  ADate := 0;
+  F := TStringList.Create;
+  try
+    try
+      F.LoadFromFile(AInfoDir + PathDelim + AName + '.trashinfo');
+    except
+      Exit(False);
+    end;
+    for J := 0 to F.Count - 1 do
+    begin
+      Line := F[J];
+      if Copy(Line, 1, 5) = 'Path=' then
+      begin
+        AOrigin := URIDecode(Copy(Line, 6, MaxInt));
+        if (AOrigin <> '') and (AOrigin[1] <> '/') then
+          AOrigin := IncludeTrailingPathDelimiter(TrashTopDir(AInfoDir)) + AOrigin;
+      end
+      else if Copy(Line, 1, 13) = 'DeletionDate=' then
+        ParseTrashDate(Copy(Line, 14, MaxInt), ADate);
+    end;
+    Result := AOrigin <> '';
+  finally
+    F.Free;
+  end;
+end;
+
 procedure LoadTrashInfo(const ADir: string; AList: TFileList);
 var
-  InfoDir, Top, Line, Origin: string;
-  F: TStringList;
-  I, J: Integer;
+  InfoDir, Origin: string;
+  I: Integer;
   When: TDateTime;
 begin
   InfoDir := TrashInfoDir(ADir);
   if InfoDir = '' then Exit;
-  Top := TrashTopDir(InfoDir);
-  F := TStringList.Create;
-  try
-    for I := 0 to AList.Count - 1 do
+  for I := 0 to AList.Count - 1 do
+    if ReadTrashInfo(InfoDir, AList[I].Name, Origin, When) then
     begin
-      F.Clear;
-      try
-        F.LoadFromFile(InfoDir + PathDelim + AList[I].Name + '.trashinfo');
-      except
-        Continue;
-      end;
-      for J := 0 to F.Count - 1 do
-      begin
-        Line := F[J];
-        if Copy(Line, 1, 5) = 'Path=' then
-        begin
-          Origin := URIDecode(Copy(Line, 6, MaxInt));
-          if (Origin <> '') and (Origin[1] <> '/') then
-            Origin := IncludeTrailingPathDelimiter(Top) + Origin;
-          AList[I].TrashOrigin := Origin;
-        end
-        else if (Copy(Line, 1, 13) = 'DeletionDate=') and
-                ParseTrashDate(Copy(Line, 14, MaxInt), When) then
-          AList[I].MTime := When;
-      end;
+      AList[I].TrashOrigin := Origin;
+      if When > 0 then AList[I].MTime := When;
     end;
+end;
+
+function FindTrashed(const APath: string; ASince: TDateTime): string;
+var
+  Infos: TStringList;
+  D, Home, Uid, Origin, Best: string;
+  SR: TSearchRec;
+  I: Integer;
+  When, BestWhen: TDateTime;
+begin
+  Result := '';
+  Infos := TStringList.Create;
+  try
+    Home := GetEnvironmentVariable('XDG_DATA_HOME');
+    if Home = '' then Home := GetEnvironmentVariable('HOME') + '/.local/share';
+    Infos.Add(Home + '/Trash/info');
+    {$IFDEF UNIX}
+    Uid := IntToStr(FpGetuid);
+    {$ELSE}
+    Uid := '';
+    {$ENDIF}
+    // A drive's Trash sits at its top folder: try each folder above APath.
+    D := ExtractFileDir(ExcludeTrailingPathDelimiter(APath));
+    while (D <> '') and (D <> PathDelim) do
+    begin
+      if DirectoryExists(D + '/.Trash-' + Uid + '/info') then
+        Infos.Add(D + '/.Trash-' + Uid + '/info');
+      if DirectoryExists(D + '/.Trash/' + Uid + '/info') then
+        Infos.Add(D + '/.Trash/' + Uid + '/info');
+      D := ExtractFileDir(D);
+    end;
+    Best := '';
+    BestWhen := 0;
+    for I := 0 to Infos.Count - 1 do
+      if FindFirst(Infos[I] + '/*.trashinfo', faAnyFile, SR) = 0 then
+      try
+        repeat
+          if ReadTrashInfo(Infos[I], ChangeFileExt(SR.Name, ''), Origin, When) and
+             (Origin = APath) and (When >= ASince) and (When >= BestWhen) then
+          begin
+            Best := ExtractFileDir(Infos[I]) + '/files/' + ChangeFileExt(SR.Name, '');
+            BestWhen := When;
+          end;
+        until FindNext(SR) <> 0;
+      finally
+        FindClose(SR);
+      end;
+    if (Best <> '') and PathExistsL(Best) then Result := Best;
   finally
-    F.Free;
+    Infos.Free;
   end;
 end;
 
