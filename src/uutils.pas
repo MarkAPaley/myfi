@@ -845,4 +845,12 @@ begin
   end;
 end;
 
+{$IFDEF UNIX}
+initialization
+  // Free Pascal treats "\" as a folder separator on every system, so
+  // ExtractFileName('/x/a\b.txt') gave 'b.txt'. On Linux "\" is an ordinary
+  // character in a name; only "/" separates folders.
+  AllowDirectorySeparators := ['/'];
+{$ENDIF}
+
 end.

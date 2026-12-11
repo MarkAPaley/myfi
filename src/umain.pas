@@ -17,7 +17,7 @@ uses
   Classes, SysUtils, Types, Math, Forms, Controls, Graphics, StdCtrls, ExtCtrls,
   Buttons, Menus, Dialogs, Grids, LCLType, LCLIntf, LCLProc, Clipbrd, LazUTF8, StrUtils,
   uUtils, uPlatform, uSettings, uFileItems, uFilePane, uJobs, uBookmarks, uEmptyDirs,
-  uDialogs, uArchive, uProperties, uFontDialog, uDesktopShortcut, uDragOut, uUndo, uBatchRename, uFind;
+  uDialogs, uArchive, uProperties, uFontDialog, uDesktopShortcut, uDragOut, uUndo, uBatchRename, uFind, uChecksum;
 
 type
   TPlaceKind = (plHeader, plPlace, plBookmark, plDrive);
@@ -63,6 +63,9 @@ type
     FSideIndex: Integer;
     FSelectPattern: string;    // last pattern of Select by pattern
     FTrashFull: Boolean;       // the Trash holds something: shown in bold
+    FDriveSig: string;         // the drive list last shown, to notice changes
+    FSideMenuOpen: Boolean;    // the sidebar menu is up: keep the list still
+    FSideMenuClosed: QWord;    // when it closed (its command runs just after)
     FUndo: TUndoStack;
     FSideDrop: Integer;             // sidebar row under a drag, or -1
     FDragPaths: TStringList;        // what an in-app drag carries, or nil
@@ -199,11 +202,13 @@ type
     procedure ActDuplicate(Sender: TObject);
     procedure ActBatchRename(Sender: TObject);
     procedure ActFind(Sender: TObject);
+    procedure ActChecksum(Sender: TObject);
     procedure FindShowItem(const APath: string);
     procedure ActMakeLink(Sender: TObject);
     procedure PushUndo(AKind: TUndoKind; const ATitle: string; APairs: TStrings); overload;
     procedure PushUndo(AKind: TUndoKind; const ATitle, A, B: string); overload;
     procedure RebuildPlaces;
+    procedure SideMenuClose(Sender: TObject);
     procedure RefreshPanesFor(const ADir: string);
     procedure RunCustom(AAction: TCustomAction);
     procedure SetActivePane(AIndex: Integer);
@@ -1051,6 +1056,51 @@ begin
   end;
 end;
 
+{ Tag 0: copy the SHA-256; 1: save a checksum file; 2: verify one. }
+procedure TMainForm.ActChecksum(Sender: TObject);
+var
+  J: TChecksumJob;
+  Items: TList;
+  I: Integer;
+begin
+  if FCtxPane = nil then FCtxPane := ActivePane;
+  Items := FCtxPane.SelectedItems;
+  J := TChecksumJob.Create;
+  try
+    for I := 0 to Items.Count - 1 do
+      if not TFileItem(Items[I]).IsDir then
+        J.Paths.Add(FCtxPane.PathOf(TFileItem(Items[I])));
+  finally
+    Items.Free;
+  end;
+  if J.Paths.Count = 0 then
+  begin
+    J.Free;
+    Exit;
+  end;
+  J.Mode := TChecksumMode(TMenuItem(Sender).Tag);
+  case J.Mode of
+    cmCopy:
+      J.Title := 'SHA-256 of ' + IfThen(J.Paths.Count = 1, ExtractFileName(J.Paths[0]),
+        IntToStr(J.Paths.Count) + ' files');
+    cmSave:
+      begin
+        J.SumFile := ChecksumFileFor(J.Paths);
+        J.Title := 'Save ' + ExtractFileName(J.SumFile);
+        J.ResultName := ExtractFileName(J.SumFile);
+      end;
+    cmVerify:
+      begin
+        J.SumFile := J.Paths[0];
+        J.Title := 'Verify ' + ExtractFileName(J.SumFile);
+      end;
+  end;
+  J.ResultDir := FCtxPane.Dir;
+  J.DevKey := StatDev(FCtxPane.Dir);
+  J.OnFinished := @JobFinished;
+  Jobs.Add(J);
+end;
+
 procedure TMainForm.ActFind(Sender: TObject);
 begin
   if FCtxPane = nil then FCtxPane := ActivePane;
@@ -1195,7 +1245,7 @@ procedure TMainForm.SideUnmount(Sender: TObject);
 {$IFDEF UNIX}
 var
   P: TPlace;
-  Path, Output, Fallback: string;
+  Path, Output, Fallback, DriveName: string;
   Eject, OK: Boolean;
   I: Integer;
 begin
@@ -1203,13 +1253,15 @@ begin
   P := TPlace(FSidebar.Items.Objects[FSideIndex]);
   if P.Kind <> plDrive then Exit;
   Path := ExcludeTrailingPathDelimiter(P.Path);
+  DriveName := P.Caption;    // P is freed when the sidebar is rebuilt
+  P := nil;
   Eject := TMenuItem(Sender).Tag = 1;
   if (Jobs.ActiveCount > 0) and (MessageDlg('Copies or moves are still running. ' +
     'If one uses this drive, unmounting will fail or cut it short.' + LineEnding +
     LineEnding + 'Unmount anyway?', mtWarning, [mbYes, mbNo], 0) <> mrYes) then Exit;
   // A pane showing the drive would keep it busy: send it home first.
   for I := 0 to 1 do
-    if SamePath(FPanes[I].Dir, P.Path) or PathIsUnder(FPanes[I].Dir, NormalizeDir(P.Path)) then
+    if SamePath(FPanes[I].Dir, Path) or PathIsUnder(FPanes[I].Dir, NormalizeDir(Path)) then
       FPanes[I].Navigate(HomeDir);
   Screen.Cursor := crHourGlass;
   try
@@ -1233,12 +1285,12 @@ begin
   end;
   RebuildPlaces;
   if not OK then
-    MessageDlg('Could not unmount ' + P.Caption + ':' + LineEnding + Trim(Output),
+    MessageDlg('Could not unmount ' + DriveName + ':' + LineEnding + Trim(Output),
       mtError, [mbOK], 0)
   else if Eject and (Fallback = '') then
-    FStatusLabel.Caption := P.Caption + ' was ejected and is safe to remove.'
+    FStatusLabel.Caption := DriveName + ' was ejected and is safe to remove.'
   else
-    FStatusLabel.Caption := P.Caption + ' was unmounted' + Fallback + '.';
+    FStatusLabel.Caption := DriveName + ' was unmounted' + Fallback + '.';
 end;
 {$ELSE}
 begin
@@ -1698,6 +1750,7 @@ begin
   FCtxMenu := TPopupMenu.Create(Self);
   FAppMenu := TPopupMenu.Create(Self);
   FSideMenu := TPopupMenu.Create(Self);
+  FSideMenu.OnClose := @SideMenuClose;
   AddItem(FSideMenu.Items, 'Open', @SideOpen);
   AddItem(FSideMenu.Items, 'Rename bookmark…', @SideRename);
   AddItem(FSideMenu.Items, 'Remove bookmark', @SideRemove);
@@ -2330,6 +2383,31 @@ begin
       PushUndo(ukMove, AJob.Title, TCopyJob(AJob).Results)
     else
       PushUndo(ukCopy, AJob.Title, TCopyJob(AJob).Results);
+  if AJob is TChecksumJob then
+    with TChecksumJob(AJob) do
+      case Mode of
+        cmCopy:
+          if Output <> '' then
+          begin
+            Clipboard.AsText := Output;
+            if Paths.Count = 1 then
+              FStatusLabel.Caption := 'SHA-256 copied: ' + Output
+            else
+              FStatusLabel.Caption := 'SHA-256 lines copied for ' + IntToStr(Paths.Count) + ' files.';
+          end;
+        cmSave:
+          if PathExistsL(SumFile) and (State <> jsCancelled) then
+          begin
+            PushUndo(ukCreate, 'Save ' + ExtractFileName(SumFile), SumFile, '');
+            FStatusLabel.Caption := 'Saved ' + SumFile;
+          end;
+        cmVerify:
+          if State = jsDone then
+            MessageDlg('Verify ' + ExtractFileName(SumFile),
+              Format('All %d file(s) match their SHA-256.', [Matched]), mtInformation, [mbOK], 0)
+          else if State = jsFailed then
+            Errors.Insert(0, Format('%d of %d file(s) match.', [Matched, Checked]) + LineEnding);
+      end;
   // Items that left the Trash take their .trashinfo with them.
   if AJob is TDeleteJob then
     for I := 0 to TDeleteJob(AJob).Paths.Count - 1 do
@@ -2505,7 +2583,7 @@ procedure TMainForm.PaneMenu(APane: TFilePane; const AScreenPt: TPoint; ABackgro
 var
   Items: TList;
   Item: TFileItem;
-  Single, AllArchives, AnyDir: Boolean;
+  Single, AllArchives, AnyDir, AnyFile: Boolean;
   Sub: TMenuItem;
   I: Integer;
   TplDir: string;
@@ -2576,9 +2654,10 @@ begin
     Item := TFileItem(Items[0]);
     AllArchives := True;
     AnyDir := False;
+    AnyFile := False;
     for I := 0 to Items.Count - 1 do
     begin
-      if TFileItem(Items[I]).IsDir then AnyDir := True;
+      if TFileItem(Items[I]).IsDir then AnyDir := True else AnyFile := True;
       if TFileItem(Items[I]).IsDir or not IsArchiveName(TFileItem(Items[I]).Name) then
         AllArchives := False;
     end;
@@ -2638,6 +2717,17 @@ begin
     if Single and Item.IsDir then
       AddItem(FCtxMenu.Items, 'Bookmark', @ActBookmark);
     AddItem(FCtxMenu.Items, 'Bookmark this folder', @ActBookmark, 'Ctrl+D', 1);
+    if AnyFile and not APane.InTrash then
+    begin
+      Sub := AddItem(FCtxMenu.Items, 'Checksum (SHA-256)', nil);
+      AddItem(Sub, 'Copy SHA-256', @ActChecksum, '', 0);
+      if Single then
+        AddItem(Sub, 'Save ' + Item.Name + '.sha256', @ActChecksum, '', 1)
+      else
+        AddItem(Sub, 'Save SHA256SUMS', @ActChecksum, '', 1);
+      if Single and IsChecksumFileName(Item.Name) then
+        AddItem(Sub, 'Verify the files listed in ' + Item.Name, @ActChecksum, '', 2);
+    end;
     Sub := AddItem(FCtxMenu.Items, 'Copy path', nil);
     AddItem(Sub, 'Full path', @ActCopyPath, 'Ctrl+Shift+C', 0);
     AddItem(Sub, 'Containing folder', @ActCopyPath, '', 1);
@@ -2801,6 +2891,9 @@ var
   Xdg, Drives: TStringList;
   D: string;
 begin
+  // The sidebar holds pointers to the places: let go of them first, so
+  // nothing paints a freed one.
+  FSidebar.Items.Clear;
   for I := 0 to FPlaces.Count - 1 do
     TPlace(FPlaces[I]).Free;
   FPlaces.Clear;
@@ -2833,6 +2926,7 @@ begin
   Drives := TStringList.Create;
   try
     ListDrives(Drives);
+    FDriveSig := Drives.Text;
     if Drives.Count > 0 then
       Add(plHeader, 'Drives', '');
     for I := 0 to Drives.Count - 1 do
@@ -3059,6 +3153,7 @@ begin
     FSideMenu.Items[7].Visible := P.Kind = plDrive;
     FSideMenu.Items[8].Visible := (P.Kind = plDrive) and (Pos('/gvfs/', P.Path) = 0);
     Pt := FSidebar.ClientToScreen(Point(X, Y));
+    FSideMenuOpen := True;
     FSideMenu.PopUp(Pt.X, Pt.Y);
   end
   else if Button = mbLeft then
@@ -3222,11 +3317,36 @@ begin
   LayoutStatus;
 end;
 
+procedure TMainForm.SideMenuClose(Sender: TObject);
+begin
+  FSideMenuOpen := False;
+  FSideMenuClosed := GetTickCount64;
+end;
+
+{ The drive list as RebuildPlaces records it. }
+function DriveSignature: string;
+var
+  L: TStringList;
+begin
+  L := TStringList.Create;
+  try
+    ListDrives(L);
+    Result := L.Text;
+  finally
+    L.Free;
+  end;
+end;
+
 procedure TMainForm.WatchTimerTick(Sender: TObject);
 var
   I: Integer;
 begin
   UpdateTrashState;
+  // A drive plugged in, ejected or unmounted elsewhere updates the sidebar.
+  // Not while a sidebar menu is open: it acts on the entry it opened on.
+  if not FSideMenuOpen and (GetTickCount64 - FSideMenuClosed > 2000) and
+     (DriveSignature <> FDriveSig) then
+    RebuildPlaces;
   for I := 0 to 1 do
     if FPanes[I].Visible or (I = FActive) then
       FPanes[I].CheckForChanges;

@@ -331,6 +331,10 @@
         <UnitName Value="uFind"/>
       </Unit>
       <Unit>
+        <Filename Value="src/uchecksum.pas"/>
+        <UnitName Value="uChecksum"/>
+      </Unit>
+      <Unit>
         <Filename Value="src/ujobs.pas"/>
         <UnitName Value="uJobs"/>
       </Unit>
