@@ -2,7 +2,7 @@
 
 A personal, dual-pane, Detail-view file browser for Ubuntu (and Windows), written in
 Lazarus / Free Pascal (`{$mode objfpc}`, UTF-8 throughout, no Delphi-only
-extensions). Current version: 0.2.
+extensions). Current version: 0.3.
 
 Guiding rules: nothing hidden (dotfiles and extensions always show, with no
 option to hide them), nothing buried in the right-click menu, and every copy
@@ -163,6 +163,11 @@ Useful `settings.ini` switches in `[Behaviour]`: `TerminalCommand`,
 - Filter this folder as you type (Ctrl+F; part of a name, or wildcards like
   `*.jpg;*.png`; Esc clears it). Select or deselect by pattern (Num + / Num −)
   and invert the selection (Num *).
+- Trash view: Original location and Deleted columns (sortable), Restore
+  (recreates the folder if needed; offers "name (restored)" if the place is
+  taken again), Empty Trash (also on the sidebar's Trash), Delete permanently.
+  The sidebar shows Trash in bold while it holds anything. Drive trashes
+  (`.Trash-<uid>`) work the same when opened.
 - Drives in the sidebar: Unmount, and Eject for removable disks (with `gio`,
   no root needed); panes showing the drive step out first.
 - Empty folders: shown as "empty", counted in the status bar with a
@@ -176,8 +181,7 @@ Useful `settings.ini` switches in `[Behaviour]`: `TerminalCommand`,
 
 ## Planned
 
-- **Next:** quick view pane (Ctrl+Q), trash restore, undo, batch rename, find
-  files.
+- **Next:** quick view pane (Ctrl+Q), undo, batch rename, find files.
 - **After that:** archive manifest and restore to the original location across
   drives, tar backup mode, folder comparison, temp cleaner, multi-threaded
   fan-out on SSDs, browsing inside archives.

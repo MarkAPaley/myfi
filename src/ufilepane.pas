@@ -56,6 +56,7 @@ type
     FHeaderMenu: TPopupMenu;
     FHoverRow: Integer;
     FIndex: Integer;
+    FInTrash: Boolean;        // the folder is a Trash's files folder
     FItems: TFileList;
     FLineColor, FHoverColor, FDimColor, FSelInactive, FFolderColor: TColor;
     FOnActivate: TNotifyEvent;
@@ -70,6 +71,8 @@ type
     FTypeAhead: string;
     FTypeAheadTick: QWord;
     procedure ApplySortFromSettings;
+    function ColTitle(ACol: TColId): string;
+    function OriginText(AItem: TFileItem): string;
     procedure FilterChange(Sender: TObject);
     procedure FilterKeyDown(Sender: TObject; var Key: Word; Shift: TShiftState);
     function FilterMatches(const AName: string): Boolean;
@@ -150,6 +153,7 @@ type
     property Active: Boolean read FActive;
     property Dir: string read FDir;
     property ErrorText: string read FError;
+    property InTrash: Boolean read FInTrash;
     property Filter: string read FFilter;
     property Grid: TDrawGrid read FGrid;
     property Index: Integer read FIndex;
@@ -535,7 +539,7 @@ begin
     C.FillRect(ARect);
     C.Font.Color := clBtnText;
     C.Font.Style := [fsBold];
-    S := ColTitles[Col];
+    S := ColTitle(Col);
     Arrow := '';
     if ((Col = ciName) and (SortCol = scName)) or ((Col = ciType) and (SortCol = scType)) or
        ((Col = ciSize) and (SortCol = scSize)) or ((Col = ciDate) and (SortCol = scDate)) then
@@ -594,7 +598,9 @@ begin
     ciType:
       begin
         C.Brush.Style := bsClear;
-        if Item.IsDir then
+        if FInTrash then
+          S := OriginText(Item)
+        else if Item.IsDir then
         begin
           if not Item.Selected then C.Font.Color := FDimColor;
           S := 'Folder';
@@ -976,16 +982,22 @@ begin
   Pad := FEm;
   Avail := FGrid.ClientWidth;
   if Avail <= 0 then Exit;
-  TypeW := C.TextWidth(ColTitles[ciType] + ' ▲');
+  TypeW := C.TextWidth(ColTitle(ciType) + ' ▲');
   for I := 0 to Min(FItems.Count, 3000) - 1 do   // enough to size the column
   begin
-    W := C.TextWidth(FItems[I].DisplayType);
+    if FInTrash then
+      W := C.TextWidth(OriginText(FItems[I]))
+    else
+      W := C.TextWidth(FItems[I].DisplayType);
     if W > TypeW then TypeW := W;
   end;
-  TypeW := Min(TypeW, C.TextWidth('.abcdefghij')) + Pad;
+  if FInTrash then
+    TypeW := Min(TypeW, Avail * 2 div 5) + Pad   // original folders are long
+  else
+    TypeW := Min(TypeW, C.TextWidth('.abcdefghij')) + Pad;
   SizeW := Max(C.TextWidth('999.9 MB'), C.TextWidth(ColTitles[ciSize] + ' ▲')) + Pad;
   DateW := Max(C.TextWidth(FormatDateTime(DateFmt, EncodeDate(2026, 12, 28) + EncodeTime(23, 58, 0, 0))),
-    C.TextWidth(ColTitles[ciDate] + ' ▲')) + Pad;
+    C.TextWidth(ColTitle(ciDate) + ' ▲')) + Pad;
   MinName := 12 * FEm;
   // Breakpoints: Date drops first, then Size. Name and Type always stay.
   ShowDate := Avail - TypeW - SizeW - DateW >= MinName;
@@ -1213,6 +1225,8 @@ begin
       FError := ''
     else
       FError := 'Cannot read folder: ' + Err;
+    FInTrash := TrashInfoDir(FDir) <> '';
+    if FInTrash then LoadTrashInfo(FDir, FItems);
     FFiltered := 0;
     if FFilter <> '' then
       for I := FItems.Count - 1 downto 0 do
@@ -1273,6 +1287,30 @@ begin
   for I := 0 to FTabs.Count - 1 do
     ATabs.Add(TPaneTab(FTabs[I]).Dir);
   AActive := FCurTab;
+end;
+
+{ ---------- Trash ---------- }
+
+function TFilePane.ColTitle(ACol: TColId): string;
+begin
+  Result := ColTitles[ACol];
+  if FInTrash then
+    case ACol of
+      ciType: Result := 'Original location';
+      ciDate: Result := 'Deleted';
+    end;
+end;
+
+{ The folder an item was deleted from, with the home folder shown as ~. }
+function TFilePane.OriginText(AItem: TFileItem): string;
+var
+  H: string;
+begin
+  if AItem.TrashOrigin = '' then Exit('(unknown)');
+  Result := ExtractFileDir(AItem.TrashOrigin);
+  H := ExcludeTrailingPathDelimiter(HomeDir);
+  if (Result = H) or (Copy(Result, 1, Length(H) + 1) = H + PathDelim) then
+    Result := '~' + Copy(Result, Length(H) + 1, MaxInt);
 end;
 
 { ---------- filter ---------- }

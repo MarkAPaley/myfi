@@ -7,7 +7,7 @@ unit uFileItems;
 interface
 
 uses
-  Classes, SysUtils, contnrs, LazUTF8, uUtils, uPlatform, uSettings;
+  Classes, SysUtils, DateUtils, contnrs, LazUTF8, uUtils, uPlatform, uSettings;
 
 type
   TFileItem = class
@@ -27,6 +27,7 @@ type
     Selected: Boolean;
     Size: Int64;             // files: bytes; folders: -1 until calculated
     SizeBusy: Boolean;
+    TrashOrigin: string;     // in a Trash: where it was deleted from, else ''
     Uid, Gid: Cardinal;
     function DisplayType: string;
   end;
@@ -58,6 +59,20 @@ function IsJunkName(const AName: string): Boolean;
   files if JunkCountsAsEmpty is on. Gives up (returns False) beyond ALimit
   folders visited, so browsing never stalls. Symlinks count as content. }
 function IsEmptyTree(const ADir: string; ALimit: Integer = 64): Boolean;
+
+{ The Trash, as freedesktop.org defines it: deleted items in <trash>/files,
+  and for each a <trash>/info/<name>.trashinfo with Path= (where it came from)
+  and DeletionDate=. The home Trash and the per-drive .Trash-<uid> and
+  .Trash/<uid> are all recognised. }
+
+{ The info folder belonging to ADir, or '' when ADir is no Trash files folder. }
+function TrashInfoDir(const ADir: string): string;
+{ Fills TrashOrigin, and replaces MTime with the deletion date, for the items
+  of a Trash files folder. }
+procedure LoadTrashInfo(const ADir: string; AList: TFileList);
+{ Removes the .trashinfo of an item that has left the Trash (deleted, moved
+  out or restored), so it does not linger. Does nothing elsewhere. }
+procedure ForgetTrashed(const APath: string);
 
 implementation
 
@@ -304,6 +319,9 @@ begin
     scName:
       Result := NaturalCompare(A.Name, B.Name);
     scType:
+      if (A.TrashOrigin <> '') or (B.TrashOrigin <> '') then
+        Result := NaturalCompare(A.TrashOrigin, B.TrashOrigin)
+      else
       begin
         if GSortKind and not A.IsDir then
         begin
@@ -403,6 +421,97 @@ begin
 end;
 
 { ---------- scanning ---------- }
+
+function TrashInfoDir(const ADir: string): string;
+var
+  D, Parent, Base: string;
+begin
+  Result := '';
+  D := ExcludeTrailingPathDelimiter(ADir);
+  if ExtractFileName(D) <> 'files' then Exit;
+  Parent := ExtractFileDir(D);
+  Base := ExtractFileName(Parent);
+  // Trash (home), .Trash-1000 (drive), or .Trash/1000 (drive, shared).
+  if (Base <> 'Trash') and (Copy(Base, 1, 7) <> '.Trash-') and
+     (ExtractFileName(ExtractFileDir(Parent)) <> '.Trash') then Exit;
+  if DirectoryExists(Parent + PathDelim + 'info') then
+    Result := Parent + PathDelim + 'info';
+end;
+
+{ Paths in a drive's Trash may be relative to the drive's top folder. }
+function TrashTopDir(const AInfoDir: string): string;
+var
+  TrashDir: string;
+begin
+  TrashDir := ExtractFileDir(AInfoDir);
+  if Copy(ExtractFileName(TrashDir), 1, 7) = '.Trash-' then
+    Result := ExtractFileDir(TrashDir)
+  else if ExtractFileName(ExtractFileDir(TrashDir)) = '.Trash' then
+    Result := ExtractFileDir(ExtractFileDir(TrashDir))
+  else
+    Result := PathDelim;
+end;
+
+function ParseTrashDate(const S: string; out ADate: TDateTime): Boolean;
+var
+  Y, Mo, D, H, Mi, Se: Integer;
+begin
+  // 2026-12-10T20:37:05
+  Result := (Length(S) >= 19) and TryStrToInt(Copy(S, 1, 4), Y) and
+    TryStrToInt(Copy(S, 6, 2), Mo) and TryStrToInt(Copy(S, 9, 2), D) and
+    TryStrToInt(Copy(S, 12, 2), H) and TryStrToInt(Copy(S, 15, 2), Mi) and
+    TryStrToInt(Copy(S, 18, 2), Se) and
+    TryEncodeDateTime(Y, Mo, D, H, Mi, Se, 0, ADate);
+end;
+
+procedure LoadTrashInfo(const ADir: string; AList: TFileList);
+var
+  InfoDir, Top, Line, Origin: string;
+  F: TStringList;
+  I, J: Integer;
+  When: TDateTime;
+begin
+  InfoDir := TrashInfoDir(ADir);
+  if InfoDir = '' then Exit;
+  Top := TrashTopDir(InfoDir);
+  F := TStringList.Create;
+  try
+    for I := 0 to AList.Count - 1 do
+    begin
+      F.Clear;
+      try
+        F.LoadFromFile(InfoDir + PathDelim + AList[I].Name + '.trashinfo');
+      except
+        Continue;
+      end;
+      for J := 0 to F.Count - 1 do
+      begin
+        Line := F[J];
+        if Copy(Line, 1, 5) = 'Path=' then
+        begin
+          Origin := URIDecode(Copy(Line, 6, MaxInt));
+          if (Origin <> '') and (Origin[1] <> '/') then
+            Origin := IncludeTrailingPathDelimiter(Top) + Origin;
+          AList[I].TrashOrigin := Origin;
+        end
+        else if (Copy(Line, 1, 13) = 'DeletionDate=') and
+                ParseTrashDate(Copy(Line, 14, MaxInt), When) then
+          AList[I].MTime := When;
+      end;
+    end;
+  finally
+    F.Free;
+  end;
+end;
+
+procedure ForgetTrashed(const APath: string);
+var
+  InfoDir: string;
+begin
+  InfoDir := TrashInfoDir(ExtractFileDir(ExcludeTrailingPathDelimiter(APath)));
+  if (InfoDir <> '') and not PathExistsL(APath) then
+    DeleteFile(InfoDir + PathDelim + ExtractFileName(ExcludeTrailingPathDelimiter(APath)) + '.trashinfo');
+end;
 
 function IsJunkName(const AName: string): Boolean;
 begin

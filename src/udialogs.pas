@@ -10,7 +10,7 @@ interface
 
 uses
   Classes, SysUtils, Math, Forms, Controls, StdCtrls, ExtCtrls, Graphics, LCLType,
-  LazUTF8, uUtils, uJobs, uArchive;
+  Buttons, Dialogs, LazUTF8, uUtils, uJobs, uArchive;
 
 function RenameDialog(const AOldName: string; out ANewName: string): Boolean;
 { A wide single-line prompt (LCL's InputQuery is too narrow for paths). }
@@ -23,7 +23,41 @@ function ConfirmListDialog(const ATitle, AIntro: string; AItems: TStrings;
 
 function DialogEm(AForm: TForm): Integer;
 
+{ A dialog button with the usual icon for its result (a tick for OK, a cross
+  for Cancel …); results without a usual icon get none. }
+function MakeButton(AParent: TWinControl; const ACaption: string; AResult: TModalResult): TBitBtn;
+
+{ MessageDlg with icons on its buttons. GTK2 draws LCL's MessageDlg natively,
+  with text-only buttons; this uses LCL's own dialog, whose buttons carry the
+  Yes / No / OK / Cancel icons. Units that list uDialogs after Dialogs get
+  these instead of Dialogs' versions. }
+function MessageDlg(const AMsg: string; ADlgType: TMsgDlgType;
+  AButtons: TMsgDlgButtons; AHelpCtx: Longint): TModalResult; overload;
+function MessageDlg(const ACaption, AMsg: string; ADlgType: TMsgDlgType;
+  AButtons: TMsgDlgButtons; AHelpCtx: Longint): TModalResult; overload;
+
 implementation
+
+function MessageDlg(const AMsg: string; ADlgType: TMsgDlgType;
+  AButtons: TMsgDlgButtons; AHelpCtx: Longint): TModalResult;
+begin
+  Result := MessageDlg('', AMsg, ADlgType, AButtons, AHelpCtx);
+end;
+
+function MessageDlg(const ACaption, AMsg: string; ADlgType: TMsgDlgType;
+  AButtons: TMsgDlgButtons; AHelpCtx: Longint): TModalResult;
+var
+  F: TForm;
+begin
+  F := Dialogs.CreateMessageDialog(AMsg, ADlgType, AButtons);
+  try
+    if ACaption <> '' then F.Caption := ACaption;
+    F.Position := poOwnerFormCenter;
+    Result := F.ShowModal;
+  finally
+    F.Free;
+  end;
+end;
 
 function DialogEm(AForm: TForm): Integer;
 begin
@@ -34,12 +68,26 @@ begin
   Result := Max(10, AForm.Canvas.TextHeight('Ag'));
 end;
 
-function MakeButton(AParent: TWinControl; const ACaption: string; AResult: TModalResult): TButton;
+function MakeButton(AParent: TWinControl; const ACaption: string; AResult: TModalResult): TBitBtn;
 begin
-  Result := TButton.Create(AParent);
+  Result := TBitBtn.Create(AParent);
   Result.Parent := AParent;
+  // Kind brings the icon (and its own caption and result, replaced below).
+  case AResult of
+    mrOK: Result.Kind := bkOK;
+    mrCancel: Result.Kind := bkCancel;
+    mrYes: Result.Kind := bkYes;
+    mrNo: Result.Kind := bkNo;
+    mrClose: Result.Kind := bkClose;
+    mrAbort: Result.Kind := bkAbort;
+    mrIgnore: Result.Kind := bkIgnore;
+    mrAll: Result.Kind := bkAll;
+  end;
   Result.Caption := ACaption;
   Result.ModalResult := AResult;
+  // The Kind's Default/Cancel flags are the caller's to set.
+  Result.Default := False;
+  Result.Cancel := False;
 end;
 
 { ---------- rename ---------- }
@@ -93,7 +141,7 @@ var
   Em, W, Y, LW, RowH: Integer;
   NameEdit, PassEdit, SplitEdit: TEdit;
   FormatBox, LevelBox: TComboBox;
-  OK, Cancel: TButton;
+  OK, Cancel: TBitBtn;
 
   procedure AddLabel(const S: string);
   var
@@ -202,7 +250,7 @@ var
   Em, W, H: Integer;
   Lbl: TLabel;
   Memo: TMemo;
-  OK, Cancel: TButton;
+  OK, Cancel: TBitBtn;
 begin
   F := TForm.CreateNew(Application);
   try
@@ -250,7 +298,7 @@ var
   Em, W, Y, BW: Integer;
   Lbl, Info: TLabel;
   All: TCheckBox;
-  B: array[0..3] of TButton;
+  B: array[0..3] of TBitBtn;
   I: Integer;
   MR: TModalResult;
 begin
@@ -309,7 +357,7 @@ function RenameDialog(const AOldName: string; out ANewName: string): Boolean;
 var
   F: TRenameForm;
   Em, W: Integer;
-  OK, Cancel: TButton;
+  OK, Cancel: TBitBtn;
   Lbl: TLabel;
   Base, Ext: string;
 begin
@@ -356,7 +404,7 @@ function TextDialog(const ATitle, APrompt: string; var AValue: string; AMask: Bo
 var
   F: TRenameForm;
   Em, W: Integer;
-  OK, Cancel: TButton;
+  OK, Cancel: TBitBtn;
   Lbl: TLabel;
 begin
   F := TRenameForm.CreateNew(Application);

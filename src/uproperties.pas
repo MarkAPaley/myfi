@@ -15,7 +15,7 @@ interface
 
 uses
   Classes, SysUtils, Math, Forms, Controls, StdCtrls, ExtCtrls, ComCtrls, Graphics,
-  Clipbrd, Dialogs, {$IFDEF UNIX}BaseUnix, users,{$ENDIF} uUtils, uPlatform, uHash, uFileItems, uDialogs;
+  Clipbrd, Dialogs, Buttons, {$IFDEF UNIX}BaseUnix, users,{$ENDIF} uUtils, uPlatform, uHash, uFileItems, uDialogs;
 
 type
   TPropTab = class
@@ -1320,7 +1320,7 @@ var
   Sheet: TTabSheet;
   Tab: TPropTab;
   St: TFileInfo;
-  CloseBtn: TButton;
+  CloseBtn: TBitBtn;
 begin
   IsDir := FileInfo(APath, St) and St.IsDir;
   F := TPropForm.CreateNew(Application);
@@ -1347,10 +1347,7 @@ begin
     end;
     F.Pages.OnChange := @F.PageChange;
     F.OnClose := @F.FormClose;
-    CloseBtn := TButton.Create(F);
-    CloseBtn.Parent := F;
-    CloseBtn.Caption := 'Close';
-    CloseBtn.ModalResult := mrClose;
+    CloseBtn := MakeButton(F, 'Close', mrClose);
     CloseBtn.Cancel := True;
     CloseBtn.Default := True;
     CloseBtn.SetBounds(F.ClientWidth - 9 * Em, F.ClientHeight - Round(Em * 2.9), 8 * Em, Em * 2);

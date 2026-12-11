@@ -62,6 +62,7 @@ type
     FSidebar: TListBox;
     FSideIndex: Integer;
     FSelectPattern: string;    // last pattern of Select by pattern
+    FTrashFull: Boolean;       // the Trash holds something: shown in bold
     FSideDrop: Integer;             // sidebar row under a drag, or -1
     FDragPaths: TStringList;        // what an in-app drag carries, or nil
     FDragOutTimer: TTimer;          // hands a drag leaving the window to the desktop
@@ -102,6 +103,9 @@ type
     procedure ActProperties(Sender: TObject);
     procedure ActToggleLaunch(Sender: TObject);
     procedure ActFilter(Sender: TObject);
+    procedure ActRestore(Sender: TObject);
+    procedure UpdateTrashState;
+    procedure ActEmptyTrash(Sender: TObject);
     procedure SelectPatternPrompt(ASelect: Boolean);
     procedure ActSelectPattern(Sender: TObject);
     procedure ActInvertSelection(Sender: TObject);
@@ -223,7 +227,7 @@ implementation
 
 const
   AppTitle = 'myfi';
-  AppVersion = '0.2';
+  AppVersion = '0.3';
   // Set by the build modes in myfi.lpi: -dWPO in the WPO passes, -dDEBUG in
   // Default and Windows Debug. Release builds show nothing.
   {$IF defined(WPO)}
@@ -503,10 +507,9 @@ procedure TMainForm.ActDesktopShortcut(Sender: TObject);
 var
   Report: string;
 begin
-  if HaveShortcut and (QuestionDlg('Desktop shortcut',
+  if HaveShortcut and (MessageDlg('Desktop shortcut',
     'myfi already has a desktop shortcut.  Make it again?' + LineEnding + LineEnding +
-    ShortcutDescription, mtConfirmation,
-    [mrYes, 'Make it again', 'IsDefault', mrCancel, 'Cancel'], 0) <> mrYes) then
+    ShortcutDescription, mtConfirmation, [mbYes, mbCancel], 0) <> mrYes) then
     Exit;
   if MakeShortcut(Report) then
     MessageDlg('Desktop shortcut', 'The shortcut has been made.' + LineEnding + LineEnding +
@@ -756,6 +759,152 @@ begin
   if (FCtxPane = nil) or (FCtxPane.CursorItem = nil) then Exit;
   ShowProperties(FCtxPane.PathOf(FCtxPane.CursorItem), 'Open With');
   FCtxPane.CheckForChanges;
+end;
+
+{ "name (restored).ext", then "name (restored 2).ext" …: a free name beside
+  APath for an item whose original place is taken again. }
+function RestoredName(const APath: string; AIsDir: Boolean): string;
+var
+  Dir, Base, Ext, Tag: string;
+  K: Integer;
+begin
+  Dir := ExtractFileDir(APath);
+  Base := ExtractFileName(APath);
+  Ext := '';
+  if not AIsDir then
+  begin
+    Ext := ExtractFileExt(Base);
+    Base := Copy(Base, 1, Length(Base) - Length(Ext));
+  end;
+  K := 1;
+  repeat
+    if K = 1 then Tag := ' (restored)' else Tag := Format(' (restored %d)', [K]);
+    Result := CombinePath(Dir, Base + Tag + Ext);
+    Inc(K);
+  until not PathExistsL(Result);
+end;
+
+{ Puts the selected Trash items back where they were deleted from, making
+  the folder again if it is gone. A rename, so nothing is copied. }
+procedure TMainForm.ActRestore(Sender: TObject);
+var
+  Items: TList;
+  It: TFileItem;
+  Src, Dst, LastDst: string;
+  Errs: TStringList;
+  I, Done: Integer;
+begin
+  if FCtxPane = nil then FCtxPane := ActivePane;
+  if not FCtxPane.InTrash then Exit;
+  Items := FCtxPane.SelectedItems;
+  Errs := TStringList.Create;
+  Done := 0;
+  LastDst := '';
+  try
+    for I := 0 to Items.Count - 1 do
+    begin
+      It := TFileItem(Items[I]);
+      Src := FCtxPane.PathOf(It);
+      Dst := It.TrashOrigin;
+      if Dst = '' then
+      begin
+        Errs.Add(It.Name + ': its original location is not recorded.');
+        Continue;
+      end;
+      if PathExistsL(Dst) then
+        case MessageDlg(Format('Something named "%s" is already back in %s.' + LineEnding +
+            LineEnding + 'Restore this one beside it as "%s"?',
+            [ExtractFileName(Dst), ExtractFileDir(Dst),
+             ExtractFileName(RestoredName(Dst, It.IsDir))]),
+            mtConfirmation, [mbYes, mbNo, mbCancel], 0) of
+          mrYes: Dst := RestoredName(Dst, It.IsDir);
+          mrNo: Continue;
+        else
+          Break;
+        end;
+      if not ForceDirectories(ExtractFileDir(Dst)) then
+      begin
+        Errs.Add(It.Name + ': cannot recreate ' + ExtractFileDir(Dst) + ' (' + LastErrorText + ')');
+        Continue;
+      end;
+      if RenameEntry(Src, Dst) then
+      begin
+        ForgetTrashed(Src);
+        Inc(Done);
+        LastDst := Dst;
+        RefreshPanesFor(ExtractFileDir(Dst));
+      end
+      else
+        Errs.Add(It.Name + ': ' + LastErrorText +
+          ' (if it belongs on another drive, use Move to other pane)');
+    end;
+  finally
+    Items.Free;
+  end;
+  FCtxPane.Reload;
+  if Done = 1 then
+    FStatusLabel.Caption := 'Restored to ' + LastDst
+  else if Done > 1 then
+    FStatusLabel.Caption := Format('Restored %d items to their original folders.', [Done]);
+  if Errs.Count > 0 then
+    MessageDlg('Some items were not restored:' + LineEnding + LineEnding + Errs.Text,
+      mtWarning, [mbOK], 0);
+  Errs.Free;
+  UpdateTrashState;
+end;
+
+function IsTrashPlace(P: TPlace): Boolean;
+begin
+  Result := (P.Kind = plPlace) and (P.Path <> '') and (P.Path = TrashFilesFolder);
+end;
+
+{ Whether the home Trash holds anything; the sidebar shows Trash in bold
+  when it does. A peek at the first entry, so it is cheap to do often. }
+procedure TMainForm.UpdateTrashState;
+var
+  SR: TSearchRec;
+  Full: Boolean;
+  D: string;
+begin
+  Full := False;
+  D := TrashFilesFolder;
+  if (D <> '') and (FindFirst(CombinePath(D, '*'), faAnyFile, SR) = 0) then
+  try
+    repeat
+      if (SR.Name <> '.') and (SR.Name <> '..') then
+      begin
+        Full := True;
+        Break;
+      end;
+    until FindNext(SR) <> 0;
+  finally
+    FindClose(SR);
+  end;
+  if Full <> FTrashFull then
+  begin
+    FTrashFull := Full;
+    FSidebar.Invalidate;
+  end;
+end;
+
+procedure TMainForm.ActEmptyTrash(Sender: TObject);
+var
+  Output: string;
+begin
+  if MessageDlg('Permanently delete everything in the Trash, on every drive?' +
+    LineEnding + 'This cannot be undone.', mtWarning, [mbYes, mbNo], 0) <> mrYes then Exit;
+  Screen.Cursor := crHourGlass;
+  try
+    if RunCapture('gio', ['trash', '--empty'], Output) <> 0 then
+      MessageDlg('Could not empty the Trash:' + LineEnding + Trim(Output), mtError, [mbOK], 0)
+    else
+      FStatusLabel.Caption := 'The Trash is empty.';
+  finally
+    Screen.Cursor := crDefault;
+  end;
+  RefreshPanesFor('');
+  if FCtxPane <> nil then FCtxPane.Reload;
+  UpdateTrashState;
 end;
 
 procedure TMainForm.ActFilter(Sender: TObject);
@@ -1286,6 +1435,7 @@ begin
   AddSeparator(FSideMenu.Items);
   AddItem(FSideMenu.Items, 'Unmount', @SideUnmount, '', 0);
   AddItem(FSideMenu.Items, 'Eject (safe to remove)', @SideUnmount, '', 1);
+  AddItem(FSideMenu.Items, 'Empty Trash…', @ActEmptyTrash);
 
   FJobTimer := TTimer.Create(Self);
   FJobTimer.Interval := 300;
@@ -1893,6 +2043,13 @@ begin
     else if (AJob.ResultName <> '') and SamePath(OtherPane.Dir, AJob.ResultDir) then
       OtherPane.SelectName(AJob.ResultName);
   end;
+  // Items that left the Trash take their .trashinfo with them.
+  if AJob is TDeleteJob then
+    for I := 0 to TDeleteJob(AJob).Paths.Count - 1 do
+      ForgetTrashed(TDeleteJob(AJob).Paths[I]);
+  if (AJob is TCopyJob) and TCopyJob(AJob).IsMove then
+    for I := 0 to TCopyJob(AJob).Sources.Count - 1 do
+      ForgetTrashed(TCopyJob(AJob).Sources[I]);
   RefreshPanesFor('');
   if AJob.State = jsFailed then
   begin
@@ -1981,12 +2138,12 @@ var
 begin
   if not Settings.OfferShortcut or HaveShortcut then
     Exit;
-  if QuestionDlg('Desktop shortcut',
+  if MessageDlg('Desktop shortcut',
     'myfi has no desktop shortcut.  Create one now?' + LineEnding + LineEnding +
     ShortcutDescription + LineEnding + LineEnding +
     'If you choose No, myfi will not ask again; "Create desktop shortcut…" ' +
     'in the main menu makes one at any time.',
-    mtConfirmation, [mrYes, 'Yes', 'IsDefault', mrNo, 'No'], 0) <> mrYes then
+    mtConfirmation, [mbYes, mbNo], 0) <> mrYes then
   begin
     Settings.OfferShortcut := False;
     Settings.Save;
@@ -2075,6 +2232,11 @@ begin
   FCtxMenu.Items.Clear;
   if ABackground then
   begin
+    if APane.InTrash then
+    begin
+      AddItem(FCtxMenu.Items, 'Empty Trash…', @ActEmptyTrash);
+      AddSeparator(FCtxMenu.Items);
+    end;
     AddItem(FCtxMenu.Items, 'New folder…', @ActNewFolder, 'F7');
     Sub := AddItem(FCtxMenu.Items, 'New document', nil);
     FCtxTemplates.Clear;
@@ -2127,6 +2289,11 @@ begin
       if TFileItem(Items[I]).IsDir or not IsArchiveName(TFileItem(Items[I]).Name) then
         AllArchives := False;
     end;
+    if APane.InTrash then
+    begin
+      AddItem(FCtxMenu.Items, 'Restore', @ActRestore);
+      AddSeparator(FCtxMenu.Items);
+    end;
     if Single then
     begin
       AddItem(FCtxMenu.Items, 'Open', @ActOpen, 'Enter');
@@ -2145,7 +2312,8 @@ begin
     AddItem(FCtxMenu.Items, 'Cut', @ActClipCut, 'Ctrl+X');
     if Single then
       AddItem(FCtxMenu.Items, 'Rename…', @ActRename, 'F2');
-    AddItem(FCtxMenu.Items, 'Move to Trash', @ActTrash, 'Del');
+    if not APane.InTrash then
+      AddItem(FCtxMenu.Items, 'Move to Trash', @ActTrash, 'Del');
     AddItem(FCtxMenu.Items, 'Delete permanently…', @ActDelete, 'Shift+Del');
     AddSeparator(FCtxMenu.Items);
     if AllArchives then
@@ -2368,6 +2536,7 @@ begin
     Drives.Free;
   end;
 
+  UpdateTrashState;
   FSidebar.Items.BeginUpdate;
   try
     FSidebar.Items.Clear;
@@ -2554,7 +2723,9 @@ begin
   begin
     if (P.Kind = plBookmark) and (P.Path = '') then
       C.Font.Color := TColor(BlendColorRGB(ColorToRGB(clWindow), ColorToRGB(clWindowText), 0.55));
+    if FTrashFull and IsTrashPlace(P) then C.Font.Style := [fsBold];
     C.TextRect(ARect, ARect.Left + FEm + FEm div 2, ARect.Top, P.Caption, TS);
+    C.Font.Style := [];
   end;
 end;
 
@@ -2577,7 +2748,9 @@ begin
     FSideMenu.Items[4].Visible := P.Kind = plBookmark;
     FSideMenu.Items[5].Visible := P.Kind = plBookmark;
     // Drives: Unmount always; Eject only for local disks (not network mounts).
-    FSideMenu.Items[6].Visible := P.Kind = plDrive;
+    FSideMenu.Items[6].Visible := (P.Kind = plDrive) or IsTrashPlace(P);
+    FSideMenu.Items[9].Visible := IsTrashPlace(P);
+    FSideMenu.Items[9].Enabled := FTrashFull;
     FSideMenu.Items[7].Visible := P.Kind = plDrive;
     FSideMenu.Items[8].Visible := (P.Kind = plDrive) and (Pos('/gvfs/', P.Path) = 0);
     Pt := FSidebar.ClientToScreen(Point(X, Y));
@@ -2748,6 +2921,7 @@ procedure TMainForm.WatchTimerTick(Sender: TObject);
 var
   I: Integer;
 begin
+  UpdateTrashState;
   for I := 0 to 1 do
     if FPanes[I].Visible or (I = FActive) then
       FPanes[I].CheckForChanges;

@@ -34,7 +34,7 @@ procedure CollectFontFamilies(AList: TStringList);
 implementation
 
 uses
-  uDialogs;
+  Buttons, uDialogs;
 
 const
   Points: array[0..16] of Integer =
@@ -88,7 +88,8 @@ constructor TFontForm.Make(const AName: string; ASize, ADefaultSize: Integer);
 var
   Em, W, Y, RowH, BtnW, ListH: Integer;
   Lbl, SizeLbl: TLabel;
-  Ok, Cancel, Def: TButton;
+  Ok, Cancel: TBitBtn;
+  Def: TButton;
   Families: TStringList;
   I: Integer;
 begin
@@ -172,16 +173,10 @@ begin
   Def.Caption := 'Default';
   Def.SetBounds(Em, Y, BtnW, RowH);
   Def.OnClick := @DefaultClick;
-  Ok := TButton.Create(Self);
-  Ok.Parent := Self;
-  Ok.Caption := 'OK';
-  Ok.ModalResult := mrOk;
+  Ok := MakeButton(Self, 'OK', mrOk);
   Ok.Default := True;
   Ok.SetBounds(W - 2 * BtnW - 2 * Em + Em div 2, Y, BtnW, RowH);
-  Cancel := TButton.Create(Self);
-  Cancel.Parent := Self;
-  Cancel.Caption := 'Cancel';
-  Cancel.ModalResult := mrCancel;
+  Cancel := MakeButton(Self, 'Cancel', mrCancel);
   Cancel.Cancel := True;
   Cancel.SetBounds(W - BtnW - Em, Y, BtnW, RowH);
   Inc(Y, RowH + Em);
