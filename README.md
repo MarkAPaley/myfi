@@ -157,8 +157,9 @@ Useful `settings.ini` switches in `[Behaviour]`: `TerminalCommand`,
   directly, loose files get a folder); extract to folder or to the other pane;
   test; password prompts; zip-slip refusal.
 - Properties as plug-in tabs: General, Hashes (MD5, SHA-1, SHA-256, SHA-512,
-  CRC32, threaded, compare with clipboard), Permissions, Sharing (Samba
-  usershares).
+  CRC32, threaded; paste or compare with clipboard, any checksum format, the
+  algorithm found by itself), Permissions (with Allow launching), Open With
+  (with Set as default), Sharing (Samba usershares).
 - Empty folders: shown as "empty", counted in the status bar with a
   one-click Remove, pruned deepest first with `rmdir`, junk files (Thumbs.db,
   desktop.ini …) sent to Trash, offered after a move empties its source.

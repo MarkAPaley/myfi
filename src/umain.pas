@@ -98,6 +98,7 @@ type
     procedure ActOpenOtherPane(Sender: TObject);
     procedure ActPaste(Sender: TObject);
     procedure ActProperties(Sender: TObject);
+    procedure ActToggleLaunch(Sender: TObject);
     procedure ActQuit(Sender: TObject);
     procedure ActRecent(Sender: TObject);
     procedure ActReloadConfig(Sender: TObject);
@@ -676,6 +677,22 @@ begin
   ShowProperties(P);
   FCtxPane.CheckForChanges;
 end;
+
+procedure TMainForm.ActToggleLaunch(Sender: TObject);
+{$IFDEF UNIX}
+var
+  P: string;
+begin
+  if (FCtxPane = nil) or (FCtxPane.CursorItem = nil) then Exit;
+  P := FCtxPane.PathOf(FCtxPane.CursorItem);
+  if not SetLaunchAllowed(P, not LaunchAllowed(P)) then
+    MessageDlg('Could not change permissions: ' + LastErrorText, mtError, [mbOK], 0);
+  FCtxPane.Reload;
+end;
+{$ELSE}
+begin
+end;
+{$ENDIF}
 
 procedure TMainForm.ActQuit(Sender: TObject);
 begin
@@ -1903,7 +1920,6 @@ begin
     AddItem(FCtxMenu.Items, 'Calculate folder sizes', @ActAllFolderSizes);
     AddItem(FCtxMenu.Items, 'Remove empty folders here…', @ActRemoveEmptyHere);
     AddItem(FCtxMenu.Items, 'Copy folder path', @ActCopyPath, 'Ctrl+Shift+C');
-    AddItem(FCtxMenu.Items, 'Properties', @ActProperties, 'Alt+Enter');
     Items := TList.Create;
   end
   else
@@ -1969,8 +1985,11 @@ begin
     AddItem(Sub, 'Containing folder', @ActCopyPath, '', 1);
     if FDualEffective and not SamePath(OtherPane.Dir, APane.Dir) then
       AddItem(Sub, 'Relative to other pane', @ActCopyPath, '', 2);
-    if Single then
-      AddItem(FCtxMenu.Items, 'Properties', @ActProperties, 'Alt+Enter');
+    {$IFDEF UNIX}
+    if Single and not Item.IsDir and LaunchCandidate(APane.PathOf(Item)) then
+      AddItem(FCtxMenu.Items, 'Allow launching', @ActToggleLaunch).Checked :=
+        LaunchAllowed(APane.PathOf(Item));
+    {$ENDIF}
   end;
   try
     CustomAdded := False;
@@ -1986,6 +2005,12 @@ begin
         end;
         AddItem(FCtxMenu.Items, A.Caption, @ActCustom, A.Shortcut, I);
       end;
+    end;
+    // Properties comes last, as in every other file manager.
+    if ABackground or Single then
+    begin
+      AddSeparator(FCtxMenu.Items);
+      AddItem(FCtxMenu.Items, 'Properties', @ActProperties, 'Alt+Enter');
     end;
   finally
     Items.Free;
@@ -2325,6 +2350,13 @@ begin
   TS.Clipping := True;
   if P.Kind = plHeader then
   begin
+    // A faint rule above every group after the first sets the groups apart.
+    if Index > 0 then
+    begin
+      C.Pen.Color := TColor(BlendColorRGB(ColorToRGB(clWindow), ColorToRGB(clWindowText), 0.25));
+      C.Pen.Width := 1;
+      C.Line(ARect.Left + FEm div 2, ARect.Top + 1, ARect.Right - FEm div 2, ARect.Top + 1);
+    end;
     C.Font.Style := [fsBold];
     C.Font.Color := TColor(BlendColorRGB(ColorToRGB(clWindow), ColorToRGB(clWindowText), 0.55));
     C.TextRect(ARect, ARect.Left + FEm div 2, ARect.Top, UTF8UpperCase(P.Caption), TS);

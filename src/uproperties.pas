@@ -2,7 +2,7 @@ unit uProperties;
 
 { The Properties dialog. Each tab is a registered class, so new tabs plug in
   without touching the dialog: the fix for Nautilus losing its Digests and
-  Sharing tabs. Built-in tabs: General, Hashes, Permissions, Sharing. }
+  Sharing tabs. Built-in tabs: General, Hashes, Permissions, Open With, Sharing. }
 
 {$mode objfpc}{$H+}
 {$codepage utf8}
@@ -40,10 +40,71 @@ type
 procedure RegisterPropTab(AClass: TPropTabClass);
 procedure ShowProperties(const APath: string);
 
+{$IFDEF UNIX}
+{ "Allow launching", as Nautilus has it: execute permission for whoever may
+  read the file. LaunchCandidate says whether a file looks like a program
+  (already executable, a #! script, an ELF binary, an AppImage, a .sh or .run
+  file), so the right-click menu offers the toggle only where it makes sense. }
+function LaunchCandidate(const APath: string): Boolean;
+function LaunchAllowed(const APath: string): Boolean;
+function SetLaunchAllowed(const APath: string; AAllow: Boolean): Boolean;
+{$ENDIF}
+
 implementation
 
 var
   TabClasses: TList = nil;
+
+{$IFDEF UNIX}
+function LaunchModeBits(AMode: TMode; AAllow: Boolean): TMode;
+begin
+  if AAllow then
+    // Execute wherever there is read, and always for the owner.
+    Result := AMode or ((AMode and &444) shr 2) or &100
+  else
+    Result := AMode and not TMode(&111);
+end;
+
+function LaunchAllowed(const APath: string): Boolean;
+var
+  St: Stat;
+begin
+  Result := (FpStat(APath, St) = 0) and fpS_ISREG(St.st_mode)
+    and ((St.st_mode and &100) <> 0);
+end;
+
+function SetLaunchAllowed(const APath: string; AAllow: Boolean): Boolean;
+var
+  St: Stat;
+begin
+  Result := (FpStat(APath, St) = 0)
+    and (FpChmod(APath, LaunchModeBits(St.st_mode, AAllow) and &7777) = 0);
+end;
+
+function LaunchCandidate(const APath: string): Boolean;
+var
+  St: Stat;
+  H: THandle;
+  Magic: array[0..3] of Char;
+  Ext: string;
+begin
+  Result := False;
+  if (FpStat(APath, St) <> 0) or not fpS_ISREG(St.st_mode) then Exit;
+  if (St.st_mode and &111) <> 0 then Exit(True);
+  Ext := LowerCase(ExtractFileExt(APath));
+  if (Ext = '.appimage') or (Ext = '.sh') or (Ext = '.run') then Exit(True);
+  H := FileOpen(APath, fmOpenRead or fmShareDenyNone);
+  if H = THandle(-1) then Exit;
+  try
+    FillChar(Magic, SizeOf(Magic), 0);
+    if FileRead(H, Magic, 4) >= 2 then
+      Result := ((Magic[0] = '#') and (Magic[1] = '!'))
+        or ((Magic[0] = #127) and (Magic[1] = 'E') and (Magic[2] = 'L') and (Magic[3] = 'F'));
+  finally
+    FileClose(H);
+  end;
+end;
+{$ENDIF}
 
 procedure RegisterPropTab(AClass: TPropTabClass);
 begin
@@ -300,13 +361,16 @@ type
     FBar: TProgressBar;
     FCancel, FCompare: TButton;
     FEdits: array[THashAlgo] of TEdit;
-    FStarted: Boolean;
+    FInput: TEdit;
+    FReady, FStarted: Boolean;
     FStatus: TLabel;
     FThread: THashThread;
     FTimer: TTimer;
     FTotal: Int64;
     procedure CancelClick(Sender: TObject);
     procedure CompareClick(Sender: TObject);
+    procedure InputChange(Sender: TObject);
+    procedure RunCompare;
     procedure Start;
     procedure Tick(Sender: TObject);
 
@@ -363,6 +427,14 @@ begin
     FEdits[A].SetBounds(FEm + LW, Y, VW, Round(FEm * 1.8));
     Inc(Y, Round(FEm * 2.2));
   end;
+  AddLabel('Check', FEm, Y, LW, True);
+  FInput := TEdit.Create(FSheet);
+  FInput.Parent := FSheet;
+  FInput.Font.Name := 'Monospace';
+  FInput.TextHint := 'Paste a published checksum here';
+  FInput.OnChange := @InputChange;
+  FInput.SetBounds(FEm + LW, Y, VW, Round(FEm * 1.8));
+  Inc(Y, Round(FEm * 2.4));
   FBar := TProgressBar.Create(FSheet);
   FBar.Parent := FSheet;
   FBar.Max := 1000;
@@ -392,28 +464,73 @@ begin
 end;
 
 procedure THashTab.CompareClick(Sender: TObject);
-var
-  Clip: string;
-  A: THashAlgo;
-  Found: Boolean;
-  I: Integer;
 begin
-  Clip := LowerCase(Trim(Clipboard.AsText));
-  // Accept "hash  filename" lines as produced by sha256sum and friends.
-  I := Pos(' ', Clip);
-  if I > 0 then Clip := Copy(Clip, 1, I - 1);
+  // Line breaks become spaces so a whole SHA256SUMS file fits the one-line
+  // field; setting the text runs the comparison through InputChange.
+  FInput.Text := Trim(StringReplace(StringReplace(Clipboard.AsText,
+    #13, ' ', [rfReplaceAll]), #10, ' ', [rfReplaceAll]));
+  RunCompare;
+end;
+
+procedure THashTab.InputChange(Sender: TObject);
+begin
+  RunCompare;
+end;
+
+{ Every hexadecimal word in the text is a candidate, so all the usual checksum
+  formats work without being told which one: a bare hash, GNU "hash  file" or
+  "hash *file" with spaces or tabs, BSD "SHA256 (file) = hash", and a whole
+  SUMS file with one line per file. }
+procedure THashTab.RunCompare;
+const
+  Seps = [' ', #9, #10, #13, '=', '(', ')', '*', ',', ';', ':'];
+var
+  Text, Tok: string;
+  A, Hit: THashAlgo;
+  Found: Boolean;
+  I, J: Integer;
+begin
+  if not FReady then Exit;
+  Text := LowerCase(FInput.Text);
   Found := False;
+  Hit := Low(THashAlgo);
+  I := 1;
+  while (I <= Length(Text)) and not Found do
+  begin
+    while (I <= Length(Text)) and (Text[I] in Seps) do Inc(I);
+    J := I;
+    while (J <= Length(Text)) and not (Text[J] in Seps) do Inc(J);
+    Tok := Copy(Text, I, J - I);
+    I := J;
+    if Tok = '' then Continue;
+    for A := Low(THashAlgo) to High(THashAlgo) do
+      if Tok = FEdits[A].Text then
+      begin
+        Hit := A;
+        Found := True;
+        Break;
+      end;
+  end;
   for A := Low(THashAlgo) to High(THashAlgo) do
-    if (Clip <> '') and (FEdits[A].Text = Clip) then
-    begin
-      FEdits[A].Color := TColor($B0F0B0);
-      FStatus.Caption := 'Match: the clipboard holds this file''s ' + HashAlgoNames[A] + '.';
-      Found := True;
-    end
+    if Found and (A = Hit) then
+      FEdits[A].Color := TColor($B0F0B0)
     else
       FEdits[A].Color := clDefault;
-  if not Found then
-    FStatus.Caption := 'No match: the clipboard does not hold any of these hashes.';
+  if Trim(Text) = '' then
+  begin
+    FInput.Color := clDefault;
+    FStatus.Caption := 'Done. Paste a published checksum into Check, or use Compare with clipboard.';
+  end
+  else if Found then
+  begin
+    FInput.Color := TColor($B0F0B0);
+    FStatus.Caption := 'Match: this is the file''s ' + HashAlgoNames[Hit] + '.';
+  end
+  else
+  begin
+    FInput.Color := TColor($B0B0F0);
+    FStatus.Caption := 'No match: none of these hashes appears in the text.';
+  end;
 end;
 
 procedure THashTab.Shutdown;
@@ -454,8 +571,9 @@ begin
     for A := Low(THashAlgo) to High(THashAlgo) do
       FEdits[A].Text := FThread.Hasher.Digest(A);
     FBar.Position := FBar.Max;
-    FStatus.Caption := 'Done. Copy a published checksum, then Compare with clipboard.';
     FCompare.Enabled := True;
+    FReady := True;
+    RunCompare;  // sets the status, and checks anything pasted while hashing
   end
   else if FThread.Terminated then
     FStatus.Caption := 'Cancelled.'
@@ -475,10 +593,13 @@ type
   TPermTab = class(TPropTab)
   private
     FChecks: array[0..8] of TCheckBox;
+    FLaunch: TCheckBox;
     FMode: TMode;
     FOctal: TLabel;
+    FSyncing: Boolean;
     procedure ApplyClick(Sender: TObject);
     procedure CheckChange(Sender: TObject);
+    procedure LaunchChange(Sender: TObject);
     function CurrentBits: TMode;
 
   public
@@ -539,6 +660,17 @@ begin
     end;
     Inc(Y, Round(FEm * 2));
   end;
+  if not FIsDir then
+  begin
+    // Applies at once: Execute wherever Read is allowed, or no Execute at all.
+    FLaunch := TCheckBox.Create(FSheet);
+    FLaunch.Parent := FSheet;
+    FLaunch.Caption := 'Allow launching this file as a program';
+    FLaunch.Enabled := Mine;
+    FLaunch.OnChange := @LaunchChange;
+    FLaunch.SetBounds(FEm, Y + FEm div 2, 36 * FEm, Round(FEm * 1.8));
+    Inc(Y, Round(FEm * 2.4));
+  end;
   FOctal := AddLabel('', FEm, Y + FEm div 2, 30 * FEm);
   CheckChange(nil);
   Btn := TButton.Create(FSheet);
@@ -551,8 +683,43 @@ begin
     AddLabel('Only the owner can change permissions.', FEm + 9 * FEm, Y + FEm * 3, 30 * FEm);
 end;
 
+procedure TPermTab.LaunchChange(Sender: TObject);
+var
+  Bits: TMode;
+  I: Integer;
+begin
+  if FSyncing then Exit;
+  // Saved at once, as in Nautilus. Only the Execute column changes on screen,
+  // so other ticks not yet applied stay pending for Apply.
+  Bits := LaunchModeBits(FMode, FLaunch.Checked);
+  FSyncing := True;
+  try
+    if FpChmod(FPath, Bits and &7777) <> 0 then
+    begin
+      FLaunch.Checked := not FLaunch.Checked;
+      MessageDlg('Could not change permissions: ' + SysErrorMessage(fpgeterrno), mtError, [mbOK], 0);
+      Exit;
+    end;
+    FMode := Bits;
+    for I := 0 to 2 do
+      FChecks[I * 3 + 2].Checked := (Bits and (1 shl (6 - I * 3))) <> 0;
+  finally
+    FSyncing := False;
+  end;
+  CheckChange(nil);
+end;
+
 procedure TPermTab.CheckChange(Sender: TObject);
 begin
+  if (FLaunch <> nil) and not FSyncing then
+  begin
+    FSyncing := True;
+    try
+      FLaunch.Checked := FChecks[2].Checked;  // owner Execute
+    finally
+      FSyncing := False;
+    end;
+  end;
   FOctal.Caption := 'Mode: ' + ModeString(CurrentBits) + '   (' + OctStr(CurrentBits and &777, 3) + ')';
 end;
 
@@ -568,6 +735,264 @@ end;
 class function TPermTab.Title: string;
 begin
   Result := 'Permissions';
+end;
+
+{ ---------- Open With ---------- }
+
+{ The applications come from GIO ("gio mime"), the same list Nautilus and
+  xdg-open use, so subclasses work: a Pascal source also lists the apps
+  registered for text/plain. Set as default writes ~/.config/mimeapps.list. }
+
+type
+  TOpenWithTab = class(TPropTab)
+  private
+    FApps: TListBox;
+    FDefault: string;          // desktop id of the default app
+    FDefaultLabel: TLabel;
+    FFilled: Boolean;
+    FIds, FFiles: TStringList; // parallel to FApps.Items
+    FMime: string;
+    FOpenBtn, FDefaultBtn: TButton;
+    FStatus: TLabel;
+    procedure DefaultClick(Sender: TObject);
+    procedure Fill;
+    procedure OpenClick(Sender: TObject);
+    procedure SelChange(Sender: TObject; User: Boolean);
+
+  public
+    class function Applies(const APath: string; AIsDir: Boolean): Boolean; override;
+    class function Title: string; override;
+    destructor Destroy; override;
+    procedure Activated; override;
+    procedure Build; override;
+  end;
+
+{ The Name= of a desktop file's [Desktop Entry] group. }
+function DesktopName(const AFile, AFallback: string): string;
+var
+  F: TStringList;
+  I: Integer;
+  InEntry: Boolean;
+begin
+  Result := AFallback;
+  F := TStringList.Create;
+  try
+    try
+      F.LoadFromFile(AFile);
+    except
+      Exit;
+    end;
+    InEntry := False;
+    for I := 0 to F.Count - 1 do
+      if Copy(F[I], 1, 1) = '[' then
+        InEntry := Trim(F[I]) = '[Desktop Entry]'
+      else if InEntry and (Copy(F[I], 1, 5) = 'Name=') then
+        Exit(Trim(Copy(F[I], 6, MaxInt)));
+  finally
+    F.Free;
+  end;
+end;
+
+{ Finds a desktop id in the applications folders ("a-b.desktop" may also be
+  a/b.desktop); '' when it is not installed. }
+function FindDesktopFile(const AId: string): string;
+var
+  Dirs: TStringList;
+  D, S, Sub: string;
+  I, P: Integer;
+begin
+  Result := '';
+  Dirs := TStringList.Create;
+  try
+    S := GetEnvironmentVariable('XDG_DATA_HOME');
+    if S = '' then S := GetEnvironmentVariable('HOME') + '/.local/share';
+    Dirs.Add(S);
+    S := GetEnvironmentVariable('XDG_DATA_DIRS');
+    if S = '' then S := '/usr/local/share:/usr/share';
+    while S <> '' do
+    begin
+      P := Pos(':', S);
+      if P = 0 then P := Length(S) + 1;
+      if P > 1 then Dirs.Add(Copy(S, 1, P - 1));
+      Delete(S, 1, P);
+    end;
+    P := Pos('-', AId);
+    if P > 0 then
+      Sub := Copy(AId, 1, P - 1) + '/' + Copy(AId, P + 1, MaxInt)
+    else
+      Sub := '';
+    for I := 0 to Dirs.Count - 1 do
+    begin
+      D := ExcludeTrailingPathDelimiter(Dirs[I]) + '/applications/';
+      if FileExists(D + AId) then Exit(D + AId);
+      if (Sub <> '') and FileExists(D + Sub) then Exit(D + Sub);
+    end;
+  finally
+    Dirs.Free;
+  end;
+end;
+
+{ The file's content type as GIO sees it (by name and by content), falling
+  back to the shared-mime-info globs. }
+function ContentTypeOf(const APath: string): string;
+var
+  Output: string;
+  P: Integer;
+begin
+  Result := '';
+  if RunCapture('gio', ['info', '-a', 'standard::content-type', APath], Output, False) = 0 then
+  begin
+    P := Pos('standard::content-type:', Output);
+    if P > 0 then
+    begin
+      Result := Copy(Output, P + Length('standard::content-type:'), MaxInt);
+      P := Pos(#10, Result);
+      if P > 0 then SetLength(Result, P - 1);
+      Result := Trim(Result);
+    end;
+  end;
+  if Result = '' then Result := MimeTypeForName(ExtractFileName(APath));
+end;
+
+class function TOpenWithTab.Applies(const APath: string; AIsDir: Boolean): Boolean;
+begin
+  Result := not AIsDir;
+end;
+
+class function TOpenWithTab.Title: string;
+begin
+  Result := 'Open With';
+end;
+
+destructor TOpenWithTab.Destroy;
+begin
+  FIds.Free;
+  FFiles.Free;
+  inherited Destroy;
+end;
+
+procedure TOpenWithTab.Activated;
+begin
+  if not FFilled then Fill;
+end;
+
+procedure TOpenWithTab.Build;
+var
+  W: Integer;
+begin
+  FIds := TStringList.Create;
+  FFiles := TStringList.Create;
+  W := 50 * FEm;
+  FDefaultLabel := AddLabel('', FEm, FEm, W);
+  FApps := TListBox.Create(FSheet);
+  FApps.Parent := FSheet;
+  FApps.OnSelectionChange := @SelChange;
+  FApps.OnDblClick := @OpenClick;
+  FApps.SetBounds(FEm, Round(FEm * 3.2), W, 14 * FEm);
+  FOpenBtn := TButton.Create(FSheet);
+  FOpenBtn.Parent := FSheet;
+  FOpenBtn.Caption := 'Open';
+  FOpenBtn.Enabled := False;
+  FOpenBtn.OnClick := @OpenClick;
+  FOpenBtn.SetBounds(FEm, Round(FEm * 17.8), 8 * FEm, Round(FEm * 2));
+  FDefaultBtn := TButton.Create(FSheet);
+  FDefaultBtn.Parent := FSheet;
+  FDefaultBtn.Caption := 'Set as default';
+  FDefaultBtn.Enabled := False;
+  FDefaultBtn.OnClick := @DefaultClick;
+  FDefaultBtn.SetBounds(FEm + 9 * FEm, Round(FEm * 17.8), 12 * FEm, Round(FEm * 2));
+  FStatus := AddLabel('', FEm, Round(FEm * 20.4), W);
+end;
+
+procedure TOpenWithTab.Fill;
+var
+  Output, Line, Id, F, Keep: string;
+  Lines: TStringList;
+  I: Integer;
+begin
+  FFilled := True;
+  Keep := '';
+  if FApps.ItemIndex >= 0 then Keep := FIds[FApps.ItemIndex];
+  FMime := ContentTypeOf(FPath);
+  FApps.Items.Clear;
+  FIds.Clear;
+  FFiles.Clear;
+  if FMime = '' then
+  begin
+    FDefaultLabel.Caption := 'The type of this file is unknown.';
+    Exit;
+  end;
+  FDefault := '';
+  if RunCapture('xdg-mime', ['query', 'default', FMime], Output, False) = 0 then
+    FDefault := Trim(Output);
+  Lines := TStringList.Create;
+  try
+    // Indented lines are desktop ids: the registered list, then the
+    // recommended one (the headings are translated, so they are skipped).
+    if RunCapture('gio', ['mime', FMime], Output, False) = 0 then
+      Lines.Text := Output;
+    if FDefault <> '' then Lines.Insert(0, #9 + FDefault);
+    for I := 0 to Lines.Count - 1 do
+    begin
+      Line := Lines[I];
+      if (Line = '') or not (Line[1] in [#9, ' ']) then Continue;
+      Id := Trim(Line);
+      if (Id = '') or (FIds.IndexOf(Id) >= 0) then Continue;
+      F := FindDesktopFile(Id);
+      if F = '' then Continue;
+      FIds.Add(Id);
+      FFiles.Add(F);
+      if Id = FDefault then
+        FApps.Items.Add(DesktopName(F, Id) + '   (default)')
+      else
+        FApps.Items.Add(DesktopName(F, Id));
+    end;
+  finally
+    Lines.Free;
+  end;
+  if FDefault <> '' then
+    FDefaultLabel.Caption := 'Type: ' + FMime + '     Default: ' +
+      DesktopName(FindDesktopFile(FDefault), FDefault)
+  else
+    FDefaultLabel.Caption := 'Type: ' + FMime + '     No default application';
+  if FApps.Items.Count = 0 then
+    FStatus.Caption := 'No installed application says it opens this type.'
+  else
+    FStatus.Caption := 'Double-click an application to open the file with it.';
+  if Keep <> '' then FApps.ItemIndex := FIds.IndexOf(Keep);
+  SelChange(nil, False);
+end;
+
+procedure TOpenWithTab.SelChange(Sender: TObject; User: Boolean);
+var
+  Sel: Boolean;
+begin
+  Sel := FApps.ItemIndex >= 0;
+  FOpenBtn.Enabled := Sel;
+  FDefaultBtn.Enabled := Sel and (FIds[FApps.ItemIndex] <> FDefault);
+end;
+
+procedure TOpenWithTab.OpenClick(Sender: TObject);
+begin
+  if FApps.ItemIndex < 0 then Exit;
+  LaunchDetached('gio', ['launch', FFiles[FApps.ItemIndex], FPath]);
+  FStatus.Caption := 'Opened with ' + FApps.Items[FApps.ItemIndex] + '.';
+end;
+
+procedure TOpenWithTab.DefaultClick(Sender: TObject);
+var
+  Output, Id: string;
+begin
+  if FApps.ItemIndex < 0 then Exit;
+  Id := FIds[FApps.ItemIndex];
+  if RunCapture('xdg-mime', ['default', Id, FMime], Output) <> 0 then
+  begin
+    MessageDlg('Could not set the default application: ' + Trim(Output), mtError, [mbOK], 0);
+    Exit;
+  end;
+  Fill;
+  FStatus.Caption := 'Files of type ' + FMime + ' now open with ' +
+    DesktopName(FFiles[FIds.IndexOf(Id)], Id) + '.';
 end;
 
 { ---------- Sharing (Samba usershares) ---------- }
@@ -922,6 +1347,7 @@ initialization
   RegisterPropTab(THashTab);
   {$IFDEF UNIX}
   RegisterPropTab(TPermTab);
+  RegisterPropTab(TOpenWithTab);
   RegisterPropTab(TShareTab);
   {$ELSE}
   RegisterPropTab(TAttrTab);
