@@ -196,6 +196,8 @@ type
     procedure QueueCopy(APaths: TStrings; const ADest: string; AMove: Boolean;
       AUndoJob: Boolean = False);
     procedure ActUndo(Sender: TObject);
+    procedure ActDuplicate(Sender: TObject);
+    procedure ActMakeLink(Sender: TObject);
     procedure PushUndo(AKind: TUndoKind; const ATitle: string; APairs: TStrings); overload;
     procedure PushUndo(AKind: TUndoKind; const ATitle, A, B: string); overload;
     procedure RebuildPlaces;
@@ -934,6 +936,118 @@ begin
   FUndo.Push(S);
 end;
 
+{ "name (copy).ext", then "name (copy 2).ext" …: a free name in ADir. }
+function CopyName(const ADir, AName: string; AIsDir: Boolean): string;
+var
+  Base, Ext, Tag: string;
+  K: Integer;
+begin
+  if AIsDir then
+  begin
+    Base := AName;
+    Ext := '';
+  end
+  else
+    SplitExt(AName, Base, Ext);
+  if Ext <> '' then Ext := '.' + Ext;
+  K := 1;
+  repeat
+    if K = 1 then Tag := ' (copy)' else Tag := Format(' (copy %d)', [K]);
+    Result := Base + Tag + Ext;
+    Inc(K);
+  until not PathExistsL(CombinePath(ADir, Result));
+end;
+
+{ Copies the selected items beside themselves, as "name (copy)", with the
+  usual verified copy (so Ctrl+Z sends the copies to the Trash). }
+procedure TMainForm.ActDuplicate(Sender: TObject);
+var
+  Items: TList;
+  J: TCopyJob;
+  It: TFileItem;
+  I: Integer;
+begin
+  if FCtxPane = nil then FCtxPane := ActivePane;
+  if FCtxPane.InTrash then Exit;
+  Items := FCtxPane.SelectedItems;
+  try
+    if Items.Count = 0 then Exit;
+    J := TCopyJob.Create;
+    for I := 0 to Items.Count - 1 do
+    begin
+      It := TFileItem(Items[I]);
+      J.Sources.Add(FCtxPane.PathOf(It));
+      J.TargetNames.Add(CopyName(FCtxPane.Dir, It.Name, It.IsDir));
+    end;
+    J.DestDir := NormalizeDir(FCtxPane.Dir);
+    J.Verify := Settings.VerifyCopies;
+    if Items.Count = 1 then
+      J.Title := 'Duplicate ' + TFileItem(Items[0]).Name
+    else
+      J.Title := Format('Duplicate %d items', [Items.Count]);
+    J.DevKey := StatDev(J.DestDir);
+    J.ResultDir := J.DestDir;
+    J.ResultName := J.TargetNames[0];
+    J.OnFinished := @JobFinished;
+    J.OnConflict := @JobConflict;
+    Jobs.Add(J);
+  finally
+    Items.Free;
+  end;
+end;
+
+{ Symbolic links to the selected items: Tag 0 here, as "Link to name";
+  Tag 1 in the other pane, under the item's own name. }
+procedure TMainForm.ActMakeLink(Sender: TObject);
+var
+  Items: TList;
+  It: TFileItem;
+  Dir, Link, Target, Errs: string;
+  Made: TStringList;
+  I: Integer;
+begin
+  if FCtxPane = nil then FCtxPane := ActivePane;
+  if (Sender <> nil) and (TMenuItem(Sender).Tag = 1) then
+    Dir := OtherPane.Dir
+  else
+    Dir := FCtxPane.Dir;
+  Items := FCtxPane.SelectedItems;
+  Made := TStringList.Create;
+  Errs := '';
+  try
+    for I := 0 to Items.Count - 1 do
+    begin
+      It := TFileItem(Items[I]);
+      Target := FCtxPane.PathOf(It);
+      if SamePath(Dir, FCtxPane.Dir) then
+        Link := UniqueName(Dir, 'Link to ' + It.Name)
+      else
+        Link := UniqueName(Dir, It.Name);
+      if MakeLink(Target, Link, It.IsDir) then
+        Made.Add(Link + '=')
+      else
+        Errs := Errs + It.Name + ': ' + LastErrorText + LineEnding;
+    end;
+    if Made.Count = 1 then
+      PushUndo(ukCreate, 'Make link "' + ExtractFileName(Made.Names[0]) + '"', Made)
+    else if Made.Count > 1 then
+      PushUndo(ukCreate, Format('Make %d links', [Made.Count]), Made);
+    RefreshPanesFor(Dir);
+    if Made.Count > 0 then
+    begin
+      if SamePath(ActivePane.Dir, Dir) then
+        ActivePane.SelectName(ExtractFileName(Made.Names[Made.Count - 1]));
+      FStatusLabel.Caption := Format('Made %d link(s) in %s', [Made.Count, Dir]);
+    end;
+    if Errs <> '' then
+      MessageDlg('Some links could not be made:' + LineEnding + LineEnding + Errs,
+        mtWarning, [mbOK], 0);
+  finally
+    Made.Free;
+    Items.Free;
+  end;
+end;
+
 procedure TMainForm.ActUndo(Sender: TObject);
 var
   Step: TUndoStep;
@@ -1185,6 +1299,7 @@ begin
     SL.Add('Num *            invert selection');
     SL.Add('Ctrl+F           filter this folder (Esc clears it)');
     SL.Add('Ctrl+Z           undo the last rename, move, copy, trash or new item');
+    SL.Add('Ctrl+Shift+D     duplicate (name (copy).ext beside it)');
     SL.Add('Space            folder size');
     SL.Add('type letters     jump to matching name');
     SL.Add('F2               rename (again: whole name)');
@@ -1968,7 +2083,9 @@ begin
       else if Shift = [ssCtrl, ssShift] then begin ActCopyPath(nil); Key := 0; end;
     VK_X: if Shift = [ssCtrl] then begin ActClipCut(nil); Key := 0; end;
     VK_V: if Shift = [ssCtrl] then begin ActPaste(nil); Key := 0; end;
-    VK_D: if Shift = [ssCtrl] then begin ActBookmark(nil); Key := 0; end;
+    VK_D:
+      if Shift = [ssCtrl] then begin ActBookmark(nil); Key := 0; end
+      else if Shift = [ssCtrl, ssShift] then begin ActDuplicate(nil); Key := 0; end;
     VK_R: if Shift = [ssCtrl] then begin ActivePane.Reload; Key := 0; end;
     VK_T: if Shift = [ssCtrl] then begin ActNewTab(nil); Key := 0; end;
     VK_W: if Shift = [ssCtrl] then begin ActCloseTab(nil); Key := 0; end;
@@ -2412,6 +2529,13 @@ begin
     AddItem(FCtxMenu.Items, 'Move to other pane…', @ActMoveOther, 'F6');
     AddItem(FCtxMenu.Items, 'Copy', @ActClipCopy, 'Ctrl+C');
     AddItem(FCtxMenu.Items, 'Cut', @ActClipCut, 'Ctrl+X');
+    if not APane.InTrash then
+    begin
+      AddItem(FCtxMenu.Items, 'Duplicate', @ActDuplicate, 'Ctrl+Shift+D');
+      AddItem(FCtxMenu.Items, 'Make link here', @ActMakeLink, '', 0);
+      if FDualEffective and not SamePath(OtherPane.Dir, APane.Dir) then
+        AddItem(FCtxMenu.Items, 'Make link in other pane', @ActMakeLink, '', 1);
+    end;
     if Single then
       AddItem(FCtxMenu.Items, 'Rename…', @ActRename, 'F2');
     if not APane.InTrash then

@@ -168,8 +168,10 @@ Useful `settings.ini` switches in `[Behaviour]`: `TerminalCommand`,
   taken again), Empty Trash (also on the sidebar's Trash), Delete permanently.
   The sidebar shows Trash in bold while it holds anything. Drive trashes
   (`.Trash-<uid>`) work the same when opened.
-- Undo (Ctrl+Z, up to 50 steps): rename, move and drag-moves go back; copies
-  and new folders or documents go to the Trash; Move to Trash is restored.
+- Duplicate (Ctrl+Shift+D): "name (copy).ext" beside the original, by the
+  usual verified copy. Make link here ("Link to name") or in the other pane.
+- Undo (Ctrl+Z, up to 50 steps): rename, move and drag-moves go back; copies,
+  duplicates, links and new folders or documents go to the Trash; Move to Trash is restored.
   Each step checks that nothing has taken the item's old place first, so undo
   never overwrites. Permanent deletes cannot be undone.
 - Drives in the sidebar: Unmount, and Eject for removable disks (with `gio`,

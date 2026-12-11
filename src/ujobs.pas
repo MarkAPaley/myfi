@@ -89,6 +89,9 @@ type
       undo cannot give back what they replaced. }
     Results: TStringList;
     Sources: TStringList;
+    { Optional, one per source: the name each gets in DestDir. With these a
+      copy may go into its own folder (Duplicate). }
+    TargetNames: TStringList;
     UndoJob: Boolean;                // run by Undo: not itself recorded
     Verify: Boolean;
     constructor Create;
@@ -310,6 +313,7 @@ constructor TCopyJob.Create;
 begin
   inherited Create;
   Sources := TStringList.Create;
+  TargetNames := TStringList.Create;
   Results := TStringList.Create;
   MovedFrom := TStringList.Create;
   MovedFrom.Sorted := True;
@@ -605,12 +609,15 @@ begin
         AddError('Cannot copy a folder into itself: ' + Sources[I]);
         Continue;
       end;
-      if SamePath(ExtractFileDir(Sources[I]), DestDir) then
+      if SamePath(ExtractFileDir(Sources[I]), DestDir) and (TargetNames.Count = 0) then
       begin
         AddError('Source and destination are the same folder: ' + Sources[I]);
         Continue;
       end;
-      Top.Add(Sources[I]);
+      if TargetNames.Count = Sources.Count then
+        Top.AddObject(Sources[I], TObject(PtrInt(I)))
+      else
+        Top.AddObject(Sources[I], TObject(PtrInt(-1)));
     end;
 
     // Fast path: a move within one device is just a rename.
@@ -645,7 +652,10 @@ begin
 
     // Everything else is copied (and for moves, deleted after verifying).
     for I := 0 to Top.Count - 1 do
-      Enumerate(Top[I], CombinePath(DestDir, ExtractFileName(NormalizeDir(Top[I]))));
+      if PtrInt(Top.Objects[I]) >= 0 then
+        Enumerate(Top[I], CombinePath(DestDir, TargetNames[PtrInt(Top.Objects[I])]))
+      else
+        Enumerate(Top[I], CombinePath(DestDir, ExtractFileName(NormalizeDir(Top[I]))));
     if CancelRequested then Exit;
 
     for I := 0 to PlanCount - 1 do
@@ -767,6 +777,7 @@ end;
 destructor TCopyJob.Destroy;
 begin
   Sources.Free;
+  TargetNames.Free;
   Results.Free;
   MovedFrom.Free;
   inherited Destroy;
