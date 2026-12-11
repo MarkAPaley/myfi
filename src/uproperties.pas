@@ -38,7 +38,8 @@ type
   TPropTabClass = class of TPropTab;
 
 procedure RegisterPropTab(AClass: TPropTabClass);
-procedure ShowProperties(const APath: string);
+{ ATab, if given, is the title of the tab to open on (e.g. 'Open With'). }
+procedure ShowProperties(const APath: string; const ATab: string = '');
 
 {$IFDEF UNIX}
 { "Allow launching", as Nautilus has it: execute permission for whoever may
@@ -48,6 +49,15 @@ procedure ShowProperties(const APath: string);
 function LaunchCandidate(const APath: string): Boolean;
 function LaunchAllowed(const APath: string): Boolean;
 function SetLaunchAllowed(const APath: string; AAllow: Boolean): Boolean;
+
+{ The applications that can open APath, from GIO ("gio mime"), the same list
+  Nautilus and xdg-open use, so subclasses count: a Pascal source also lists
+  the apps for text/plain. The default comes first. AIds holds desktop ids,
+  AFiles their desktop files, ANames their display names. }
+procedure ListOpenWithApps(const APath: string; out AMime, ADefault: string;
+  AIds, AFiles, ANames: TStrings);
+{ Opens APath with the application of a desktop file, detached. }
+procedure OpenWithApp(const ADesktopFile, APath: string);
 {$ENDIF}
 
 implementation
@@ -739,9 +749,8 @@ end;
 
 { ---------- Open With ---------- }
 
-{ The applications come from GIO ("gio mime"), the same list Nautilus and
-  xdg-open use, so subclasses work: a Pascal source also lists the apps
-  registered for text/plain. Set as default writes ~/.config/mimeapps.list. }
+{ Lists the apps of ListOpenWithApps. Set as default writes the user's
+  mimeapps.list through xdg-mime. }
 
 type
   TOpenWithTab = class(TPropTab)
@@ -854,6 +863,49 @@ begin
   if Result = '' then Result := MimeTypeForName(ExtractFileName(APath));
 end;
 
+procedure ListOpenWithApps(const APath: string; out AMime, ADefault: string;
+  AIds, AFiles, ANames: TStrings);
+var
+  Output, Id, F: string;
+  Lines: TStringList;
+  I: Integer;
+begin
+  AIds.Clear;
+  AFiles.Clear;
+  ANames.Clear;
+  ADefault := '';
+  AMime := ContentTypeOf(APath);
+  if AMime = '' then Exit;
+  if RunCapture('xdg-mime', ['query', 'default', AMime], Output, False) = 0 then
+    ADefault := Trim(Output);
+  Lines := TStringList.Create;
+  try
+    // Indented lines are desktop ids: the registered list, then the
+    // recommended one (the headings are translated, so they are skipped).
+    if RunCapture('gio', ['mime', AMime], Output, False) = 0 then
+      Lines.Text := Output;
+    if ADefault <> '' then Lines.Insert(0, #9 + ADefault);
+    for I := 0 to Lines.Count - 1 do
+    begin
+      if (Lines[I] = '') or not (Lines[I][1] in [#9, ' ']) then Continue;
+      Id := Trim(Lines[I]);
+      if (Id = '') or (AIds.IndexOf(Id) >= 0) then Continue;
+      F := FindDesktopFile(Id);
+      if F = '' then Continue;
+      AIds.Add(Id);
+      AFiles.Add(F);
+      ANames.Add(DesktopName(F, Id));
+    end;
+  finally
+    Lines.Free;
+  end;
+end;
+
+procedure OpenWithApp(const ADesktopFile, APath: string);
+begin
+  LaunchDetached('gio', ['launch', ADesktopFile, APath]);
+end;
+
 class function TOpenWithTab.Applies(const APath: string; AIsDir: Boolean): Boolean;
 begin
   Result := not AIsDir;
@@ -906,51 +958,28 @@ end;
 
 procedure TOpenWithTab.Fill;
 var
-  Output, Line, Id, F, Keep: string;
-  Lines: TStringList;
+  Names: TStringList;
+  Keep: string;
   I: Integer;
 begin
   FFilled := True;
   Keep := '';
   if FApps.ItemIndex >= 0 then Keep := FIds[FApps.ItemIndex];
-  FMime := ContentTypeOf(FPath);
   FApps.Items.Clear;
-  FIds.Clear;
-  FFiles.Clear;
-  if FMime = '' then
-  begin
-    FDefaultLabel.Caption := 'The type of this file is unknown.';
-    Exit;
-  end;
-  FDefault := '';
-  if RunCapture('xdg-mime', ['query', 'default', FMime], Output, False) = 0 then
-    FDefault := Trim(Output);
-  Lines := TStringList.Create;
+  Names := TStringList.Create;
   try
-    // Indented lines are desktop ids: the registered list, then the
-    // recommended one (the headings are translated, so they are skipped).
-    if RunCapture('gio', ['mime', FMime], Output, False) = 0 then
-      Lines.Text := Output;
-    if FDefault <> '' then Lines.Insert(0, #9 + FDefault);
-    for I := 0 to Lines.Count - 1 do
-    begin
-      Line := Lines[I];
-      if (Line = '') or not (Line[1] in [#9, ' ']) then Continue;
-      Id := Trim(Line);
-      if (Id = '') or (FIds.IndexOf(Id) >= 0) then Continue;
-      F := FindDesktopFile(Id);
-      if F = '' then Continue;
-      FIds.Add(Id);
-      FFiles.Add(F);
-      if Id = FDefault then
-        FApps.Items.Add(DesktopName(F, Id) + '   (default)')
+    ListOpenWithApps(FPath, FMime, FDefault, FIds, FFiles, Names);
+    for I := 0 to Names.Count - 1 do
+      if FIds[I] = FDefault then
+        FApps.Items.Add(Names[I] + '   (default)')
       else
-        FApps.Items.Add(DesktopName(F, Id));
-    end;
+        FApps.Items.Add(Names[I]);
   finally
-    Lines.Free;
+    Names.Free;
   end;
-  if FDefault <> '' then
+  if FMime = '' then
+    FDefaultLabel.Caption := 'The type of this file is unknown.'
+  else if FDefault <> '' then
     FDefaultLabel.Caption := 'Type: ' + FMime + '     Default: ' +
       DesktopName(FindDesktopFile(FDefault), FDefault)
   else
@@ -975,7 +1004,7 @@ end;
 procedure TOpenWithTab.OpenClick(Sender: TObject);
 begin
   if FApps.ItemIndex < 0 then Exit;
-  LaunchDetached('gio', ['launch', FFiles[FApps.ItemIndex], FPath]);
+  OpenWithApp(FFiles[FApps.ItemIndex], FPath);
   FStatus.Caption := 'Opened with ' + FApps.Items[FApps.ItemIndex] + '.';
 end;
 
@@ -1282,7 +1311,7 @@ begin
     TPropTab(Tabs[Pages.ActivePageIndex]).Activated;
 end;
 
-procedure ShowProperties(const APath: string);
+procedure ShowProperties(const APath, ATab: string);
 var
   F: TPropForm;
   Em, I: Integer;
@@ -1328,7 +1357,10 @@ begin
     if F.Tabs.Count > 0 then
     begin
       F.Pages.ActivePageIndex := 0;
-      TPropTab(F.Tabs[0]).Activated;
+      for I := 0 to F.Pages.PageCount - 1 do
+        if (ATab <> '') and (F.Pages.Pages[I].Caption = ATab) then
+          F.Pages.ActivePageIndex := I;
+      TPropTab(F.Tabs[F.Pages.ActivePageIndex]).Activated;
     end;
     F.ShowModal;
   finally

@@ -44,6 +44,7 @@ type
     FCtxMenu, FAppMenu, FSideMenu: TPopupMenu;
     FCtxPane: TFilePane;
     FCtxTemplates: TStringList;
+    FCtxApps: TStringList;     // desktop files of the Open With submenu
     FCut: Boolean;
     FDivider: TPanel;
     FDragging: Boolean;
@@ -99,6 +100,9 @@ type
     procedure ActPaste(Sender: TObject);
     procedure ActProperties(Sender: TObject);
     procedure ActToggleLaunch(Sender: TObject);
+    procedure ActOpenWithApp(Sender: TObject);
+    procedure ActOpenWithOther(Sender: TObject);
+    procedure AddOpenWithMenu(const APath: string);
     procedure ActQuit(Sender: TObject);
     procedure ActRecent(Sender: TObject);
     procedure ActReloadConfig(Sender: TObject);
@@ -247,6 +251,7 @@ begin
   KeyPreview := True;
   FPlaces := TList.Create;
   FCtxTemplates := TStringList.Create;
+  FCtxApps := TStringList.Create;
   FBookmarks := TBookmarkList.Create;
   FBookmarks.Load;
   FClipFormat := RegisterClipboardFormat('x-special/gnome-copied-files');
@@ -693,6 +698,59 @@ end;
 begin
 end;
 {$ENDIF}
+
+{ The Open With submenu: the file's applications, default first, then a way
+  to the Properties tab where the default is set. }
+procedure TMainForm.AddOpenWithMenu(const APath: string);
+{$IFDEF UNIX}
+var
+  Sub: TMenuItem;
+  Ids, Names: TStringList;
+  Mime, Def: string;
+  I: Integer;
+begin
+  Sub := AddItem(FCtxMenu.Items, 'Open With', nil);
+  Ids := TStringList.Create;
+  Names := TStringList.Create;
+  try
+    ListOpenWithApps(APath, Mime, Def, Ids, FCtxApps, Names);
+    for I := 0 to Names.Count - 1 do
+      if Ids[I] = Def then
+        AddItem(Sub, Names[I] + '  (default)', @ActOpenWithApp, '', I)
+      else
+        AddItem(Sub, Names[I], @ActOpenWithApp, '', I);
+  finally
+    Ids.Free;
+    Names.Free;
+  end;
+  if FCtxApps.Count > 0 then AddSeparator(Sub);
+  AddItem(Sub, 'Other application / set default…', @ActOpenWithOther);
+end;
+{$ELSE}
+begin
+end;
+{$ENDIF}
+
+procedure TMainForm.ActOpenWithApp(Sender: TObject);
+{$IFDEF UNIX}
+var
+  I: Integer;
+begin
+  I := TMenuItem(Sender).Tag;
+  if (FCtxPane = nil) or (FCtxPane.CursorItem = nil) or (I < 0) or (I >= FCtxApps.Count) then Exit;
+  OpenWithApp(FCtxApps[I], FCtxPane.PathOf(FCtxPane.CursorItem));
+end;
+{$ELSE}
+begin
+end;
+{$ENDIF}
+
+procedure TMainForm.ActOpenWithOther(Sender: TObject);
+begin
+  if (FCtxPane = nil) or (FCtxPane.CursorItem = nil) then Exit;
+  ShowProperties(FCtxPane.PathOf(FCtxPane.CursorItem), 'Open With');
+  FCtxPane.CheckForChanges;
+end;
 
 procedure TMainForm.ActQuit(Sender: TObject);
 begin
@@ -1943,6 +2001,7 @@ begin
     if Single then
     begin
       AddItem(FCtxMenu.Items, 'Open', @ActOpen, 'Enter');
+      if not Item.IsDir then AddOpenWithMenu(APane.PathOf(Item));
       if Item.IsDir then
       begin
         AddItem(FCtxMenu.Items, 'Open in other pane', @ActOpenOtherPane);
@@ -2809,6 +2868,7 @@ begin
     TPlace(FPlaces[I]).Free;
   FPlaces.Free;
   FCtxTemplates.Free;
+  FCtxApps.Free;
   FBookmarks.Free;
   inherited Destroy;
 end;
