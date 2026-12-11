@@ -70,6 +70,15 @@ type
     FOnZoom: TPaneZoomEvent;
     FPathEdit: TEdit;
     FSizeGen: Integer;
+    { Empty folders anywhere below FDir, counted in the background after
+      each load: -1 until known. FEmptyAll is False when the count stopped
+      early on a very large tree. }
+    FEmptyDeep: Integer;
+    FEmptyAll: Boolean;
+    FEmptyGen: Integer;
+    FEmptyToken: ICancelToken;
+    FEmptyDir: string;          // the folder the running count is for
+    FEmptyAgain: Boolean;       // it changed meanwhile: count once more after
     FTabs: TList;
     FTabsCtl: TTabControl;
     FTypeAhead: string;
@@ -122,6 +131,8 @@ type
     SortDesc: Boolean;
     constructor CreatePane(AOwner: TComponent; AIndex: Integer);
     procedure ApplyFolderSize(AGen: Integer; const AName: string; ASize: Int64);
+    procedure ApplyEmptyCount(AGen, ACount: Integer; AComplete: Boolean);
+    procedure StartEmptyCount;
     procedure CalculateFolderSizes(AOnlyCursor: Boolean);
     procedure CheckForChanges;
     procedure ClearFilter;
@@ -130,7 +141,10 @@ type
     function DropDirAt(X, Y: Integer; ASources: TStrings): string;
     function DropRowAt(X, Y: Integer; ASources: TStrings): Integer;
     procedure ShowDropRow(ARow: Integer);
-    function EmptyFolderCount: Integer;
+    { Empty folders here and below, as "Remove empty folders here" would find
+      them; 0 while still counting. AComplete is False for a partial count. }
+    function EmptyFolderCount: Integer; overload;
+    function EmptyFolderCount(out AComplete: Boolean): Integer; overload;
     procedure FocusGrid;
     procedure FocusPath;
     procedure GoBack;
@@ -144,7 +158,9 @@ type
     procedure NewTab;
     procedure NextTab;
     function PathOf(AItem: TFileItem): string;
-    procedure Reload;
+    { Reads the folder again. ARecount: also recount the empty folders below
+      (not needed when only the sort or the filter changed). }
+    procedure Reload(ARecount: Boolean = True);
     procedure SaveTabs(ATabs: TStrings; out AActive: Integer);
     procedure SelectAll(AValue: Boolean);
     { Selects (or deselects) the names matching masks such as "*.jpg;*.png";
@@ -183,6 +199,22 @@ const
   ColTitles: array[TColId] of string = ('Name', 'Type', 'Size', 'Modified');
 
 type
+  TEmptyCountThread = class(TThread)
+  private
+    FPane: TFilePane;
+    FGen: Integer;
+    FDir: string;
+    FToken: ICancelToken;
+    FCount: Integer;
+    FComplete: Boolean;
+    procedure Post;
+  protected
+    procedure Execute; override;
+  public
+    constructor Create(APane: TFilePane; AGen: Integer; const ADir: string;
+      AToken: ICancelToken);
+  end;
+
   TSizeThread = class(TThread)
   private
     FCurName: string;
@@ -480,13 +512,54 @@ end;
 
 function TFilePane.EmptyFolderCount: Integer;
 var
-  I: Integer;
+  Complete: Boolean;
 begin
-  Result := 0;
-  // Protected folders (XDG folders, mount points, .git …) are never offered.
-  for I := 0 to FItems.Count - 1 do
-    if FItems[I].IsDir and FItems[I].EmptyTree and not FItems[I].IsLink and
-       not IsProtectedFolder(PathOf(FItems[I])) then Inc(Result);
+  Result := EmptyFolderCount(Complete);
+end;
+
+function TFilePane.EmptyFolderCount(out AComplete: Boolean): Integer;
+begin
+  AComplete := FEmptyAll;
+  Result := Max(0, FEmptyDeep);
+end;
+
+procedure TFilePane.ApplyEmptyCount(AGen, ACount: Integer; AComplete: Boolean);
+begin
+  if AGen <> FEmptyGen then Exit;   // a newer count is under way
+  FEmptyToken := nil;
+  FEmptyDeep := ACount;
+  FEmptyAll := AComplete;
+  Changed;
+  if FEmptyAgain then StartEmptyCount;
+end;
+
+{ Calls off any count still running and starts one for the folder as it is
+  now. Results from older counts are ignored. }
+procedure TFilePane.StartEmptyCount;
+begin
+  // Changes while this folder is being counted: one more count when it ends,
+  // so a busy folder (downloads arriving) never queues up walks.
+  if (FEmptyToken <> nil) and SamePath(FEmptyDir, FDir) then
+  begin
+    FEmptyAgain := True;
+    Exit;
+  end;
+  FEmptyAgain := False;
+  Inc(FEmptyGen);
+  if FEmptyToken <> nil then FEmptyToken.Cancel;
+  FEmptyToken := nil;
+  if (FDir = '') or FInTrash or NothingRemovableBelow(FDir) then
+  begin
+    FEmptyDeep := 0;
+    FEmptyAll := True;
+    Exit;
+  end;
+  // A new folder starts from nothing rather than showing the old count; a
+  // recount of the same folder keeps the last number until the new one.
+  if not SamePath(FEmptyDir, FDir) then FEmptyDeep := -1;
+  FEmptyDir := FDir;
+  FEmptyToken := TCancelToken.Create;
+  TEmptyCountThread.Create(Self, FEmptyGen, FDir, FEmptyToken);
 end;
 
 procedure TFilePane.FocusGrid;
@@ -761,7 +834,7 @@ begin
         if (SelectionCount = 0) and (FFilter <> '') then
         begin
           ClearFilter;
-          Reload;
+          Reload(False);
         end
         else
           SelectAll(False);
@@ -1033,7 +1106,7 @@ begin
   end;
   Settings.Panes[FIndex].SortCol := SortCol;
   Settings.Panes[FIndex].SortDesc := SortDesc;
-  Reload;
+  Reload(False);
 end;
 
 procedure TFilePane.HeaderKindClick(Sender: TObject);
@@ -1042,7 +1115,7 @@ begin
   SortCol := scType;
   Settings.Panes[FIndex].SortByKind := SortByKind;
   Settings.Panes[FIndex].SortCol := SortCol;
-  Reload;
+  Reload(False);
 end;
 
 procedure TFilePane.LayoutColumns;
@@ -1282,7 +1355,7 @@ begin
     Result := -1;
 end;
 
-procedure TFilePane.Reload;
+procedure TFilePane.Reload(ARecount: Boolean);
 var
   CurName, Err: string;
   Sel: TStringList;
@@ -1333,6 +1406,7 @@ begin
     end;
   end;
   FGrid.Invalidate;
+  if ARecount then StartEmptyCount;
   Changed;
 end;
 
@@ -1431,7 +1505,7 @@ end;
 procedure TFilePane.FilterChange(Sender: TObject);
 begin
   FFilter := Trim(FFilterEdit.Text);
-  Reload;
+  Reload(False);
   if FGrid.RowCount > 1 then FGrid.Row := FirstItemRow;
 end;
 
@@ -1441,7 +1515,7 @@ begin
     VK_ESCAPE:
       begin
         ClearFilter;
-        Reload;
+        Reload(False);
         FocusGrid;
         Key := 0;
       end;
@@ -1624,12 +1698,44 @@ var
   I: Integer;
 begin
   Inc(FSizeGen);
+  if FEmptyToken <> nil then FEmptyToken.Cancel;
+  FEmptyToken := nil;
   for I := 0 to FTabs.Count - 1 do
     TPaneTab(FTabs[I]).Free;
   FTabs.Free;
   FItems.Free;
   FUpItem.Free;
   inherited Destroy;
+end;
+
+{ ---------- TEmptyCountThread ---------- }
+
+const
+  EmptyCountBudget = 300000;   // entries; a bigger tree gets a partial count
+
+constructor TEmptyCountThread.Create(APane: TFilePane; AGen: Integer;
+  const ADir: string; AToken: ICancelToken);
+begin
+  FPane := APane;
+  FGen := AGen;
+  FDir := ADir;
+  FToken := AToken;
+  FreeOnTerminate := True;
+  inherited Create(False);
+end;
+
+procedure TEmptyCountThread.Execute;
+begin
+  FCount := CountEmptyTrees(FDir, FToken, EmptyCountBudget, FComplete);
+  if not FToken.Cancelled then Synchronize(@Post);
+end;
+
+procedure TEmptyCountThread.Post;
+begin
+  // The pane cancels the token before it goes away, and this runs in the
+  // main thread, so a pane that is gone is never touched.
+  if not FToken.Cancelled then
+    FPane.ApplyEmptyCount(FGen, FCount, FComplete);
 end;
 
 { ---------- TSizeThread ---------- }

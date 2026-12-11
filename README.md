@@ -191,7 +191,9 @@ Useful `settings.ini` switches in `[Behaviour]`: `TerminalCommand`,
   never overwrites. Permanent deletes cannot be undone.
 - Drives in the sidebar: Unmount, and Eject for removable disks (with `gio`,
   no root needed); panes showing the drive step out first.
-- Empty folders: shown as "empty", counted in the status bar with a
+- Empty folders: shown as "empty"; the status bar counts every removable
+  empty folder here and below (in the background, skipping `.git`, settings
+  folders and other drives; "N+" when a very large tree is cut short) with a
   one-click Remove, pruned deepest first with `rmdir`, junk files (Thumbs.db,
   desktop.ini …) sent to Trash, offered after a move empties its source.
   Protected: XDG folders (from `user-dirs.dirs`), mount points, `.git`,
@@ -236,3 +238,8 @@ Useful `settings.ini` switches in `[Behaviour]`: `TerminalCommand`,
 ## License
 
 MIT. See [LICENSE](LICENSE).
+
+myfi is provided "as is", without warranty of any kind, express or implied,
+including but not limited to the warranties of merchantability, fitness for
+a particular purpose and noninfringement. It moves, renames and deletes
+files: keep backups of anything you cannot afford to lose.

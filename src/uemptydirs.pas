@@ -33,27 +33,102 @@ function RemoveEmptyTrees(ADirs, AJunk: TStrings): TPruneResult;
 
 function TrashPaths(APaths: TStrings; out AError: string): Boolean;
 
+type
+  { Lets a background count be called off: shared, reference-counted, so
+    the pane and the thread can each drop it in any order. }
+  ICancelToken = interface
+    ['{6B1E0C51-8F0B-4B8E-9C61-0E3F2A7D4C11}']
+    function Cancelled: Boolean;
+    procedure Cancel;
+  end;
+
+  TCancelToken = class(TInterfacedObject, ICancelToken)
+  private
+    FCancelled: LongInt;
+  public
+    function Cancelled: Boolean;
+    procedure Cancel;
+  end;
+
+{ Counts what CollectEmptyTrees(ARoot, False, ...) would collect, for the
+  status bar. Gives up (AComplete False) when cancelled or after about
+  ABudget entries. Safe to call from a background thread. }
+function CountEmptyTrees(const ARoot: string; AToken: ICancelToken;
+  ABudget: Integer; out AComplete: Boolean): Integer;
+
+{ True when nothing at or below APath can ever be removed (system folders,
+  .git, application settings): searching there is wasted. }
+function NothingRemovableBelow(const APath: string): Boolean;
+
 implementation
+
+uses
+  SyncObjs;
 
 var
   XdgCache: TStringList = nil;
   XdgCacheTime: QWord = 0;
+  XdgLock: TCriticalSection = nil;
 
-function CachedXdgDirs: TStringList;
+{ True when P is one of the user's standard folders. The list is cached for
+  a few seconds; the lock lets background counts use it too. }
+function IsXdgDir(const P: string): Boolean;
+var
+  I: Integer;
 begin
-  if (XdgCache = nil) or (GetTickCount64 - XdgCacheTime > 5000) then
-  begin
-    XdgCache.Free;
-    XdgCache := XdgUserDirs;
-    XdgCacheTime := GetTickCount64;
+  Result := False;
+  XdgLock.Enter;
+  try
+    if (XdgCache = nil) or (GetTickCount64 - XdgCacheTime > 5000) then
+    begin
+      XdgCache.Free;
+      XdgCache := XdgUserDirs;
+      XdgCacheTime := GetTickCount64;
+    end;
+    for I := 0 to XdgCache.Count - 1 do
+      if SamePath(XdgCache.ValueFromIndex[I], P) then Exit(True);
+  finally
+    XdgLock.Leave;
   end;
-  Result := XdgCache;
+end;
+
+function TCancelToken.Cancelled: Boolean;
+begin
+  Result := InterlockedCompareExchange(FCancelled, 0, 0) <> 0;
+end;
+
+procedure TCancelToken.Cancel;
+begin
+  InterlockedExchange(FCancelled, 1);
+end;
+
+function NothingRemovableBelow(const APath: string): Boolean;
+var
+  P, H: string;
+begin
+  P := NormalizeDir(APath);
+  H := HomeDir;
+  Result := (Pos(PathDelim + '.git' + PathDelim, P + PathDelim) > 0) or
+    PathIsUnder(P, CombinePath(H, '.config')) or SamePath(P, CombinePath(H, '.config')) or
+    PathIsUnder(P, CombinePath(H, '.local')) or SamePath(P, CombinePath(H, '.local')) or
+    PathIsUnder(P, CombinePath(H, '.cache')) or SamePath(P, CombinePath(H, '.cache')) or
+    PathIsUnder(P, CombinePath(H, '.var')) or SamePath(P, CombinePath(H, '.var')) or
+    PathIsUnder(P, CombinePath(H, 'snap')) or SamePath(P, CombinePath(H, 'snap')) or
+    PathIsUnder(P, CombinePath(H, '.mozilla')) or SamePath(P, CombinePath(H, '.mozilla'));
+  {$IFDEF WINDOWS}
+  Result := Result or PathIsUnder(P, CombinePath(H, 'AppData')) or SamePath(P, CombinePath(H, 'AppData'));
+  {$ELSE}
+  // Outside home, only the drive areas hold anything removable.
+  if not Result and not SamePath(P, H) and not PathIsUnder(P, H) then
+    Result := not (SamePath(P, '/media') or SamePath(P, '/mnt') or SamePath(P, '/run/media') or
+      PathIsUnder(P, '/media') or PathIsUnder(P, '/mnt') or PathIsUnder(P, '/run/media')) and
+      not PathIsUnder(H, P);
+  {$ENDIF}
 end;
 
 function IsProtectedFolder(const APath: string): Boolean;
 var
   P, H: string;
-  Xdg: TStringList;
   I: Integer;
 begin
   P := NormalizeDir(APath);
@@ -82,9 +157,7 @@ begin
   {$IFDEF WINDOWS}
   if PathIsUnder(P, CombinePath(H, 'AppData')) then Exit(True);
   {$ENDIF}
-  Xdg := CachedXdgDirs;
-  for I := 0 to Xdg.Count - 1 do
-    if SamePath(Xdg.ValueFromIndex[I], P) then Exit(True);
+  if IsXdgDir(P) then Exit(True);
   for I := 0 to Settings.ProtectedFolders.Count - 1 do
     if PathIsUnder(P, NormalizeDir(Settings.ProtectedFolders[I])) then Exit(True);
   Result := False;
@@ -157,9 +230,21 @@ begin
   Result := uPlatform.TrashPaths(APaths, AError);
 end;
 
+type
+  { Limits for a walk made in the background; nil for none. }
+  PWalkLimits = ^TWalkLimits;
+  TWalkLimits = record
+    Token: ICancelToken;
+    Budget: Integer;        // entries left to look at
+    Dev: QWord;             // stay on this device
+    Stopped: Boolean;
+  end;
+
 { Returns True if ADir is (or would become) empty; appends removable folders
-  in post-order (deepest first). }
-function Walk(const ADir: string; ADirs, AJunk: TStrings): Boolean;
+  in post-order (deepest first). A walk that stops early reports False for
+  every folder it did not finish, so it never claims too much. }
+function Walk(const ADir: string; ADirs, AJunk: TStrings;
+  ALimits: PWalkLimits = nil): Boolean;
 var
   Entries: TDirEntries;
   Err, N, Full: string;
@@ -170,7 +255,20 @@ begin
   Result := False;
   // A protected folder stays, but is still searched for prunable children.
   AllEmpty := not IsProtectedFolder(ADir);
+  if ALimits <> nil then
+  begin
+    if ALimits^.Stopped then Exit;
+    if ALimits^.Token.Cancelled or (ALimits^.Budget <= 0) then
+    begin
+      ALimits^.Stopped := True;
+      Exit;
+    end;
+    // Another drive mounted below, or a tree where nothing may go: its
+    // folders are never offered, so they are not worth the time.
+    if (StatDev(ADir) <> ALimits^.Dev) or NothingRemovableBelow(ADir) then Exit;
+  end;
   if not ReadDirEntries(ADir, Entries, Err) then Exit;
+  if ALimits <> nil then Dec(ALimits^.Budget, Length(Entries) + 1);
   LocalJunk := TStringList.Create;
   try
     for I := 0 to High(Entries) do
@@ -183,7 +281,7 @@ begin
       begin
         if N = '.git' then
           AllEmpty := False
-        else if not Walk(Full, ADirs, AJunk) then
+        else if not Walk(Full, ADirs, AJunk, ALimits) then
           AllEmpty := False;
       end
       else if Settings.JunkCountsAsEmpty and Entries[I].Info.IsFile and IsJunkName(N) then
@@ -191,7 +289,7 @@ begin
       else
         AllEmpty := False;
     end;
-    if AllEmpty then
+    if AllEmpty and ((ALimits = nil) or not ALimits^.Stopped) then
     begin
       AJunk.AddStrings(LocalJunk);
       ADirs.Add(ADir);
@@ -225,6 +323,41 @@ begin
   end;
 end;
 
+function CountEmptyTrees(const ARoot: string; AToken: ICancelToken;
+  ABudget: Integer; out AComplete: Boolean): Integer;
+var
+  Dirs, Junk: TStringList;
+  L: TWalkLimits;
+  Root: string;
+  I: Integer;
+begin
+  Result := 0;
+  AComplete := True;
+  Root := NormalizeDir(ARoot);
+  if NothingRemovableBelow(Root) then Exit;
+  Dirs := TStringList.Create;
+  Junk := TStringList.Create;
+  try
+    L.Token := AToken;
+    L.Budget := ABudget;
+    L.Dev := StatDev(Root);
+    L.Stopped := False;
+    // The root itself is never counted, so the device test starts below it.
+    Walk(Root, Dirs, Junk, @L);
+    AComplete := not L.Stopped;
+    for I := 0 to Dirs.Count - 1 do
+      if not SamePath(Dirs[I], Root) and not IsProtectedFolder(Dirs[I]) then
+        Inc(Result);
+  finally
+    Junk.Free;
+    Dirs.Free;
+  end;
+end;
+
+initialization
+  XdgLock := TCriticalSection.Create;
+
 finalization
   XdgCache.Free;
+  XdgLock.Free;
 end.

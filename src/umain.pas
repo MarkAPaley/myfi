@@ -330,7 +330,11 @@ procedure TMainForm.ActAbout(Sender: TObject);
 begin
   MessageDlg(AppTitle + ' ' + AppVersion + BuildTag + LineEnding + LineEnding +
     'My file manager: dual-pane, Detail view, nothing hidden.' + LineEnding +
-    'Settings: ' + Settings.ConfigDir, mtInformation, [mbOK], 0);
+    'Settings: ' + Settings.ConfigDir + LineEnding + LineEnding +
+    'Copyright (c) 2026 Mark A Paley. MIT License.' + LineEnding +
+    'Provided "as is", without warranty of any kind, including' + LineEnding +
+    'merchantability or fitness for a particular purpose.',
+    mtInformation, [mbOK], 0);
 end;
 
 procedure TMainForm.ActAllFolderSizes(Sender: TObject);
@@ -1980,25 +1984,11 @@ begin
   ActivePane.FocusGrid;
 end;
 
+{ The status-bar link: the same search as "Remove empty folders here". }
 procedure TMainForm.EmptyLinkClick(Sender: TObject);
-var
-  Roots: TStringList;
-  I: Integer;
-  P: TFilePane;
 begin
-  P := ActivePane;
-  FCtxPane := P;
-  Roots := TStringList.Create;
-  try
-    for I := 0 to P.Items.Count - 1 do
-      if P.Items[I].IsDir and P.Items[I].EmptyTree and not P.Items[I].IsLink and
-         not IsProtectedFolder(P.PathOf(P.Items[I])) then
-        Roots.Add(P.PathOf(P.Items[I]));
-    if Roots.Count > 0 then
-      PruneEmpty(Roots, True, 'In ' + ExtractFileName(P.Dir) + ',');
-  finally
-    Roots.Free;
-  end;
+  FCtxPane := ActivePane;
+  ActRemoveEmptyHere(Sender);
 end;
 
 procedure TMainForm.Extract(AMode: TExtractMode);
@@ -2461,6 +2451,7 @@ end;
 procedure TMainForm.LayoutStatus;
 var
   W, H, Pad, FreeW, LinkW, StatW, N: Integer;
+  Complete: Boolean;
 begin
   if FEm <= 0 then Exit;
   Canvas.Font := Font;
@@ -2475,8 +2466,8 @@ begin
     // Narrow window: shorten the link before squeezing the counts.
     if W - FreeW - LinkW - Canvas.TextWidth(FStatusLabel.Caption) - 3 * Pad < 0 then
     begin
-      N := ActivePane.EmptyFolderCount;
-      FEmptyLink.Caption := Format('%d empty — Remove', [N]);
+      N := ActivePane.EmptyFolderCount(Complete);
+      FEmptyLink.Caption := Format('%d%s empty — Remove', [N, IfThen(Complete, '', '+')]);
       LinkW := Canvas.TextWidth(FEmptyLink.Caption) + Pad;
     end;
   end;
@@ -3301,13 +3292,15 @@ var
   P: TFilePane;
   N: Integer;
   FreeB, TotalB: Int64;
+  Complete: Boolean;
 begin
   if (FStatusLabel = nil) or (FPanes[FActive] = nil) then Exit;
   P := ActivePane;
   FStatusLabel.Caption := P.StatusText;
-  N := P.EmptyFolderCount;
+  N := P.EmptyFolderCount(Complete);
   if N > 0 then
-    FEmptyLink.Caption := Format('%d empty folder%s here — Remove', [N, IfThen(N = 1, '', 's')])
+    FEmptyLink.Caption := Format('%d%s empty folder%s here and below — Remove',
+      [N, IfThen(Complete, '', '+'), IfThen(N = 1, '', 's')])
   else
     FEmptyLink.Caption := '';
   if (P.Dir <> '') and FreeSpaceInfo(P.Dir, FreeB, TotalB) then
