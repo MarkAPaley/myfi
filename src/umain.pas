@@ -64,6 +64,7 @@ type
     FSelectPattern: string;    // last pattern of Select by pattern
     FTrashFull: Boolean;       // the Trash holds something: shown in bold
     FDriveSig: string;         // the drive list last shown, to notice changes
+    FPruning: Boolean;         // an empty-folder search is running
     FSideMenuOpen: Boolean;    // the sidebar menu is up: keep the list still
     FSideMenuClosed: QWord;    // when it closed (its command runs just after)
     FUndo: TUndoStack;
@@ -1405,41 +1406,43 @@ var
 begin
   SL := TStringList.Create;
   try
-    SL.Add('Tab              switch pane');
-    SL.Add('Enter            open');
-    SL.Add('Backspace        parent folder');
-    SL.Add('Alt+Left/Right   back / forward');
-    SL.Add('Alt+Up           parent folder');
-    SL.Add('Ctrl+L           edit path');
-    SL.Add('Insert           select and move down');
-    SL.Add('Ctrl+click       toggle selection;  Shift+click  range');
-    SL.Add('Ctrl+A / Esc     select all / none');
-    SL.Add('Num + / Num -    select / deselect by pattern (*.jpg;*.png)');
-    SL.Add('Num *            invert selection');
-    SL.Add('Ctrl+F           filter this folder (Esc clears it)');
-    SL.Add('Ctrl+Shift+F     find files here and below (also Alt+F7)');
-    SL.Add('Ctrl+Z           undo the last rename, move, copy, trash or new item');
-    SL.Add('Ctrl+Shift+D     duplicate (name (copy).ext beside it)');
-    SL.Add('Space            folder size');
-    SL.Add('type letters     jump to matching name');
-    SL.Add('F2               rename (again: whole name); several selected: batch rename');
-    SL.Add('Shift+F2         batch rename (counter, find/replace, case)');
-    SL.Add('F3               single / dual pane');
-    SL.Add('F4               open in Terminal');
-    SL.Add('F5, Ctrl+R       refresh');
-    SL.Add('Shift+F5 / F6    copy / move to other pane (verified)');
-    SL.Add('drag and drop    move (same drive) or copy; Ctrl copies, Shift moves');
-    SL.Add('F7, Ctrl+Shift+N new folder');
-    SL.Add('F9               show / hide sidebar');
-    SL.Add('Del / Shift+Del  Trash / delete permanently');
-    SL.Add('Alt+Enter        properties');
-    SL.Add('Ctrl+C / X / V   copy / cut / paste (works with Nautilus)');
-    SL.Add('Ctrl+Shift+C     copy path');
-    SL.Add('Ctrl+;           type date and time (in a text field)');
-    SL.Add('Ctrl+D           bookmark folder');
-    SL.Add('Ctrl+T / W       new tab / close tab;  Ctrl+Tab next tab');
-    SL.Add('Ctrl+wheel, Ctrl+Num+/-, Ctrl+0   zoom');
-    ConfirmListDialog('Keyboard shortcuts', 'myfi keyboard shortcuts:', SL, 'OK');
+    SL.Add('Tab'#9'switch pane');
+    SL.Add('Enter'#9'open');
+    SL.Add('Backspace'#9'parent folder');
+    SL.Add('Alt+Left / Alt+Right'#9'back / forward');
+    SL.Add('Alt+Up'#9'parent folder');
+    SL.Add('Ctrl+L'#9'edit path');
+    SL.Add('Insert'#9'select and move down');
+    SL.Add('Ctrl+click'#9'toggle selection');
+    SL.Add('Shift+click'#9'select a range');
+    SL.Add('Ctrl+A / Esc'#9'select all / none');
+    SL.Add('Num + / Num -'#9'select / deselect by pattern (*.jpg;*.png)');
+    SL.Add('Num *'#9'invert selection');
+    SL.Add('Ctrl+F'#9'filter this folder (Esc clears it)');
+    SL.Add('Ctrl+Shift+F, Alt+F7'#9'find files here and below');
+    SL.Add('Ctrl+Z'#9'undo the last rename, move, copy, trash or new item');
+    SL.Add('Ctrl+Shift+D'#9'duplicate (name (copy).ext beside it)');
+    SL.Add('Space'#9'folder size');
+    SL.Add('type letters'#9'jump to matching name');
+    SL.Add('F2'#9'rename (again: whole name); several selected: batch rename');
+    SL.Add('Shift+F2'#9'batch rename (counter, find/replace, case)');
+    SL.Add('F3'#9'single / dual pane');
+    SL.Add('F4'#9'open in Terminal');
+    SL.Add('F5, Ctrl+R'#9'refresh');
+    SL.Add('Shift+F5 / F6'#9'copy / move to other pane (verified)');
+    SL.Add('drag and drop'#9'move (same drive) or copy; Ctrl copies, Shift moves');
+    SL.Add('F7, Ctrl+Shift+N'#9'new folder');
+    SL.Add('F9'#9'show / hide sidebar');
+    SL.Add('Del / Shift+Del'#9'Trash / delete permanently');
+    SL.Add('Alt+Enter'#9'properties');
+    SL.Add('Ctrl+C / X / V'#9'copy / cut / paste (works with Nautilus)');
+    SL.Add('Ctrl+Shift+C'#9'copy path');
+    SL.Add('Ctrl+;'#9'type date and time (in a text field)');
+    SL.Add('Ctrl+D'#9'bookmark folder');
+    SL.Add('Ctrl+T / Ctrl+W'#9'new tab / close tab');
+    SL.Add('Ctrl+Tab'#9'next tab');
+    SL.Add('Ctrl+wheel, Ctrl+Num+/-, Ctrl+0'#9'zoom');
+    PairsDialog('Keyboard shortcuts', SL, 'Keys', 'Does');
   finally
     SL.Free;
   end;
@@ -1896,7 +1899,7 @@ end;
 
 procedure TMainForm.DoLayout;
 var
-  W, H, Y, TopH, StatusH, JobsH, SideW, PaneX, PaneW, PaneH, DivW, LeftW, BtnW, I, Pad: Integer;
+  W, H, Y, TopH, StatusH, JobsH, SideW, PaneX, PaneW, PaneH, DivW, LeftW, BtnW, BtnH, I, Pad: Integer;
   Wide: Boolean;
 begin
   if FEm <= 0 then Exit;
@@ -1906,7 +1909,9 @@ begin
   TopH := Round(FEm * 2.0);
   StatusH := Round(FEm * 1.7);
   if Jobs.Count > 0 then
-    JobsH := Round(FEm * 1.6) * Min(Jobs.Count, 4) + Pad * 2 + 4
+    // Room for the list, and never less than the buttons need.
+    JobsH := Max(Round(FEm * 1.6) * Min(Jobs.Count, 4) + Pad * 2 + 4,
+      ButtonHeight([FPauseBtn, FCancelBtn, FClearBtn], FEm) + Pad * 2)
   else
     JobsH := 0;
 
@@ -1964,12 +1969,15 @@ begin
   if JobsH > 0 then
   begin
     FJobsPanel.SetBounds(0, TopH + PaneH, W, JobsH);
-    BtnW := 9 * FEm;
+    // Three equal buttons, measured: as wide as the widest caption needs.
+    BtnW := Max(9 * FEm, Max(ButtonWidth(FPauseBtn, 0),
+      Max(ButtonWidth(FCancelBtn, 0), ButtonWidth(FClearBtn, 0))));
+    BtnH := Min(JobsH - 2 * Pad, ButtonHeight([FPauseBtn, FCancelBtn, FClearBtn], FEm));
     FJobsList.SetBounds(Pad, Pad, W - 3 * BtnW - 5 * Pad, JobsH - 2 * Pad);
     FJobsList.ItemHeight := Round(FEm * 1.5);
-    FPauseBtn.SetBounds(W - 3 * BtnW - 3 * Pad, Pad, BtnW, Round(FEm * 1.9));
-    FCancelBtn.SetBounds(W - 2 * BtnW - 2 * Pad, Pad, BtnW, Round(FEm * 1.9));
-    FClearBtn.SetBounds(W - BtnW - Pad, Pad, BtnW, Round(FEm * 1.9));
+    FPauseBtn.SetBounds(W - 3 * BtnW - 3 * Pad, Pad, BtnW, BtnH);
+    FCancelBtn.SetBounds(W - 2 * BtnW - 2 * Pad, Pad, BtnW, BtnH);
+    FClearBtn.SetBounds(W - BtnW - Pad, Pad, BtnW, BtnH);
   end;
 
   // Status bar (its three parts are sized from their text in UpdateStatus)
@@ -2800,11 +2808,25 @@ begin
   AllJunk := TStringList.Create;
   Preview := TStringList.Create;
   try
-    for I := 0 to ARoots.Count - 1 do
-    begin
-      CollectEmptyTrees(ARoots[I], AIncludeRoots, Dirs, Junk);
-      AllDirs.AddStrings(Dirs);
-      AllJunk.AddStrings(Junk);
+    // Searching a big tree takes a moment: show that something is happening.
+    // GTK shows a new pointer only once events are handled, so let it do
+    // that once before the search holds everything up.
+    if FPruning then Exit;
+    FPruning := True;
+    Screen.Cursor := crHourGlass;
+    FStatusLabel.Caption := 'Looking for empty folders…';
+    Application.ProcessMessages;
+    try
+      for I := 0 to ARoots.Count - 1 do
+      begin
+        CollectEmptyTrees(ARoots[I], AIncludeRoots, Dirs, Junk);
+        AllDirs.AddStrings(Dirs);
+        AllJunk.AddStrings(Junk);
+      end;
+    finally
+      Screen.Cursor := crDefault;
+      FPruning := False;
+      UpdateStatus;
     end;
     if AllDirs.Count = 0 then
     begin
@@ -2819,7 +2841,12 @@ begin
       Format('%s %d empty folder(s) will be removed%s.', [AWhy, AllDirs.Count,
         IfThen(AllJunk.Count > 0, Format(', and %d junk file(s) moved to Trash', [AllJunk.Count]), '')]),
       Preview, 'Remove') then Exit;
-    R := RemoveEmptyTrees(AllDirs, AllJunk);
+    Screen.Cursor := crHourGlass;
+    try
+      R := RemoveEmptyTrees(AllDirs, AllJunk);
+    finally
+      Screen.Cursor := crDefault;
+    end;
     FStatusLabel.Caption := Format('Removed %d empty folder(s)%s.', [R.Removed,
       IfThen(R.Failed > 0, Format(', %d kept (no longer empty or protected)', [R.Failed]), '')]);
     RefreshPanesFor('');

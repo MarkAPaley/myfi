@@ -197,7 +197,9 @@ Useful `settings.ini` switches in `[Behaviour]`: `TerminalCommand`,
   one-click Remove, pruned deepest first with `rmdir`, junk files (Thumbs.db,
   desktop.ini …) sent to Trash, offered after a move empties its source.
   Protected: XDG folders (from `user-dirs.dirs`), mount points, `.git`,
-  application config folders and your own list.
+  application data (every hidden folder directly in home, such as `.steam`
+  or `.wine`, and all inside it; Steam libraries, which hold `steamapps`;
+  Wine and Proton prefixes, which hold `drive_c`) and your own list.
 - New document from `~/Templates`, Open in Terminal (auto-detects Ptyxis,
   GNOME Terminal, Console, Konsole, Xfce, kitty), custom actions, settings
   persistence.

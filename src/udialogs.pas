@@ -10,7 +10,7 @@ interface
 
 uses
   Classes, SysUtils, Math, Forms, Controls, StdCtrls, ExtCtrls, Graphics, LCLType,
-  Buttons, Dialogs, LazUTF8, uUtils, uJobs, uArchive;
+  Buttons, Dialogs, ComCtrls, LazUTF8, uUtils, uJobs, uArchive;
 
 function RenameDialog(const AOldName: string; out ANewName: string): Boolean;
 { A wide single-line prompt (LCL's InputQuery is too narrow for paths). }
@@ -21,11 +21,35 @@ function CompressDialog(var AOpts: TCompressOptions): Boolean;
 function ConfirmListDialog(const ATitle, AIntro: string; AItems: TStrings;
   const AOkCaption: string): Boolean;
 
+{ A resizable two-column list, one row per "key<Tab>meaning" line, with a
+  Close button: the keyboard shortcuts. }
+procedure PairsDialog(const ATitle: string; APairs: TStrings;
+  const AKeyTitle, AValueTitle: string);
+
 function DialogEm(AForm: TForm): Integer;
 
 { A dialog button with the usual icon for its result (a tick for OK, a cross
   for Cancel …); results without a usual icon get none. }
 function MakeButton(AParent: TWinControl; const ACaption: string; AResult: TModalResult): TBitBtn;
+
+{ Button sizes measured from the button itself (text, icon and the theme's
+  padding), never less than AMinW wide or two text lines tall. }
+function ButtonWidth(B: TControl; AMinW: Integer): Integer;
+function ButtonHeight(const AButtons: array of TControl; AEm: Integer): Integer;
+
+{ Lays out a row of buttons, given left to right, ending at ARight, all as
+  tall as the tallest needs; returns the row's height. AMinW is each
+  button's least width. ALeft returns where the row starts. }
+function PlaceButtonsRight(const AButtons: array of TControl; ARight, ATop,
+  AMinW, AEm: Integer; out ALeft: Integer): Integer; overload;
+function PlaceButtonsRight(const AButtons: array of TControl; ARight, ATop,
+  AMinW, AEm: Integer): Integer; overload;
+
+{ Puts one button at (X, Y), measured: at least AMinW wide. }
+procedure SizeButton(B: TControl; X, Y, AMinW, AEm: Integer);
+
+{ Width a row of these buttons needs, gaps of one Em between them. }
+function ButtonsRowWidth(const AButtons: array of TControl; AMinW, AEm: Integer): Integer;
 
 { MessageDlg with icons on its buttons. GTK2 draws LCL's MessageDlg natively,
   with text-only buttons; this uses LCL's own dialog, whose buttons carry the
@@ -59,6 +83,9 @@ begin
   end;
 end;
 
+var
+  GIconEm: Integer = 0;   // text height the button icons are sized for
+
 function DialogEm(AForm: TForm): Integer;
 begin
   AForm.Scaled := False;
@@ -66,6 +93,113 @@ begin
     AForm.Font.Assign(Application.MainForm.Font);
   AForm.Canvas.Font := AForm.Font;
   Result := Max(10, AForm.Canvas.TextHeight('Ag'));
+  GIconEm := Result;
+end;
+
+{ GTK hands LCL 32-pixel stock icons for OK, Cancel …, too big for a button
+  beside ordinary text. LCL's own icons come in 16, 24 and 32 pixels: take
+  the one that suits the text. Used for every icon button, message boxes
+  included. }
+function SizedButtonGlyph(Kind: TBitBtnKind; var Handled: Boolean): TBitmap;
+const
+  Names: array[TBitBtnKind] of string = ('', 'btn_ok', 'btn_cancel', 'btn_help',
+    'btn_yes', 'btn_no', 'btn_close', 'btn_abort', 'btn_retry', 'btn_ignore',
+    'btn_all', 'btn_no', 'btn_yes');
+var
+  Em: Integer;
+  Name: string;
+  Png: TPortableNetworkGraphic;
+begin
+  Result := nil;
+  Name := Names[Kind];
+  if Name = '' then Exit;
+  Em := GIconEm;
+  if (Em <= 0) and (Application.MainForm <> nil) then
+  begin
+    Application.MainForm.Canvas.Font := Application.MainForm.Font;
+    Em := Application.MainForm.Canvas.TextHeight('Ag');
+  end;
+  if Em >= 30 then Name := Name + '_200'
+  else if Em >= 22 then Name := Name + '_150';
+  Png := TPortableNetworkGraphic.Create;
+  try
+    try
+      Png.LoadFromResourceName(HInstance, Name);
+    except
+      Exit;   // no such icon: the widgetset's own is used
+    end;
+    Result := TBitmap.Create;
+    Result.Assign(Png);
+    Handled := True;
+  finally
+    Png.Free;
+  end;
+end;
+
+function ButtonWidth(B: TControl; AMinW: Integer): Integer;
+var
+  W, H: Integer;
+begin
+  if B is TWinControl then TWinControl(B).HandleNeeded;
+  B.InvalidatePreferredSize;
+  W := 0;
+  H := 0;
+  B.GetPreferredSize(W, H);
+  Result := Max(AMinW, W);
+end;
+
+function ButtonHeight(const AButtons: array of TControl; AEm: Integer): Integer;
+var
+  I, W, H: Integer;
+begin
+  Result := AEm * 2;
+  for I := 0 to High(AButtons) do
+  begin
+    if AButtons[I] is TWinControl then TWinControl(AButtons[I]).HandleNeeded;
+    AButtons[I].InvalidatePreferredSize;
+    W := 0;
+    H := 0;
+    AButtons[I].GetPreferredSize(W, H);
+    Result := Max(Result, H);
+  end;
+end;
+
+procedure SizeButton(B: TControl; X, Y, AMinW, AEm: Integer);
+begin
+  B.SetBounds(X, Y, ButtonWidth(B, AMinW), ButtonHeight([B], AEm));
+end;
+
+function ButtonsRowWidth(const AButtons: array of TControl; AMinW, AEm: Integer): Integer;
+var
+  I: Integer;
+begin
+  Result := 0;
+  for I := 0 to High(AButtons) do
+    Inc(Result, ButtonWidth(AButtons[I], AMinW) + IfThen(I > 0, AEm, 0));
+end;
+
+function PlaceButtonsRight(const AButtons: array of TControl; ARight, ATop,
+  AMinW, AEm: Integer; out ALeft: Integer): Integer;
+var
+  I, X, BW: Integer;
+begin
+  Result := ButtonHeight(AButtons, AEm);
+  X := ARight;
+  for I := High(AButtons) downto 0 do
+  begin
+    BW := ButtonWidth(AButtons[I], AMinW);
+    AButtons[I].SetBounds(X - BW, ATop, BW, Result);
+    X := X - BW - AEm;
+  end;
+  ALeft := X + AEm;
+end;
+
+function PlaceButtonsRight(const AButtons: array of TControl; ARight, ATop,
+  AMinW, AEm: Integer): Integer;
+var
+  L: Integer;
+begin
+  Result := PlaceButtonsRight(AButtons, ARight, ATop, AMinW, AEm, L);
 end;
 
 function MakeButton(AParent: TWinControl; const ACaption: string; AResult: TModalResult): TBitBtn;
@@ -212,10 +346,8 @@ begin
     OK.Default := True;
     Cancel := MakeButton(F, 'Cancel', mrCancel);
     Cancel.Cancel := True;
-    Cancel.SetBounds(W - Em - 7 * Em, Y, 7 * Em, Em * 2);
-    OK.SetBounds(W - 2 * Em - 14 * Em, Y, 7 * Em, Em * 2);
     F.ClientWidth := W;
-    F.ClientHeight := Y + Em * 3;
+    F.ClientHeight := Y + PlaceButtonsRight([OK, Cancel], W - Em, Y, 7 * Em, Em) + Em;
 
     Result := F.ShowModal = mrOK;
     if Result then
@@ -247,7 +379,7 @@ function ConfirmListDialog(const ATitle, AIntro: string; AItems: TStrings;
   const AOkCaption: string): Boolean;
 var
   F: TForm;
-  Em, W, H: Integer;
+  Em, W, H, BH: Integer;
   Lbl: TLabel;
   Memo: TMemo;
   OK, Cancel: TBitBtn;
@@ -255,7 +387,7 @@ begin
   F := TForm.CreateNew(Application);
   try
     F.Caption := ATitle;
-    F.BorderStyle := bsDialog;
+    F.BorderStyle := bsSizeable;   // long lists: let it be made bigger
     F.Position := poOwnerFormCenter;
     Em := DialogEm(F);
     W := 50 * Em;
@@ -272,16 +404,99 @@ begin
     Memo.ScrollBars := ssAutoBoth;
     Memo.WordWrap := False;
     Memo.Lines.Assign(AItems);
-    Memo.SetBounds(Em, Em * 4 + Em div 2, W - 2 * Em, H - Em * 9);
     OK := MakeButton(F, AOkCaption, mrOK);
     Cancel := MakeButton(F, 'Cancel', mrCancel);
     Cancel.Cancel := True;
     Cancel.Default := True;
-    Cancel.SetBounds(W - Em - 8 * Em, H - Em * 3, 8 * Em, Em * 2);
-    OK.SetBounds(W - 2 * Em - 16 * Em, H - Em * 3, 8 * Em, Em * 2);
+    BH := ButtonHeight([OK, Cancel], Em);
+    PlaceButtonsRight([OK, Cancel], W - Em, H - Em - BH, 8 * Em, Em);
+    Memo.SetBounds(Em, Em * 4 + Em div 2, W - 2 * Em, H - Em * 4 - Em div 2 - BH - 2 * Em);
     F.ClientWidth := W;
     F.ClientHeight := H;
+    { Growing the window grows the list; the buttons stay at the corner.
+      Anchored only now that the window has its size: anchors keep the
+      distances to the edges as they are when set, and before this the
+      window was its small default, with the buttons below its bottom. }
+    Lbl.Anchors := [akLeft, akTop, akRight];
+    Memo.Anchors := [akLeft, akTop, akRight, akBottom];
+    OK.Anchors := [akRight, akBottom];
+    Cancel.Anchors := [akRight, akBottom];
+    F.Constraints.MinWidth := 30 * Em;
+    F.Constraints.MinHeight := 14 * Em;
     Result := F.ShowModal = mrOK;
+  finally
+    F.Free;
+  end;
+end;
+
+procedure PairsDialog(const ATitle: string; APairs: TStrings;
+  const AKeyTitle, AValueTitle: string);
+var
+  F: TForm;
+  Em, W, H, BH, KeyW, I, P: Integer;
+  List: TListView;
+  Item: TListItem;
+  CloseBtn: TBitBtn;
+  K, V: string;
+begin
+  F := TForm.CreateNew(Application);
+  try
+    F.Caption := ATitle;
+    F.BorderStyle := bsSizeable;
+    F.Position := poOwnerFormCenter;
+    Em := DialogEm(F);
+    W := 52 * Em;
+    H := 34 * Em;
+    List := TListView.Create(F);
+    List.Parent := F;
+    List.ViewStyle := vsReport;
+    List.ReadOnly := True;
+    List.RowSelect := True;
+    List.ShowColumnHeaders := True;
+    List.Columns.Add.Caption := AKeyTitle;
+    List.Columns.Add.Caption := AValueTitle;
+    // The key column is as wide as the widest key.
+    KeyW := F.Canvas.TextWidth(AKeyTitle);
+    List.Items.BeginUpdate;
+    try
+      for I := 0 to APairs.Count - 1 do
+      begin
+        P := Pos(#9, APairs[I]);
+        if P > 0 then
+        begin
+          K := Copy(APairs[I], 1, P - 1);
+          V := Copy(APairs[I], P + 1, MaxInt);
+        end
+        else
+        begin
+          K := APairs[I];
+          V := '';
+        end;
+        Item := List.Items.Add;
+        Item.Caption := K;
+        Item.SubItems.Add(V);
+        KeyW := Max(KeyW, F.Canvas.TextWidth(K));
+      end;
+    finally
+      List.Items.EndUpdate;
+    end;
+    List.Columns[0].Width := KeyW + 2 * Em;
+    List.Columns[1].Width := W - KeyW - 6 * Em;
+    CloseBtn := MakeButton(F, 'Close', mrClose);
+    CloseBtn.Cancel := True;
+    CloseBtn.Default := True;
+    BH := ButtonHeight([CloseBtn], Em);
+    PlaceButtonsRight([CloseBtn], W - Em, H - Em - BH, 8 * Em, Em);
+    List.SetBounds(Em, Em, W - 2 * Em, H - 3 * Em - BH);
+    F.ClientWidth := W;
+    F.ClientHeight := H;
+    // Anchored once the window has its size (see ConfirmListDialog).
+    List.Anchors := [akLeft, akTop, akRight, akBottom];
+    CloseBtn.Anchors := [akRight, akBottom];
+    F.Constraints.MinWidth := 30 * Em;
+    F.Constraints.MinHeight := 14 * Em;
+    F.ActiveControl := List;
+    F.ShowModal;
   finally
     F.Free;
   end;
@@ -295,7 +510,7 @@ const
   Res: array[0..3] of TModalResult = (mrYes, mrNo, mrRetry, mrCancel);
 var
   F: TForm;
-  Em, W, Y, BW: Integer;
+  Em, W, Y, BW, BH: Integer;
   Lbl, Info: TLabel;
   All: TCheckBox;
   B: array[0..3] of TBitBtn;
@@ -329,16 +544,23 @@ begin
     All.Caption := 'Do this for all remaining conflicts';
     All.SetBounds(Em, Em * 6 + Em div 2, W - 2 * Em, Round(Em * 1.6));
     Y := Em * 9;
+    for I := 0 to 3 do
+      B[I] := MakeButton(F, Caps[I], Res[I]);
+    // Four equal buttons across, each as wide as the widest needs.
     BW := (W - 5 * Em) div 4;
     for I := 0 to 3 do
-    begin
-      B[I] := MakeButton(F, Caps[I], Res[I]);
-      B[I].SetBounds(Em + I * (BW + Em), Y, BW, Em * 2);
-    end;
+      BW := Max(BW, ButtonWidth(B[I], 0));
+    W := Max(W, 4 * BW + 5 * Em);
+    BH := ButtonHeight([B[0], B[1], B[2], B[3]], Em);
+    for I := 0 to 3 do
+      B[I].SetBounds(Em + I * (BW + Em), Y, BW, BH);
+    Lbl.Width := W - 2 * Em;
+    Info.Width := W - 2 * Em;
+    All.Width := W - 2 * Em;
     B[1].Default := True;
     B[3].Cancel := True;
     F.ClientWidth := W;
-    F.ClientHeight := Y + Em * 3;
+    F.ClientHeight := Y + BH + Em;
     MR := F.ShowModal;
     AApplyAll := All.Checked;
     case MR of
@@ -387,10 +609,9 @@ begin
     OK.Default := True;
     Cancel := MakeButton(F, 'Cancel', mrCancel);
     Cancel.Cancel := True;
-    Cancel.SetBounds(W - Em - 7 * Em, Round(Em * 5.2), 7 * Em, Round(Em * 2));
-    OK.SetBounds(W - 2 * Em - 14 * Em, Round(Em * 5.2), 7 * Em, Round(Em * 2));
     F.ClientWidth := W;
-    F.ClientHeight := Round(Em * 8);
+    F.ClientHeight := Round(Em * 5.2) +
+      PlaceButtonsRight([OK, Cancel], W - Em, Round(Em * 5.2), 7 * Em, Em) + Em;
     F.OnShow := @F.FormShowEvent;
     Result := (F.ShowModal = mrOK) and (Trim(F.Edit.Text) <> '') and (F.Edit.Text <> AOldName);
     if Result then
@@ -429,10 +650,9 @@ begin
     OK.Default := True;
     Cancel := MakeButton(F, 'Cancel', mrCancel);
     Cancel.Cancel := True;
-    Cancel.SetBounds(W - Em - 7 * Em, Round(Em * 5.2), 7 * Em, Round(Em * 2));
-    OK.SetBounds(W - 2 * Em - 14 * Em, Round(Em * 5.2), 7 * Em, Round(Em * 2));
     F.ClientWidth := W;
-    F.ClientHeight := Round(Em * 8);
+    F.ClientHeight := Round(Em * 5.2) +
+      PlaceButtonsRight([OK, Cancel], W - Em, Round(Em * 5.2), 7 * Em, Em) + Em;
     F.OnShow := @F.FormShowEvent;
     Result := F.ShowModal = mrOK;
     if Result then
@@ -441,5 +661,8 @@ begin
     F.Free;
   end;
 end;
+
+initialization
+  GetDefaultBitBtnGlyph := @SizedButtonGlyph;
 
 end.

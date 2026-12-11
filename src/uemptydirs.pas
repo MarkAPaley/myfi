@@ -102,13 +102,52 @@ begin
   InterlockedExchange(FCancelled, 1);
 end;
 
+{ Program data that keeps empty folders on purpose: a Steam library (holds
+  steamapps) or a Wine or Proton prefix (holds drive_c). }
+function IsAppDataRoot(const ADir: string): Boolean;
+begin
+  Result := DirectoryExists(CombinePath(ADir, 'steamapps')) or
+    DirectoryExists(CombinePath(ADir, 'drive_c'));
+end;
+
+{ A hidden folder directly in home (~/.steam, ~/.wine …), or anything in one:
+  program data, never the user's own folders. }
+function IsHiddenInHome(const P, H: string): Boolean;
+var
+  Rest: string;
+begin
+  Result := False;
+  if not PathIsUnder(P, H) then Exit;
+  Rest := Copy(P, Length(IncludeTrailingPathDelimiter(H)) + 1, MaxInt);
+  Result := (Rest <> '') and (Rest[1] = '.');
+end;
+
+{ The rules that need no look at the disk, plus a look at ADir itself; its
+  parents are taken as already checked. Used while walking down a tree. }
+function SkipWhileWalking(const P, H: string): Boolean; forward;
+
 function NothingRemovableBelow(const APath: string): Boolean;
 var
-  P, H: string;
+  P, H, A: string;
 begin
   P := NormalizeDir(APath);
   H := HomeDir;
-  Result := (Pos(PathDelim + '.git' + PathDelim, P + PathDelim) > 0) or
+  Result := SkipWhileWalking(P, H);
+  if Result then Exit;
+  // A Steam library or Wine prefix anywhere above.
+  A := ParentDir(P);
+  while (A <> '') and not IsRootDir(A) and not SamePath(A, H) do
+  begin
+    if IsAppDataRoot(A) then Exit(True);
+    if SamePath(ParentDir(A), A) then Break;
+    A := ParentDir(A);
+  end;
+end;
+
+function SkipWhileWalking(const P, H: string): Boolean;
+begin
+  Result := IsHiddenInHome(P, H) or IsAppDataRoot(P) or
+    (Pos(PathDelim + '.git' + PathDelim, P + PathDelim) > 0) or
     PathIsUnder(P, CombinePath(H, '.config')) or SamePath(P, CombinePath(H, '.config')) or
     PathIsUnder(P, CombinePath(H, '.local')) or SamePath(P, CombinePath(H, '.local')) or
     PathIsUnder(P, CombinePath(H, '.cache')) or SamePath(P, CombinePath(H, '.cache')) or
@@ -149,7 +188,7 @@ begin
     {$ENDIF}
   end;
   if IsMountPoint(P) then Exit(True);
-  if (Pos(PathDelim + '.git' + PathDelim, P + PathDelim) > 0) then Exit(True);
+  if NothingRemovableBelow(P) then Exit(True);
   if PathIsUnder(P, CombinePath(H, '.config')) or PathIsUnder(P, CombinePath(H, '.local')) or
      PathIsUnder(P, CombinePath(H, '.cache')) or PathIsUnder(P, CombinePath(H, '.var')) or
      PathIsUnder(P, CombinePath(H, 'snap')) or PathIsUnder(P, CombinePath(H, '.mozilla')) then
@@ -263,10 +302,12 @@ begin
       ALimits^.Stopped := True;
       Exit;
     end;
-    // Another drive mounted below, or a tree where nothing may go: its
-    // folders are never offered, so they are not worth the time.
-    if (StatDev(ADir) <> ALimits^.Dev) or NothingRemovableBelow(ADir) then Exit;
+    // Another drive mounted below: its folders are never offered.
+    if StatDev(ADir) <> ALimits^.Dev then Exit;
   end;
+  // Program data (hidden folders in home, Steam libraries, Wine prefixes,
+  // .git …): nothing in it is ever offered, so it is not searched.
+  if SkipWhileWalking(NormalizeDir(ADir), HomeDir) then Exit;
   if not ReadDirEntries(ADir, Entries, Err) then Exit;
   if ALimits <> nil then Dec(ALimits^.Budget, Length(Entries) + 1);
   LocalJunk := TStringList.Create;
@@ -309,6 +350,7 @@ var
 begin
   ADirs.Clear;
   AJunk.Clear;
+  if NothingRemovableBelow(ARoot) then Exit;
   RootEmpty := Walk(NormalizeDir(ARoot), ADirs, AJunk);
   if RootEmpty and not AIncludeRoot then
   begin

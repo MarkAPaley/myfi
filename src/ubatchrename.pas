@@ -352,6 +352,7 @@ var
   F: TBatchRenameForm;
   Em, W, Y, LW, H, I: Integer;
   CancelBtn: TBitBtn;
+  BH: Integer;
   Help: TLabel;
   Entries: TDirEntries;
   Err: string;
@@ -470,23 +471,24 @@ begin
       F.Grid.Cells[0, I + 1] := TFileItem(AItems[I]).Name;
     F.Grid.OnPrepareCanvas := @F.GridPrepareCanvas;
     F.Grid.SetBounds(Em, Y, W - 2 * Em, 16 * Em);
-    F.Grid.Anchors := [akLeft, akTop, akRight, akBottom];
     Inc(Y, 16 * Em + Em div 2);
 
     F.Status := Lbl('', Em, Y, W - 2 * Em);
-    F.Status.Anchors := [akLeft, akRight, akBottom];
     Inc(Y, H + Em div 2);
 
     F.OKBtn := MakeButton(F, 'Rename', mrOK);
     F.OKBtn.Default := True;
-    F.OKBtn.SetBounds(W - 2 * (10 * Em) - 2 * Em, Y, 10 * Em, Em * 2);
-    F.OKBtn.Anchors := [akRight, akBottom];
     CancelBtn := MakeButton(F, 'Cancel', mrCancel);
     CancelBtn.Cancel := True;
-    CancelBtn.SetBounds(W - 10 * Em - Em, Y, 10 * Em, Em * 2);
-    CancelBtn.Anchors := [akRight, akBottom];
+    BH := PlaceButtonsRight([F.OKBtn, CancelBtn], W - Em, Y, 10 * Em, Em);
     F.ClientWidth := W;
-    F.ClientHeight := Y + 3 * Em;
+    F.ClientHeight := Y + BH + Em;
+    { Anchored only now that the window has its size (anchors keep the
+      distances to the edges as they are when set). }
+    F.Grid.Anchors := [akLeft, akTop, akRight, akBottom];
+    F.Status.Anchors := [akLeft, akRight, akBottom];
+    F.OKBtn.Anchors := [akRight, akBottom];
+    CancelBtn.Anchors := [akRight, akBottom];
     F.OnResize := @F.FormResizeEvent;
     F.FormResizeEvent(nil);
     F.Changed(nil);

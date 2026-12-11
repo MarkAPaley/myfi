@@ -86,7 +86,7 @@ end;
 
 constructor TFontForm.Make(const AName: string; ASize, ADefaultSize: Integer);
 var
-  Em, W, Y, RowH, BtnW, ListH: Integer;
+  Em, W, Y, RowH, BtnW, BtnH, ListH: Integer;
   Lbl, SizeLbl: TLabel;
   Ok, Cancel: TBitBtn;
   Def: TButton;
@@ -171,15 +171,17 @@ begin
   Def := TButton.Create(Self);
   Def.Parent := Self;
   Def.Caption := 'Default';
-  Def.SetBounds(Em, Y, BtnW, RowH);
   Def.OnClick := @DefaultClick;
   Ok := MakeButton(Self, 'OK', mrOk);
   Ok.Default := True;
-  Ok.SetBounds(W - 2 * BtnW - 2 * Em + Em div 2, Y, BtnW, RowH);
   Cancel := MakeButton(Self, 'Cancel', mrCancel);
   Cancel.Cancel := True;
-  Cancel.SetBounds(W - BtnW - Em, Y, BtnW, RowH);
-  Inc(Y, RowH + Em);
+  BtnH := Max(RowH, ButtonHeight([Def, Ok, Cancel], Em));
+  Def.SetBounds(Em, Y, ButtonWidth(Def, BtnW), BtnH);
+  PlaceButtonsRight([Ok, Cancel], W - Em, Y, BtnW, Em div 2);
+  Ok.Height := BtnH;
+  Cancel.Height := BtnH;
+  Inc(Y, BtnH + Em);
 
   ClientWidth := W;
   ClientHeight := Y;

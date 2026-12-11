@@ -422,7 +422,7 @@ end;
 procedure THashTab.Build;
 var
   A: THashAlgo;
-  Y, LW, VW: Integer;
+  Y, LW, VW, BL: Integer;
 begin
   LW := 6 * FEm;
   VW := 44 * FEm;
@@ -453,13 +453,14 @@ begin
   FCancel.Parent := FSheet;
   FCancel.Caption := 'Cancel';
   FCancel.OnClick := @CancelClick;
-  FCancel.SetBounds(FEm + LW + VW - 21 * FEm, Y, 7 * FEm, Round(FEm * 2));
+  // placed with Compare below
   FCompare := TButton.Create(FSheet);
   FCompare.Parent := FSheet;
   FCompare.Caption := 'Compare with clipboard';
   FCompare.OnClick := @CompareClick;
   FCompare.Enabled := False;
-  FCompare.SetBounds(FEm + LW + VW - 13 * FEm, Y, 13 * FEm, Round(FEm * 2));
+  PlaceButtonsRight([FCancel, FCompare], FEm + LW + VW, Y, 7 * FEm, FEm, BL);
+  FBar.Width := Max(4 * FEm, BL - 2 * FEm);
   Inc(Y, Round(FEm * 2.6));
   FStatus := AddLabel('', FEm, Y, LW + VW);
   FTimer := TTimer.Create(FSheet);
@@ -688,9 +689,10 @@ begin
   Btn.Caption := 'Apply';
   Btn.Enabled := Mine;
   Btn.OnClick := @ApplyClick;
-  Btn.SetBounds(FEm, Y + FEm * 3, 8 * FEm, Round(FEm * 2));
+  SizeButton(Btn, FEm, Y + FEm * 3, 8 * FEm, FEm);
   if not Mine then
-    AddLabel('Only the owner can change permissions.', FEm + 9 * FEm, Y + FEm * 3, 30 * FEm);
+    AddLabel('Only the owner can change permissions.', Btn.Left + Btn.Width + FEm,
+      Y + FEm * 3, 30 * FEm);
 end;
 
 procedure TPermTab.LaunchChange(Sender: TObject);
@@ -946,14 +948,14 @@ begin
   FOpenBtn.Caption := 'Open';
   FOpenBtn.Enabled := False;
   FOpenBtn.OnClick := @OpenClick;
-  FOpenBtn.SetBounds(FEm, Round(FEm * 17.8), 8 * FEm, Round(FEm * 2));
+  SizeButton(FOpenBtn, FEm, Round(FEm * 17.8), 8 * FEm, FEm);
   FDefaultBtn := TButton.Create(FSheet);
   FDefaultBtn.Parent := FSheet;
   FDefaultBtn.Caption := 'Set as default';
   FDefaultBtn.Enabled := False;
   FDefaultBtn.OnClick := @DefaultClick;
-  FDefaultBtn.SetBounds(FEm + 9 * FEm, Round(FEm * 17.8), 12 * FEm, Round(FEm * 2));
-  FStatus := AddLabel('', FEm, Round(FEm * 20.4), W);
+  SizeButton(FDefaultBtn, FOpenBtn.Left + FOpenBtn.Width + FEm, FOpenBtn.Top, 12 * FEm, FEm);
+  FStatus := AddLabel('', FEm, FOpenBtn.Top + FOpenBtn.Height + FEm div 2, W);
 end;
 
 procedure TOpenWithTab.Fill;
@@ -1082,13 +1084,13 @@ begin
   FShareBtn.Parent := FSheet;
   FShareBtn.Caption := 'Share / Update';
   FShareBtn.OnClick := @ShareClick;
-  FShareBtn.SetBounds(FEm + LW, Y, 10 * FEm, Round(FEm * 2));
+  SizeButton(FShareBtn, FEm + LW, Y, 10 * FEm, FEm);
   FUnshareBtn := TButton.Create(FSheet);
   FUnshareBtn.Parent := FSheet;
   FUnshareBtn.Caption := 'Stop sharing';
   FUnshareBtn.OnClick := @UnshareClick;
-  FUnshareBtn.SetBounds(FEm + LW + 11 * FEm, Y, 10 * FEm, Round(FEm * 2));
-  Inc(Y, Round(FEm * 2.8));
+  SizeButton(FUnshareBtn, FShareBtn.Left + FShareBtn.Width + FEm, Y, 10 * FEm, FEm);
+  Inc(Y, Max(Round(FEm * 2.8), FShareBtn.Height + FEm div 2));
   FStatus := AddLabel('', FEm, Y, 45 * FEm);
   FStatus.WordWrap := True;
   FStatus.Height := FEm * 4;
@@ -1277,7 +1279,7 @@ begin
   Btn.Parent := FSheet;
   Btn.Caption := 'Apply';
   Btn.OnClick := @ApplyClick;
-  Btn.SetBounds(FEm, Y + FEm * 2, 8 * FEm, Round(FEm * 2));
+  SizeButton(Btn, FEm, Y + FEm * 2, 8 * FEm, FEm);
 end;
 
 class function TAttrTab.Title: string;
@@ -1321,6 +1323,7 @@ var
   Tab: TPropTab;
   St: TFileInfo;
   CloseBtn: TBitBtn;
+  BH: Integer;
 begin
   IsDir := FileInfo(APath, St) and St.IsDir;
   F := TPropForm.CreateNew(Application);
@@ -1350,7 +1353,11 @@ begin
     CloseBtn := MakeButton(F, 'Close', mrClose);
     CloseBtn.Cancel := True;
     CloseBtn.Default := True;
-    CloseBtn.SetBounds(F.ClientWidth - 9 * Em, F.ClientHeight - Round(Em * 2.9), 8 * Em, Em * 2);
+    // A taller button than planned makes the window taller, not the tabs
+    // shorter.
+    BH := ButtonHeight([CloseBtn], Em);
+    F.ClientHeight := F.ClientHeight + Max(0, BH - Em * 2);
+    PlaceButtonsRight([CloseBtn], F.ClientWidth - Em, F.ClientHeight - BH - Round(Em * 0.9), 8 * Em, Em);
     if F.Tabs.Count > 0 then
     begin
       F.Pages.ActivePageIndex := 0;

@@ -353,13 +353,14 @@ end;
 
 procedure TFindForm.Layout;
 var
-  I, Y, LW, H, W, BW: Integer;
+  I, Y, LW, H, W, BW, BH: Integer;
   C: TControl;
 begin
   LW := 8 * FEm;
   H := Round(FEm * 1.9);
   W := ClientWidth;
-  BW := 9 * FEm;
+  BW := Max(ButtonWidth(FStart, 9 * FEm), ButtonWidth(FStop, 9 * FEm));
+  BH := ButtonHeight([FStart, FStop], FEm);
   for I := 0 to ControlCount - 1 do
   begin
     C := Controls[I];
@@ -368,10 +369,11 @@ begin
   end;
   Y := FEm;
   FFolder.SetBounds(FEm + LW, Y, W - LW - BW - 3 * FEm, H);
-  FStart.SetBounds(W - BW - FEm, Y, BW, Round(FEm * 2));
+  FStart.SetBounds(W - BW - FEm, Y, BW, BH);
+  // Stop sits under Find, clear of it however tall the buttons measure.
+  FStop.SetBounds(W - BW - FEm, Y + Max(H + FEm div 2, BH + FEm div 3), BW, BH);
   Inc(Y, H + FEm div 2);
   FName.SetBounds(FEm + LW, Y, W - LW - BW - 3 * FEm, H);
-  FStop.SetBounds(W - BW - FEm, Y, BW, Round(FEm * 2));
   Inc(Y, H + FEm div 2);
   FText.SetBounds(FEm + LW, Y, W - LW - BW - 3 * FEm, H);
   Inc(Y, H + FEm div 2);
