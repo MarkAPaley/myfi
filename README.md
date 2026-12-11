@@ -168,6 +168,11 @@ Useful `settings.ini` switches in `[Behaviour]`: `TerminalCommand`,
   taken again), Empty Trash (also on the sidebar's Trash), Delete permanently.
   The sidebar shows Trash in bold while it holds anything. Drive trashes
   (`.Trash-<uid>`) work the same when opened.
+- Batch rename (F2 with several selected, or Shift+F2): name and extension
+  templates ([N] name, [E] extension, [C] counter with start/step/digits,
+  [D] date, [P] folder), find and replace (plain or regular expression),
+  case. A live preview flags clashes in red; renaming is two-phase, so swaps
+  work, and the whole batch is one undo step.
 - Duplicate (Ctrl+Shift+D): "name (copy).ext" beside the original, by the
   usual verified copy. Make link here ("Link to name") or in the other pane.
 - Undo (Ctrl+Z, up to 50 steps): rename, move and drag-moves go back; copies,
@@ -187,7 +192,7 @@ Useful `settings.ini` switches in `[Behaviour]`: `TerminalCommand`,
 
 ## Planned
 
-- **Next:** quick view pane (Ctrl+Q), batch rename, find files.
+- **Next:** quick view pane (Ctrl+Q), find files.
 - **After that:** archive manifest and restore to the original location across
   drives, tar backup mode, folder comparison, temp cleaner, multi-threaded
   fan-out on SSDs, browsing inside archives.
@@ -208,6 +213,8 @@ Useful `settings.ini` switches in `[Behaviour]`: `TerminalCommand`,
 | `uArchive` | 7z / tar listing, smart-extract decisions, job builders |
 | `uBookmarks` | GTK bookmarks file |
 | `uDialogs` | rename, text, conflict, compress and preview dialogs |
+| `uBatchRename` | the batch rename dialog and its rules (templates, find/replace, case, clash checks) |
+| `uUndo` | the undo stack, and RenameSet, the two-phase rename used by batch rename and undo |
 | `uFontDialog` | the Font dialog (adapted from OpenWP) |
 | `uDesktopShortcut` | desktop shortcut for Linux, Windows and Wine (adapted from OpenWP) |
 | `uDragOut` | dragging files out of myfi into other programs (GTK2 drag, Windows shell drag) |

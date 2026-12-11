@@ -323,6 +323,10 @@
         <UnitName Value="uUndo"/>
       </Unit>
       <Unit>
+        <Filename Value="src/ubatchrename.pas"/>
+        <UnitName Value="uBatchRename"/>
+      </Unit>
+      <Unit>
         <Filename Value="src/ujobs.pas"/>
         <UnitName Value="uJobs"/>
       </Unit>

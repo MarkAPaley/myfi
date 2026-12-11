@@ -17,7 +17,7 @@ uses
   Classes, SysUtils, Types, Math, Forms, Controls, Graphics, StdCtrls, ExtCtrls,
   Buttons, Menus, Dialogs, Grids, LCLType, LCLIntf, LCLProc, Clipbrd, LazUTF8, StrUtils,
   uUtils, uPlatform, uSettings, uFileItems, uFilePane, uJobs, uBookmarks, uEmptyDirs,
-  uDialogs, uArchive, uProperties, uFontDialog, uDesktopShortcut, uDragOut, uUndo;
+  uDialogs, uArchive, uProperties, uFontDialog, uDesktopShortcut, uDragOut, uUndo, uBatchRename;
 
 type
   TPlaceKind = (plHeader, plPlace, plBookmark, plDrive);
@@ -197,6 +197,7 @@ type
       AUndoJob: Boolean = False);
     procedure ActUndo(Sender: TObject);
     procedure ActDuplicate(Sender: TObject);
+    procedure ActBatchRename(Sender: TObject);
     procedure ActMakeLink(Sender: TObject);
     procedure PushUndo(AKind: TUndoKind; const ATitle: string; APairs: TStrings); overload;
     procedure PushUndo(AKind: TUndoKind; const ATitle, A, B: string); overload;
@@ -917,7 +918,7 @@ begin
   UpdateTrashState;
 end;
 
-{ Records an undo step from A=B pairs (see TUndoStep). }
+{ Records an undo step from MakePair pairs (see TUndoStep). }
 procedure TMainForm.PushUndo(AKind: TUndoKind; const ATitle: string; APairs: TStrings);
 var
   S: TUndoStep;
@@ -932,7 +933,7 @@ var
   S: TUndoStep;
 begin
   S := TUndoStep.Create(AKind, ATitle);
-  S.Pairs.Add(A + '=' + B);
+  S.Pairs.Add(MakePair(A, B));
   FUndo.Push(S);
 end;
 
@@ -1024,19 +1025,19 @@ begin
       else
         Link := UniqueName(Dir, It.Name);
       if MakeLink(Target, Link, It.IsDir) then
-        Made.Add(Link + '=')
+        Made.Add(MakePair(Link, ''))
       else
         Errs := Errs + It.Name + ': ' + LastErrorText + LineEnding;
     end;
     if Made.Count = 1 then
-      PushUndo(ukCreate, 'Make link "' + ExtractFileName(Made.Names[0]) + '"', Made)
+      PushUndo(ukCreate, 'Make link "' + ExtractFileName(PairFirst(Made[0])) + '"', Made)
     else if Made.Count > 1 then
       PushUndo(ukCreate, Format('Make %d links', [Made.Count]), Made);
     RefreshPanesFor(Dir);
     if Made.Count > 0 then
     begin
       if SamePath(ActivePane.Dir, Dir) then
-        ActivePane.SelectName(ExtractFileName(Made.Names[Made.Count - 1]));
+        ActivePane.SelectName(ExtractFileName(PairFirst(Made[Made.Count - 1])));
       FStatusLabel.Caption := Format('Made %d link(s) in %s', [Made.Count, Dir]);
     end;
     if Errs <> '' then
@@ -1044,6 +1045,39 @@ begin
         mtWarning, [mbOK], 0);
   finally
     Made.Free;
+    Items.Free;
+  end;
+end;
+
+procedure TMainForm.ActBatchRename(Sender: TObject);
+var
+  Items: TList;
+  Pairs, Done, Errs: TStringList;
+begin
+  if FCtxPane = nil then FCtxPane := ActivePane;
+  if FCtxPane.InTrash then Exit;
+  Items := FCtxPane.SelectedItems;
+  Pairs := TStringList.Create;
+  Done := TStringList.Create;
+  Errs := TStringList.Create;
+  try
+    if Items.Count = 0 then Exit;
+    if not BatchRenameDialog(FCtxPane.Dir, Items, Pairs) then Exit;
+    if RenameSet(Pairs, Done, Errs) then
+    begin
+      PushUndo(ukRename, Format('Rename %d items', [Done.Count]), Done);
+      FStatusLabel.Caption := Format('Renamed %d item(s).', [Done.Count]);
+    end
+    else
+      MessageDlg('Nothing was renamed:' + LineEnding + LineEnding + Errs.Text,
+        mtError, [mbOK], 0);
+    FCtxPane.Reload;
+    if Done.Count > 0 then
+      FCtxPane.SelectName(ExtractFileName(PairSecond(Done[0])));
+  finally
+    Errs.Free;
+    Done.Free;
+    Pairs.Free;
     Items.Free;
   end;
 end;
@@ -1070,8 +1104,8 @@ begin
     for I := 0 to Back.Count - 1 do
     begin
       One.Clear;
-      One.Add(Back.Names[I]);
-      QueueCopy(One, Back.ValueFromIndex[I], True, True);
+      One.Add(PairFirst(Back[I]));
+      QueueCopy(One, PairSecond(Back[I]), True, True);
     end;
     for I := 0 to Dirs.Count - 1 do
       RefreshPanesFor(Dirs[I]);
@@ -1249,6 +1283,11 @@ var
   NewName, OldPath, NewPath: string;
 begin
   if FCtxPane = nil then FCtxPane := ActivePane;
+  if FCtxPane.SelectionCount > 1 then
+  begin
+    ActBatchRename(Sender);
+    Exit;
+  end;
   Item := FCtxPane.CursorItem;
   if Item = nil then Exit;
   if not RenameDialog(Item.Name, NewName) then Exit;
@@ -1302,7 +1341,8 @@ begin
     SL.Add('Ctrl+Shift+D     duplicate (name (copy).ext beside it)');
     SL.Add('Space            folder size');
     SL.Add('type letters     jump to matching name');
-    SL.Add('F2               rename (again: whole name)');
+    SL.Add('F2               rename (again: whole name); several selected: batch rename');
+    SL.Add('Shift+F2         batch rename (counter, find/replace, case)');
     SL.Add('F3               single / dual pane');
     SL.Add('F4               open in Terminal');
     SL.Add('F5, Ctrl+R       refresh');
@@ -1410,9 +1450,9 @@ begin
     {$IFDEF UNIX}
     // What did go to the Trash can come back (even if some did not).
     for I := 0 to Paths.Count - 1 do
-      if not PathExistsL(Paths[I]) then Step.Pairs.Add(Paths[I] + '=');
+      if not PathExistsL(Paths[I]) then Step.Pairs.Add(MakePair(Paths[I], ''));
     if Step.Pairs.Count = 1 then
-      Step.Title := 'Move "' + ExtractFileName(Step.Pairs.Names[0]) + '" to Trash'
+      Step.Title := 'Move "' + ExtractFileName(PairFirst(Step.Pairs[0])) + '" to Trash'
     else
       Step.Title := Format('Move %d items to Trash', [Step.Pairs.Count]);
     FUndo.Push(Step);
@@ -2058,7 +2098,9 @@ begin
       if Shift = [] then begin ShowMenuAtCursor; Key := 0; end;
     VK_F10:
       if Shift = [ssShift] then begin ShowMenuAtCursor; Key := 0; end;
-    VK_F2: if Shift = [] then begin ActRename(nil); Key := 0; end;
+    VK_F2:
+      if Shift = [] then begin ActRename(nil); Key := 0; end
+      else if Shift = [ssShift] then begin ActBatchRename(nil); Key := 0; end;
     VK_F3: if Shift = [] then begin DualClick(nil); Key := 0; end;
     VK_F4: if Shift = [] then begin ActTerminal(nil); Key := 0; end;
     VK_F5:
@@ -2537,7 +2579,9 @@ begin
         AddItem(FCtxMenu.Items, 'Make link in other pane', @ActMakeLink, '', 1);
     end;
     if Single then
-      AddItem(FCtxMenu.Items, 'Rename…', @ActRename, 'F2');
+      AddItem(FCtxMenu.Items, 'Rename…', @ActRename, 'F2')
+    else if not APane.InTrash then
+      AddItem(FCtxMenu.Items, Format('Rename %d items…', [Items.Count]), @ActBatchRename, 'F2');
     if not APane.InTrash then
       AddItem(FCtxMenu.Items, 'Move to Trash', @ActTrash, 'Del');
     AddItem(FCtxMenu.Items, 'Delete permanently…', @ActDelete, 'Shift+Del');

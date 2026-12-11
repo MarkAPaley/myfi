@@ -11,7 +11,7 @@ uses
   {$ENDIF}
   Interfaces, Forms, SysUtils,
   uPlatform, uUtils, uHash, uSettings, uFileItems, uEmptyDirs, uJobs, uBookmarks,
-  uDialogs, uArchive, uProperties, uFontDialog, uDesktopShortcut, uDragOut, uUndo, uFilePane, uMain;
+  uDialogs, uArchive, uProperties, uFontDialog, uDesktopShortcut, uDragOut, uUndo, uBatchRename, uFilePane, uMain;
 
 {$R *.res}
 

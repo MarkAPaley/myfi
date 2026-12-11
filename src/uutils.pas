@@ -69,6 +69,15 @@ function XdgUserDir(const AKey: string): string;
 procedure AtomicWriteText(const AFileName, AText: string);
 
 function UniqueName(const ADir, AName: string): string;
+
+{ Two paths kept as one string (undo records, copy results). Not "A=B":
+  paths may hold "=" (network mounts: sftp:host=…); #1 never appears in one. }
+const
+  PairSep = #1;
+function MakePair(const A, B: string): string;
+function PairFirst(const S: string): string;
+function PairSecond(const S: string): string;
+
 function PathIsUnder(const APath, ARoot: string): Boolean;
 function BlendColorRGB(C1, C2: LongInt; AFraction: Double): LongInt;
 
@@ -662,6 +671,29 @@ end;
 function StatDev(const APath: string): QWord;
 begin
   Result := VolumeKey(APath);
+end;
+
+function MakePair(const A, B: string): string;
+begin
+  Result := A + PairSep + B;
+end;
+
+function PairFirst(const S: string): string;
+var
+  P: Integer;
+begin
+  P := Pos(PairSep, S);
+  if P = 0 then Exit(S);
+  Result := Copy(S, 1, P - 1);
+end;
+
+function PairSecond(const S: string): string;
+var
+  P: Integer;
+begin
+  P := Pos(PairSep, S);
+  if P = 0 then Exit('');
+  Result := Copy(S, P + 1, MaxInt);
 end;
 
 function UniqueName(const ADir, AName: string): string;

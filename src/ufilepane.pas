@@ -1298,6 +1298,7 @@ begin
     case ACol of
       ciType: Result := 'Original location';
       ciDate: Result := 'Deleted';
+    else ;
     end;
 end;
 

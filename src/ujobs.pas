@@ -83,7 +83,7 @@ type
     DestDir: string;
     IsMove: Boolean;
     MovedFrom: TStringList;          // parent folders of moved items
-    { For undo: Source=Destination of each item that arrived whole (for a
+    { For undo: MakePair(Source, Destination) of each item that arrived whole (for a
       move, also left its source), under its final name. Items that
       overwrote something, or merged into an existing folder, are left out:
       undo cannot give back what they replaced. }
@@ -641,7 +641,7 @@ begin
           Continue;  // merging into an existing folder: use the copy path
         if RenameEntry(Top[I], Final) then
         begin
-          if not Overwrote then Results.Add(Top[I] + '=' + Final);
+          if not Overwrote then Results.Add(MakePair(Top[I], Final));
           MovedFrom.Add(NormalizeDir(ExtractFileDir(NormalizeDir(Top[I]))));
           LogLines.Add(Format('%s'#9'MOVED'#9'-'#9'-'#9'%s -> %s',
             [FormatDateTime('yyyy-mm-dd hh:nn:ss', Now), Top[I], Final]));
@@ -763,7 +763,7 @@ begin
     for I := 0 to PlanCount - 1 do
       if Plan[I].Copied and not Plan[I].Replaced and (Top.IndexOf(Plan[I].Src) >= 0) and
          not (IsMove and PathExistsL(Plan[I].Src)) then
-        Results.Add(Plan[I].Src + '=' + Plan[I].Dst);
+        Results.Add(MakePair(Plan[I].Src, Plan[I].Dst));
   finally
     WriteLog;
     FreeMem(RawBuf);

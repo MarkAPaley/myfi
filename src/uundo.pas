@@ -25,8 +25,8 @@ type
   TUndoStep = class
   public
     Kind: TUndoKind;
-    { rename, move: Old=New;  copy: Source=Copy;  trash: Original=;
-      create: Path= }
+    { MakePair(A, B) each. rename, move: Old, New;  copy: Source, Copy;
+      trash: Original, '';  create: Path, '' }
     Pairs: TStringList;
     Title: string;
     When: TDateTime;        // trash: when the items went in (a little before)
@@ -51,9 +51,16 @@ const
 
 { Reverses AStep as far as it can. Folders that changed are added to ADirs;
   what could not be undone, and why, to AErrors. Items that must go back to
-  another drive are added to AMoveBack as Item=DestinationFolder, for the
+  another drive are added to AMoveBack as MakePair(Item, DestinationFolder), for the
   caller to queue as (verified) move jobs. }
 procedure UndoStep(AStep: TUndoStep; ADirs, AErrors, AMoveBack: TStrings);
+
+{ Renames a set of items at once, MakePair(Old, New) (full paths). Two
+  phases through temporary names, so swaps and chains (a->b, b->c) work. A
+  new name may be taken only by another item of the set. If anything fails,
+  every item already renamed is put back and the result is False. ADone
+  receives the pairs that were renamed (unchanged ones are skipped). }
+function RenameSet(APairs, ADone, AErrors: TStrings): Boolean;
 
 implementation
 
@@ -120,8 +127,81 @@ begin
   inherited Destroy;
 end;
 
+function RenameSet(APairs, ADone, AErrors: TStrings): Boolean;
+var
+  Olds, News, Temps: TStringList;
+  I, K, Moved: Integer;
+  O, N, T: string;
+begin
+  Result := False;
+  Olds := TStringList.Create;
+  News := TStringList.Create;
+  Temps := TStringList.Create;
+  try
+    for I := 0 to APairs.Count - 1 do
+    begin
+      O := PairFirst(APairs[I]);
+      N := PairSecond(APairs[I]);
+      if O = N then Continue;
+      Olds.Add(O);
+      News.Add(N);
+    end;
+    // Every target must be free, or about to be freed by this same set.
+    for I := 0 to News.Count - 1 do
+    begin
+      if not PathExistsL(Olds[I]) then
+      begin
+        AErrors.Add('"' + ExtractFileName(Olds[I]) + '" is no longer there.');
+        Exit;
+      end;
+      if PathExistsL(News[I]) and (Olds.IndexOf(News[I]) < 0) and
+         not SameText(News[I], Olds[I]) then
+      begin
+        AErrors.Add('"' + ExtractFileName(News[I]) + '" already exists.');
+        Exit;
+      end;
+    end;
+    // Phase 1: every item to a temporary name beside it.
+    Moved := 0;
+    for I := 0 to Olds.Count - 1 do
+    begin
+      K := 0;
+      repeat
+        T := CombinePath(ExtractFileDir(Olds[I]), Format('.myfi-rename-%d-%d', [I, K]));
+        Inc(K);
+      until not PathExistsL(T);
+      if not RenameEntry(Olds[I], T) then
+      begin
+        AErrors.Add('Cannot rename "' + ExtractFileName(Olds[I]) + '": ' + LastErrorText);
+        for K := Moved - 1 downto 0 do RenameEntry(Temps[K], Olds[K]);
+        Exit;
+      end;
+      Temps.Add(T);
+      Inc(Moved);
+    end;
+    // Phase 2: temporary names to the new ones.
+    for I := 0 to Temps.Count - 1 do
+      if not RenameEntry(Temps[I], News[I]) then
+      begin
+        AErrors.Add('Cannot rename "' + ExtractFileName(Olds[I]) + '" to "' +
+          ExtractFileName(News[I]) + '": ' + LastErrorText);
+        for K := I - 1 downto 0 do RenameEntry(News[K], Temps[K]);
+        for K := 0 to Temps.Count - 1 do RenameEntry(Temps[K], Olds[K]);
+        Exit;
+      end;
+    for I := 0 to Olds.Count - 1 do
+      ADone.Add(MakePair(Olds[I], News[I]));
+    Result := True;
+  finally
+    Temps.Free;
+    News.Free;
+    Olds.Free;
+  end;
+end;
+
 procedure UndoStep(AStep: TUndoStep; ADirs, AErrors, AMoveBack: TStrings);
 var
+  Back, Done: TStringList;
   ToTrash: TStringList;
   I: Integer;
   A, B, T, Err: string;
@@ -158,7 +238,7 @@ var
       ForgetTrashed(AFrom);
     end
     else if AMayMove then
-      AMoveBack.Add(AFrom + '=' + ExtractFileDir(ATo))
+      AMoveBack.Add(MakePair(AFrom, ExtractFileDir(ATo)))
     else
       AErrors.Add('Cannot put back ' + Name(ATo) + ': ' + LastErrorText);
   end;
@@ -166,12 +246,29 @@ var
 begin
   ToTrash := TStringList.Create;
   try
+    // Renames go back all together, so a batch that swapped names undoes too.
+    if AStep.Kind = ukRename then
+    begin
+      Back := TStringList.Create;
+      Done := TStringList.Create;
+      try
+        for I := 0 to AStep.Pairs.Count - 1 do
+          Back.Add(MakePair(PairSecond(AStep.Pairs[I]), PairFirst(AStep.Pairs[I])));
+        if RenameSet(Back, Done, AErrors) then
+          for I := 0 to Done.Count - 1 do
+            Touched(PairFirst(Done[I]));
+      finally
+        Done.Free;
+        Back.Free;
+      end;
+      Exit;
+    end;
     for I := 0 to AStep.Pairs.Count - 1 do
     begin
-      A := AStep.Pairs.Names[I];
-      B := AStep.Pairs.ValueFromIndex[I];
+      A := PairFirst(AStep.Pairs[I]);
+      B := PairSecond(AStep.Pairs[I]);
       case AStep.Kind of
-        ukRename, ukMove:
+        ukMove:
           if not PathExistsL(B) then
             AErrors.Add(Name(B) + ' is no longer in ' + ExtractFileDir(B) + '.')
           else
@@ -190,6 +287,7 @@ begin
             else
               PutBack(T, A, True);
           end;
+      else ;   // ukRename was handled above
       end;
     end;
     if ToTrash.Count > 0 then
