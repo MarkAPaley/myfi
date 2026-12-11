@@ -16,7 +16,7 @@ interface
 
 uses
   Classes, SysUtils, Types, Math, Controls, Graphics, Grids, ExtCtrls, StdCtrls,
-  ComCtrls, LCLType, LCLIntf, Menus, Forms, LazUTF8,
+  ComCtrls, LCLType, LCLIntf, Menus, Forms, LazUTF8, Masks,
   uUtils, uPlatform, uSettings, uFileItems, uEmptyDirs;
 
 type
@@ -49,6 +49,9 @@ type
     FDirStamp: Int64;
     FEm, FRowH: Integer;
     FError: string;
+    FFilter: string;          // names shown must contain this (or match it, with * ?)
+    FFilterEdit: TEdit;
+    FFiltered: Integer;       // items the filter hides
     FGrid: TDrawGrid;
     FHeaderMenu: TPopupMenu;
     FHoverRow: Integer;
@@ -67,6 +70,9 @@ type
     FTypeAhead: string;
     FTypeAheadTick: QWord;
     procedure ApplySortFromSettings;
+    procedure FilterChange(Sender: TObject);
+    procedure FilterKeyDown(Sender: TObject; var Key: Word; Shift: TShiftState);
+    function FilterMatches(const AName: string): Boolean;
     procedure Changed;
     procedure ComputeColors;
     function CurTab: TPaneTab;
@@ -97,6 +103,9 @@ type
     procedure Paint; override;
 
   public
+    { Set when a numpad + - * key has been taken as a command, so its
+      character does not also start type-ahead. }
+    SkipCharTick: QWord;
     SortByKind: Boolean;
     SortCol: TSortColumn;
     SortDesc: Boolean;
@@ -104,6 +113,7 @@ type
     procedure ApplyFolderSize(AGen: Integer; const AName: string; ASize: Int64);
     procedure CalculateFolderSizes(AOnlyCursor: Boolean);
     procedure CheckForChanges;
+    procedure ClearFilter;
     procedure CloseTab;
     function CursorItem: TFileItem;
     function DropDirAt(X, Y: Integer; ASources: TStrings): string;
@@ -115,6 +125,7 @@ type
     procedure GoBack;
     procedure GoForward;
     procedure GoUp;
+    procedure InvertSelection;
     procedure LayoutColumns;
     procedure LayoutPane(AEm: Integer);
     procedure LoadTabs(const ATabs: TStrings; AActive: Integer);
@@ -125,16 +136,21 @@ type
     procedure Reload;
     procedure SaveTabs(ATabs: TStrings; out AActive: Integer);
     procedure SelectAll(AValue: Boolean);
+    { Selects (or deselects) the names matching masks such as "*.jpg;*.png";
+      returns how many matched. }
+    function SelectByPattern(const APatterns: string; AValue: Boolean): Integer;
     function SelectedItems: TList;          // caller frees list (not items)
     function SelectedPaths: TStringList;    // caller frees
     function SelectionCount: Integer;
     procedure SelectName(const AName: string);
     procedure SetActive(AValue: Boolean);
+    procedure ShowFilter;
     function StatusText: string;
     destructor Destroy; override;
     property Active: Boolean read FActive;
     property Dir: string read FDir;
     property ErrorText: string read FError;
+    property Filter: string read FFilter;
     property Grid: TDrawGrid read FGrid;
     property Index: Integer read FIndex;
     property Items: TFileList read FItems;
@@ -217,6 +233,13 @@ begin
   FPathEdit.Parent := Self;
   FPathEdit.OnKeyDown := @PathKeyDown;
   FPathEdit.OnEnter := @PathEnter;
+
+  FFilterEdit := TEdit.Create(Self);
+  FFilterEdit.Parent := Self;
+  FFilterEdit.Visible := False;
+  FFilterEdit.TextHint := 'Filter this folder: part of a name, or *.jpg';
+  FFilterEdit.OnChange := @FilterChange;
+  FFilterEdit.OnKeyDown := @FilterKeyDown;
 
   FGrid := TDrawGrid.Create(Self);
   FGrid.Parent := Self;
@@ -674,7 +697,13 @@ begin
     VK_ESCAPE:
       if Shift = [] then
       begin
-        SelectAll(False);
+        if (SelectionCount = 0) and (FFilter <> '') then
+        begin
+          ClearFilter;
+          Reload;
+        end
+        else
+          SelectAll(False);
         Key := 0;
       end;
     VK_UP, VK_DOWN, VK_PRIOR, VK_NEXT, VK_HOME, VK_END:
@@ -873,6 +902,13 @@ var
 begin
   // Type-ahead: typing jumps to the first matching name (never a search).
   if (UTF8Key = '') or (Ord(UTF8Key[1]) < 32) then Exit;
+  if (GetTickCount64 - SkipCharTick < 300) and
+     ((UTF8Key = '+') or (UTF8Key = '-') or (UTF8Key = '*')) then
+  begin
+    SkipCharTick := 0;
+    UTF8Key := '';
+    Exit;
+  end;
   if GetTickCount64 - FTypeAheadTick > 1000 then
     FTypeAhead := '';
   FTypeAheadTick := GetTickCount64;
@@ -1006,6 +1042,11 @@ begin
   PathH := Round(AEm * 1.9);
   FPathEdit.SetBounds(Pad, Y + Pad, W - 2 * Pad, PathH);
   Inc(Y, PathH + 2 * Pad);
+  if FFilterEdit.Visible then
+  begin
+    FFilterEdit.SetBounds(Pad, Y, W - 2 * Pad, PathH);
+    Inc(Y, PathH + Pad);
+  end;
   FGrid.SetBounds(0, Y, W, Max(0, ClientHeight - Y));
   FGrid.DefaultRowHeight := FRowH;
   if FGrid.RowCount > 0 then
@@ -1068,6 +1109,7 @@ begin
     PrevName := ExtractFileName(PrevDir)
   else
     PrevName := ASelectName;
+  if Target <> PrevDir then ClearFilter;
   FDir := Target;
   if T <> nil then T.Dir := Target;
   FPathEdit.Text := FDir;
@@ -1171,6 +1213,14 @@ begin
       FError := ''
     else
       FError := 'Cannot read folder: ' + Err;
+    FFiltered := 0;
+    if FFilter <> '' then
+      for I := FItems.Count - 1 downto 0 do
+        if not FilterMatches(FItems[I].Name) then
+        begin
+          FItems.Delete(I);
+          Inc(FFiltered);
+        end;
     FItems.Sort(SortCol, SortDesc, SortByKind);
     for I := 0 to FItems.Count - 1 do
       FItems[I].Selected := Sel.IndexOf(FItems[I].Name) >= 0;
@@ -1225,7 +1275,97 @@ begin
   AActive := FCurTab;
 end;
 
+{ ---------- filter ---------- }
+
+function TFilePane.FilterMatches(const AName: string): Boolean;
+begin
+  if (Pos('*', FFilter) > 0) or (Pos('?', FFilter) > 0) then
+    Result := MatchesMaskList(AName, FFilter, ';', False)
+  else
+    Result := Pos(UTF8LowerCase(FFilter), UTF8LowerCase(AName)) > 0;
+end;
+
+procedure TFilePane.ShowFilter;
+begin
+  if not FFilterEdit.Visible then
+  begin
+    FFilterEdit.Visible := True;
+    LayoutPane(FEm);
+  end;
+  FFilterEdit.SetFocus;
+  FFilterEdit.SelectAll;
+end;
+
+{ Hides the filter box and forgets the filter; the caller reloads if needed. }
+procedure TFilePane.ClearFilter;
+begin
+  FFilter := '';
+  FFiltered := 0;
+  FFilterEdit.OnChange := nil;
+  FFilterEdit.Text := '';
+  FFilterEdit.OnChange := @FilterChange;
+  if FFilterEdit.Visible then
+  begin
+    if FFilterEdit.Focused then FGrid.SetFocus;
+    FFilterEdit.Visible := False;
+    LayoutPane(FEm);
+  end;
+end;
+
+procedure TFilePane.FilterChange(Sender: TObject);
+begin
+  FFilter := Trim(FFilterEdit.Text);
+  Reload;
+  if FGrid.RowCount > 1 then FGrid.Row := 1;
+end;
+
+procedure TFilePane.FilterKeyDown(Sender: TObject; var Key: Word; Shift: TShiftState);
+begin
+  case Key of
+    VK_ESCAPE:
+      begin
+        ClearFilter;
+        Reload;
+        FocusGrid;
+        Key := 0;
+      end;
+    VK_RETURN, VK_DOWN:
+      begin
+        FocusGrid;
+        Key := 0;
+      end;
+  end;
+end;
+
 { ---------- selection & queries ---------- }
+
+function TFilePane.SelectByPattern(const APatterns: string; AValue: Boolean): Integer;
+var
+  Masks: string;
+  I: Integer;
+begin
+  Result := 0;
+  Masks := Trim(StringReplace(APatterns, ',', ';', [rfReplaceAll]));
+  if Masks = '' then Exit;
+  for I := 0 to FItems.Count - 1 do
+    if MatchesMaskList(FItems[I].Name, Masks, ';', False) then
+    begin
+      FItems[I].Selected := AValue;
+      Inc(Result);
+    end;
+  FGrid.Invalidate;
+  Changed;
+end;
+
+procedure TFilePane.InvertSelection;
+var
+  I: Integer;
+begin
+  for I := 0 to FItems.Count - 1 do
+    FItems[I].Selected := not FItems[I].Selected;
+  FGrid.Invalidate;
+  Changed;
+end;
 
 procedure TFilePane.SelectAll(AValue: Boolean);
 var
@@ -1313,6 +1453,8 @@ begin
     SB.Append(Format('%d folders, %d files', [Dirs, Files]));
     if Sel > 0 then
       SB.Append(Format('  ·  %d selected (%s)', [Sel, FormatSize(SelBytes)]));
+    if FFilter <> '' then
+      SB.Append(Format('  ·  filtered: %d hidden (Esc shows all)', [FFiltered]));
     Result := SB.ToString;
   finally
     SB.Free;

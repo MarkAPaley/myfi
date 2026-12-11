@@ -41,6 +41,7 @@ type
     procedure Add(AItem: TFileItem);
     procedure Clear;
     function Count: Integer;
+    procedure Delete(I: Integer);   // frees the item
     function IndexOfName(const AName: string): Integer;
     procedure Sort(ACol: TSortColumn; ADesc, AByKind: Boolean);
     destructor Destroy; override;
@@ -247,6 +248,12 @@ end;
 function TFileList.Count: Integer;
 begin
   Result := FItems.Count;
+end;
+
+procedure TFileList.Delete(I: Integer);
+begin
+  TFileItem(FItems[I]).Free;
+  FItems.Delete(I);
 end;
 
 function TFileList.GetItem(I: Integer): TFileItem;

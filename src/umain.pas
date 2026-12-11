@@ -61,6 +61,7 @@ type
     FShown: Boolean;
     FSidebar: TListBox;
     FSideIndex: Integer;
+    FSelectPattern: string;    // last pattern of Select by pattern
     FSideDrop: Integer;             // sidebar row under a drag, or -1
     FDragPaths: TStringList;        // what an in-app drag carries, or nil
     FDragOutTimer: TTimer;          // hands a drag leaving the window to the desktop
@@ -100,6 +101,11 @@ type
     procedure ActPaste(Sender: TObject);
     procedure ActProperties(Sender: TObject);
     procedure ActToggleLaunch(Sender: TObject);
+    procedure ActFilter(Sender: TObject);
+    procedure SelectPatternPrompt(ASelect: Boolean);
+    procedure ActSelectPattern(Sender: TObject);
+    procedure ActInvertSelection(Sender: TObject);
+    procedure SideUnmount(Sender: TObject);
     procedure ActOpenWithApp(Sender: TObject);
     procedure ActOpenWithOther(Sender: TObject);
     procedure AddOpenWithMenu(const APath: string);
@@ -752,6 +758,100 @@ begin
   FCtxPane.CheckForChanges;
 end;
 
+procedure TMainForm.ActFilter(Sender: TObject);
+begin
+  if FCtxPane = nil then FCtxPane := ActivePane;
+  FCtxPane.ShowFilter;
+end;
+
+procedure TMainForm.SelectPatternPrompt(ASelect: Boolean);
+var
+  S, Verb: string;
+  N: Integer;
+begin
+  if FCtxPane = nil then FCtxPane := ActivePane;
+  if FSelectPattern = '' then FSelectPattern := '*.*';
+  S := FSelectPattern;
+  if ASelect then Verb := 'Select' else Verb := 'Deselect';
+  if not TextDialog(Verb + ' by pattern',
+    Verb + ' the names matching (wildcards * and ?, several separated by ;):', S) then Exit;
+  S := Trim(S);
+  if S = '' then Exit;
+  FSelectPattern := S;
+  N := FCtxPane.SelectByPattern(S, ASelect);
+  if ASelect then
+    FStatusLabel.Caption := Format('%d matched %s and were selected.', [N, S])
+  else
+    FStatusLabel.Caption := Format('%d matched %s and were deselected.', [N, S]);
+end;
+
+procedure TMainForm.ActSelectPattern(Sender: TObject);
+begin
+  SelectPatternPrompt((Sender = nil) or (TMenuItem(Sender).Tag = 1));
+end;
+
+procedure TMainForm.ActInvertSelection(Sender: TObject);
+begin
+  if FCtxPane = nil then FCtxPane := ActivePane;
+  FCtxPane.InvertSelection;
+end;
+
+{ Unmount (Tag 0) or eject (Tag 1) the drive under the sidebar cursor, with
+  gio, as Nautilus does: no root needed for removable and network drives. }
+procedure TMainForm.SideUnmount(Sender: TObject);
+{$IFDEF UNIX}
+var
+  P: TPlace;
+  Path, Output, Fallback: string;
+  Eject, OK: Boolean;
+  I: Integer;
+begin
+  if (FSideIndex < 0) or (FSideIndex >= FSidebar.Items.Count) then Exit;
+  P := TPlace(FSidebar.Items.Objects[FSideIndex]);
+  if P.Kind <> plDrive then Exit;
+  Path := ExcludeTrailingPathDelimiter(P.Path);
+  Eject := TMenuItem(Sender).Tag = 1;
+  if (Jobs.ActiveCount > 0) and (MessageDlg('Copies or moves are still running. ' +
+    'If one uses this drive, unmounting will fail or cut it short.' + LineEnding +
+    LineEnding + 'Unmount anyway?', mtWarning, [mbYes, mbNo], 0) <> mrYes) then Exit;
+  // A pane showing the drive would keep it busy: send it home first.
+  for I := 0 to 1 do
+    if SamePath(FPanes[I].Dir, P.Path) or PathIsUnder(FPanes[I].Dir, NormalizeDir(P.Path)) then
+      FPanes[I].Navigate(HomeDir);
+  Screen.Cursor := crHourGlass;
+  try
+    Fallback := '';
+    if Eject then
+    begin
+      OK := RunCapture('gio', ['mount', '-e', Path], Output) = 0;
+      // Not every disk can be ejected (an internal one, say): unmount it.
+      if not OK and (RunCapture('gio', ['mount', '-u', Path], Fallback) = 0) then
+      begin
+        OK := True;
+        Fallback := ' (it cannot be ejected, so it was only unmounted)';
+      end
+      else
+        Fallback := '';
+    end
+    else
+      OK := RunCapture('gio', ['mount', '-u', Path], Output) = 0;
+  finally
+    Screen.Cursor := crDefault;
+  end;
+  RebuildPlaces;
+  if not OK then
+    MessageDlg('Could not unmount ' + P.Caption + ':' + LineEnding + Trim(Output),
+      mtError, [mbOK], 0)
+  else if Eject and (Fallback = '') then
+    FStatusLabel.Caption := P.Caption + ' was ejected and is safe to remove.'
+  else
+    FStatusLabel.Caption := P.Caption + ' was unmounted' + Fallback + '.';
+end;
+{$ELSE}
+begin
+end;
+{$ENDIF}
+
 procedure TMainForm.ActQuit(Sender: TObject);
 begin
   Close;
@@ -859,6 +959,9 @@ begin
     SL.Add('Insert           select and move down');
     SL.Add('Ctrl+click       toggle selection;  Shift+click  range');
     SL.Add('Ctrl+A / Esc     select all / none');
+    SL.Add('Num + / Num -    select / deselect by pattern (*.jpg;*.png)');
+    SL.Add('Num *            invert selection');
+    SL.Add('Ctrl+F           filter this folder (Esc clears it)');
     SL.Add('Space            folder size');
     SL.Add('type letters     jump to matching name');
     SL.Add('F2               rename (again: whole name)');
@@ -1180,6 +1283,9 @@ begin
   AddSeparator(FSideMenu.Items);
   AddItem(FSideMenu.Items, 'Move up', @SideMoveUp);
   AddItem(FSideMenu.Items, 'Move down', @SideMoveDown);
+  AddSeparator(FSideMenu.Items);
+  AddItem(FSideMenu.Items, 'Unmount', @SideUnmount, '', 0);
+  AddItem(FSideMenu.Items, 'Eject (safe to remove)', @SideUnmount, '', 1);
 
   FJobTimer := TTimer.Create(Self);
   FJobTimer.Interval := 300;
@@ -1567,6 +1673,10 @@ begin
   begin
     ActivePane.FocusPath; Key := 0; Exit;
   end;
+  if (Shift = [ssCtrl]) and (Key = VK_F) then
+  begin
+    ActivePane.ShowFilter; Key := 0; Exit;
+  end;
 
   InGrid := (ActiveControl = FPanes[0].Grid) or (ActiveControl = FPanes[1].Grid);
   if not InGrid then Exit;   // typing in the path bar is left alone
@@ -1622,6 +1732,17 @@ begin
     VK_T: if Shift = [ssCtrl] then begin ActNewTab(nil); Key := 0; end;
     VK_W: if Shift = [ssCtrl] then begin ActCloseTab(nil); Key := 0; end;
     VK_N: if Shift = [ssCtrl, ssShift] then begin ActNewFolder(nil); Key := 0; end;
+    // Numpad + - *, as in Total Commander: select, deselect by pattern; invert.
+    VK_ADD, VK_SUBTRACT, VK_MULTIPLY:
+      if Shift = [] then
+      begin
+        ActivePane.SkipCharTick := GetTickCount64;
+        if Key = VK_MULTIPLY then
+          ActInvertSelection(nil)
+        else
+          SelectPatternPrompt(Key = VK_ADD);
+        Key := 0;
+      end;
   end;
   if Key = 0 then Exit;
   // User-defined shortcuts from actions.ini
@@ -1973,6 +2094,14 @@ begin
     AddItem(Sub, 'Empty text file', @ActNewDocument, '', -1);
     AddItem(FCtxMenu.Items, 'Open in Terminal', @ActTerminal, 'F4');
     AddItem(FCtxMenu.Items, 'Paste', @ActPaste, 'Ctrl+V');
+    AddSeparator(FCtxMenu.Items);
+    AddItem(FCtxMenu.Items, 'Filter…', @ActFilter, 'Ctrl+F');
+    AddItem(FCtxMenu.Items, 'Select by pattern…', @ActSelectPattern, '', 1).ShortCut :=
+      Menus.ShortCut(VK_ADD, []);
+    AddItem(FCtxMenu.Items, 'Deselect by pattern…', @ActSelectPattern, '', 0).ShortCut :=
+      Menus.ShortCut(VK_SUBTRACT, []);
+    AddItem(FCtxMenu.Items, 'Invert selection', @ActInvertSelection).ShortCut :=
+      Menus.ShortCut(VK_MULTIPLY, []);
     AddSeparator(FCtxMenu.Items);
     AddItem(FCtxMenu.Items, 'Bookmark this folder', @ActBookmark, 'Ctrl+D');
     AddItem(FCtxMenu.Items, 'Calculate folder sizes', @ActAllFolderSizes);
@@ -2447,6 +2576,10 @@ begin
     FSideMenu.Items[3].Visible := P.Kind = plBookmark;
     FSideMenu.Items[4].Visible := P.Kind = plBookmark;
     FSideMenu.Items[5].Visible := P.Kind = plBookmark;
+    // Drives: Unmount always; Eject only for local disks (not network mounts).
+    FSideMenu.Items[6].Visible := P.Kind = plDrive;
+    FSideMenu.Items[7].Visible := P.Kind = plDrive;
+    FSideMenu.Items[8].Visible := (P.Kind = plDrive) and (Pos('/gvfs/', P.Path) = 0);
     Pt := FSidebar.ClientToScreen(Point(X, Y));
     FSideMenu.PopUp(Pt.X, Pt.Y);
   end

@@ -160,6 +160,11 @@ Useful `settings.ini` switches in `[Behaviour]`: `TerminalCommand`,
   CRC32, threaded; paste or compare with clipboard, any checksum format, the
   algorithm found by itself), Permissions (with Allow launching), Open With
   (with Set as default), Sharing (Samba usershares).
+- Filter this folder as you type (Ctrl+F; part of a name, or wildcards like
+  `*.jpg;*.png`; Esc clears it). Select or deselect by pattern (Num + / Num −)
+  and invert the selection (Num *).
+- Drives in the sidebar: Unmount, and Eject for removable disks (with `gio`,
+  no root needed); panes showing the drive step out first.
 - Empty folders: shown as "empty", counted in the status bar with a
   one-click Remove, pruned deepest first with `rmdir`, junk files (Thumbs.db,
   desktop.ini …) sent to Trash, offered after a move empties its source.
