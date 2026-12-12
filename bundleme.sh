@@ -50,13 +50,12 @@
 #   MSIX_NAME, MSIX_PUBLISHER, MSIX_PUBLISHER_NAME, MSIX_DISPLAY_NAME
 #                the package identity from Partner Center (Product identity).
 #
-# MSIX for the Microsoft Store: myfi has no Store reservation yet, so the
-# identity below is a placeholder: the publisher of Mark A Paley Software's
-# other Store apps and the name "28112MarkAPaleySoftware.myfi". Once the
-# name is reserved in Partner Center, put the values from Product identity
-# in here (or set the variables above); until then the package builds, with
-# a warning, but the Store would refuse it. It is built unsigned -- the
-# Store signs it on ingestion -- so it cannot be installed as it is. It
+# MSIX for the Microsoft Store: the identity below is myfi's reservation in
+# Partner Center ("myfi (My File Manager)", Store ID 9NBQDDS3QB3N), from its
+# Product identity page; the variables above override it. The package's
+# display name must be the reserved name, or the Store refuses the upload.
+# It is built unsigned -- the Store signs it on ingestion -- so it cannot
+# be installed as it is. It
 # holds myfi.exe, the licence, AppxManifest.xml and logos made from
 # assets/myfi.png. myfi keeps its settings in %LOCALAPPDATA%\myfi, which
 # MSIX gives each app a private copy of. The Store wants the version's
@@ -463,14 +462,11 @@ else
     fi
     command -v unzip >/dev/null 2>&1 || die "unzip is not installed (sudo apt install unzip)."
 
-    # Package identity, from Partner Center (Product identity). Placeholders
-    # until myfi's name is reserved there: see the notes at the top.
-    MSIX_PLACEHOLDER=0
-    [[ -z "${MSIX_NAME:-}" ]] && MSIX_PLACEHOLDER=1
-    MSIX_NAME="${MSIX_NAME:-28112MarkAPaleySoftware.myfi}"
+    # Package identity, from Partner Center (Product identity).
+    MSIX_NAME="${MSIX_NAME:-28112MarkAPaleySoftware.myfiMyFileManager}"
     MSIX_PUBLISHER="${MSIX_PUBLISHER:-CN=C2D6BF2F-AF54-4772-A100-2AFC9AF9495D}"
     MSIX_PUBLISHER_NAME="${MSIX_PUBLISHER_NAME:-$APP_DEVELOPER}"
-    MSIX_DISPLAY_NAME="${MSIX_DISPLAY_NAME:-myfi}"
+    MSIX_DISPLAY_NAME="${MSIX_DISPLAY_NAME:-myfi (My File Manager)}"
 
     MSIX_VERSION="$(msix_version "$VERSION")" || die \
         "Cannot make an MSIX version from $VERSION (each number must be 0-65535)."
@@ -541,12 +537,7 @@ MANIFEST
         grep -qxF -- "$F" <<< "$MSIX_LIST" || die "$MSIX_FILE is missing $F."
     done
     OUTPUTS+=("$MSIX_FILE")
-    if (( MSIX_PLACEHOLDER )); then
-        warn "$MSIX_FILE uses a placeholder identity ($MSIX_NAME): reserve myfi in" \
-             "Partner Center and set MSIX_NAME (and the others) before uploading it."
-    else
-        echo "Upload $MSIX_FILE in Partner Center (Packages); the Store signs it."
-    fi
+    echo "Upload $MSIX_FILE in Partner Center (Packages); the Store signs it."
     echo
 fi
 
