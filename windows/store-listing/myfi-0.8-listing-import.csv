@@ -14,6 +14,7 @@ BUILT FOR REAL WORK
 • Undo up to 50 steps: renames, moves, new folders and more. Undo never overwrites something that has since taken the old place.
 • Find files in the background by name, wildcard or text inside files, with results appearing as they are found.
 • Filter the current folder as you type.
+• Swap the two panes or show the same folder in both with one key, and reopen a tab you closed by mistake, history and all.
 • SHA-256 checksums on the right-click menu: copy a hash, save a checksum file in the standard sha256sum format, or verify files against one and see every file ticked or crossed. Hashing uses Windows' own cryptography for speed. The Hashes tab in Properties adds MD5, SHA-1, SHA-512 and CRC32, and compares against a hash on the clipboard.
 • Archives through 7-Zip: zip or 7z in one click, or with compression level, AES password and split size. Smart extract never scatters loose files.
 • Find and remove empty folders in one step, while your Documents, Downloads and other main folders, .git folders, game libraries and any folders you protect are left alone.
@@ -22,18 +23,20 @@ AT HOME IN WINDOWS
 • Copy, Cut and Paste share Explorer's clipboard, so you can paste between myfi and Explorer in either direction.
 • Drag files in from Explorer, the desktop and other apps, and drag them back out.
 • Delete sends files to the Recycle Bin.
-• A sidebar with your folders, drives and bookmarks.
+• A sidebar with your folders, drives and bookmarks, sized to fit them, resizable, and easy to walk with the arrow keys.
 • Open in Terminal (Windows Terminal): on a program, script or installer, the command to run it is already typed at the prompt, ready for Enter.
 • Your own custom right-click commands, and a font and zoom of your choosing.
 
 Compressing and extracting archives needs 7-Zip, which is free from 7-zip.org."
-ReleaseNotes,3,Text,,"myfi 0.7, the first Microsoft Store release.
+ReleaseNotes,3,Text,,"myfi 0.8, the first Microsoft Store release.
 • Verified copy and move, with a log of every transfer.
 • Batch rename, undo, Find files and folder filtering.
 • SHA-256 checksum files: copy, save and verify, with a tick or a cross for every file.
 • Faster hashing through Windows' own cryptography, and a progress bar for each running job.
 • Open in Terminal types the command for a program, script or installer, ready to run.
-• Find and remove empty folders, with protection for important folders."
+• Find and remove empty folders, with protection for important folders.
+• Swap the two panes, or show the same folder in both, with one key; reopen a tab you closed by mistake.
+• A sidebar you can resize, scroll and walk with the arrow keys."
 Title,4,Text,,myfi (My File Manager)
 ShortTitle,5,Text,,myfi
 SortTitle,6,Text,,
