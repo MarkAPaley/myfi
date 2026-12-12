@@ -39,7 +39,7 @@
           </Linking>
         </CompilerOptions>
       </Item>
-      <Item Name="Windows Debug">
+      <Item Name="Win64 Debug">
         <CompilerOptions>
           <Version Value="11"/>
           <Target>
@@ -78,7 +78,7 @@
           </Other>
         </CompilerOptions>
       </Item>
-      <Item Name="Windows Release">
+      <Item Name="Win64 Release">
         <CompilerOptions>
           <Version Value="11"/>
           <Target>

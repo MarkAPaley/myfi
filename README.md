@@ -25,7 +25,7 @@ Build modes (pick one with `lazbuild --bm="<mode>" myfi.lpi`):
 | --- | --- |
 | `Linux Debug` (the default) | `./myfi`, with debug info |
 | `Linux Release` | `bin/x86_64-linux/myfi` |
-| `Windows Debug` / `Windows Release` | `bin/x86_64-win64/myfi.exe` (cross-compiled; needs the win64 FPC units) |
+| `Win64 Debug` / `Win64 Release` | `bin/x86_64-win64/myfi.exe` (cross-compiled; needs the win64 FPC units) |
 | `Win32 Release` | `bin/i386-win32/myfi.exe` (needs the i386-win32 units) |
 | `Linux WPO Pass1`, then `Linux WPO Pass2` | Linux, whole-program optimised |
 | `Win64 WPO Pass1`, then `Win64 WPO Pass2` | Win64, whole-program optimised |
@@ -62,7 +62,7 @@ desktop. It was built and tested with GTK2 and Qt5.
 
 ### On Windows
 
-The same program builds for Win64 (`Windows Release`). What differs:
+The same program builds for Win64 (`Win64 Release`). What differs:
 
 - **7-Zip** must be installed for compress / extract / test (it is found on
   the `PATH`, beside `myfi.exe`, or in `Program Files\7-Zip`). tar archives
