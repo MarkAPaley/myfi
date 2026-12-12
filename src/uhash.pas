@@ -40,20 +40,20 @@ type
   private
     FAlgos: THashAlgos;
     FCRC: Cardinal;
+    FFast256, FFast512: Pointer;     // system library contexts, when used
     FFinished: Boolean;
     FMD5: TMD5Context;
     FResults: array[THashAlgo] of string;
     FSHA1: TSHA1Context;
     FSHA256: TSHA256Ctx;
     FSHA512: TSHA512Ctx;
-    FFast256, FFast512: Pointer;     // system library contexts, when used
 
   public
     constructor Create(AAlgos: THashAlgos);
-    destructor Destroy; override;
     function Digest(AAlgo: THashAlgo): string;
     procedure Finish;
     procedure Update(const ABuf; ALen: LongInt);
+    destructor Destroy; override;
     property Algos: THashAlgos read FAlgos;
   end;
 
@@ -69,13 +69,15 @@ type
     FGo, FIdle: TEvent;
     FHasher: TMultiHasher;
     FLen: LongInt;
+
   protected
     procedure Execute; override;
+
   public
     constructor Create;
-    destructor Destroy; override;
     procedure Post(AHasher: TMultiHasher; const ABuf; ALen: LongInt);
     procedure Wait;
+    destructor Destroy; override;
   end;
 
 { The SHA-256 / SHA-512 engine in use: 'OpenSSL', 'Windows CNG' or 'built-in'. }

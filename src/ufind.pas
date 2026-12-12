@@ -36,56 +36,59 @@ type
 
   TFindThread = class(TThread)
   private
-    FLock: TCriticalSection;
-    FFound: TStringList;          // path #1 size #1 mtime, waiting for the UI
     FCurrent: string;
-    FRules: TFindRules;
+    FFound: TStringList;          // path #1 size #1 mtime, waiting for the UI
+    FLock: TCriticalSection;
     FRootDev: QWord;
+    FRules: TFindRules;
     FTextKey: RawByteString;
-    procedure Walk(const ADir: string);
-    function NameMatches(const AName: string): Boolean;
     function FileContains(const APath: string): Boolean;
+    function NameMatches(const AName: string): Boolean;
+    procedure Walk(const ADir: string);
+
   protected
     procedure Execute; override;
+
   public
     Folders, Hits: Int64;
     constructor Create(const ARules: TFindRules);
-    destructor Destroy; override;
     { Takes what was found since the last call; also the folder now being read. }
     procedure Drain(AInto: TStrings; out ACurrent: string);
+    destructor Destroy; override;
   end;
 
   TFindForm = class(TForm)
   private
-    FFolder, FName, FText: TEdit;
     FCase, FSameDrive: TCheckBox;
-    FStart, FStop: TBitBtn;
+    FEm: Integer;
+    FFolder, FName, FText: TEdit;
     FList: TListView;
-    FStatus: TLabel;
     FMenu: TPopupMenu;
+    FStart, FStop: TBitBtn;
+    FStatus: TLabel;
     FThread: TFindThread;
     FTimer: TTimer;
-    FEm: Integer;
-    procedure Layout;
-    procedure StartClick(Sender: TObject);
-    procedure StopClick(Sender: TObject);
-    procedure Tick(Sender: TObject);
-    procedure ListDblClick(Sender: TObject);
-    procedure ListKeyDown(Sender: TObject; var Key: Word; Shift: TShiftState);
     procedure EditKeyDown(Sender: TObject; var Key: Word; Shift: TShiftState);
-    procedure MenuShow(Sender: TObject);
-    procedure MenuOpen(Sender: TObject);
-    procedure MenuCopyPath(Sender: TObject);
+    procedure Finish(ACancelled: Boolean);
     procedure FormCloseEvent(Sender: TObject; var CloseAction: TCloseAction);
     procedure FormResizeEvent(Sender: TObject);
-    procedure StopSearch;
-    procedure Finish(ACancelled: Boolean);
+    procedure Layout;
+    procedure ListDblClick(Sender: TObject);
+    procedure ListKeyDown(Sender: TObject; var Key: Word; Shift: TShiftState);
+    procedure MenuCopyPath(Sender: TObject);
+    procedure MenuOpen(Sender: TObject);
+    procedure MenuShow(Sender: TObject);
     function SelectedPath: string;
+    procedure StartClick(Sender: TObject);
+    procedure StopClick(Sender: TObject);
+    procedure StopSearch;
+    procedure Tick(Sender: TObject);
+
   public
     OnShowItem: TFindShowEvent;
     constructor CreateFind(AOwner: TComponent);
-    destructor Destroy; override;
     procedure ShowFor(const ADir: string);
+    destructor Destroy; override;
   end;
 
 { The one Find window, made on first use. }
@@ -123,13 +126,6 @@ begin
   if FileInfo(ARules.Root, St) then FRootDev := St.Dev else FRootDev := 0;
 end;
 
-destructor TFindThread.Destroy;
-begin
-  FFound.Free;
-  FLock.Free;
-  inherited Destroy;
-end;
-
 procedure TFindThread.Drain(AInto: TStrings; out ACurrent: string);
 begin
   FLock.Enter;
@@ -142,18 +138,9 @@ begin
   end;
 end;
 
-function TFindThread.NameMatches(const AName: string): Boolean;
-var
-  P: string;
+procedure TFindThread.Execute;
 begin
-  P := FRules.NamePattern;
-  if P = '' then Exit(True);
-  if (Pos('*', P) > 0) or (Pos('?', P) > 0) then
-    Result := MatchesMaskList(AName, P, ';', FRules.MatchCase)
-  else if FRules.MatchCase then
-    Result := Pos(P, AName) > 0
-  else
-    Result := Pos(UTF8LowerCase(P), UTF8LowerCase(AName)) > 0;
+  Walk(FRules.Root);
 end;
 
 function TFindThread.FileContains(const APath: string): Boolean;
@@ -185,6 +172,20 @@ begin
   finally
     FileClose(H);
   end;
+end;
+
+function TFindThread.NameMatches(const AName: string): Boolean;
+var
+  P: string;
+begin
+  P := FRules.NamePattern;
+  if P = '' then Exit(True);
+  if (Pos('*', P) > 0) or (Pos('?', P) > 0) then
+    Result := MatchesMaskList(AName, P, ';', FRules.MatchCase)
+  else if FRules.MatchCase then
+    Result := Pos(P, AName) > 0
+  else
+    Result := Pos(UTF8LowerCase(P), UTF8LowerCase(AName)) > 0;
 end;
 
 procedure TFindThread.Walk(const ADir: string);
@@ -233,9 +234,11 @@ begin
   end;
 end;
 
-procedure TFindThread.Execute;
+destructor TFindThread.Destroy;
 begin
-  Walk(FRules.Root);
+  FFound.Free;
+  FLock.Free;
+  inherited Destroy;
 end;
 
 { ---------- the window ---------- }
@@ -344,11 +347,48 @@ begin
   Layout;
 end;
 
-destructor TFindForm.Destroy;
+procedure TFindForm.EditKeyDown(Sender: TObject; var Key: Word; Shift: TShiftState);
+begin
+  if Key = VK_RETURN then
+  begin
+    StartClick(nil);
+    Key := 0;
+  end
+  else if Key = VK_ESCAPE then
+  begin
+    if FThread <> nil then StopClick(nil) else Close;
+    Key := 0;
+  end;
+end;
+
+procedure TFindForm.Finish(ACancelled: Boolean);
+var
+  Hits, Folders: Int64;
+begin
+  Hits := FThread.Hits;
+  Folders := FThread.Folders;
+  FTimer.Enabled := False;
+  FreeAndNil(FThread);
+  FStart.Enabled := True;
+  FStop.Enabled := False;
+  if ACancelled then
+    FStatus.Caption := Format('Stopped: %s found in %s folders.', [FormatCount(Hits), FormatCount(Folders)])
+  else if Hits >= MaxResults then
+    FStatus.Caption := Format('Stopped at %s results; narrow the search.', [FormatCount(Hits)])
+  else
+    FStatus.Caption := Format('Done: %s found in %s folders. Double-click one to show it.',
+      [FormatCount(Hits), FormatCount(Folders)]);
+end;
+
+procedure TFindForm.FormCloseEvent(Sender: TObject; var CloseAction: TCloseAction);
 begin
   StopSearch;
-  if GFind = Self then GFind := nil;
-  inherited Destroy;
+  CloseAction := caHide;   // keeps the last results for next time
+end;
+
+procedure TFindForm.FormResizeEvent(Sender: TObject);
+begin
+  Layout;
 end;
 
 procedure TFindForm.Layout;
@@ -393,9 +433,40 @@ begin
   end;
 end;
 
-procedure TFindForm.FormResizeEvent(Sender: TObject);
+procedure TFindForm.ListDblClick(Sender: TObject);
 begin
-  Layout;
+  MenuShow(nil);
+end;
+
+procedure TFindForm.ListKeyDown(Sender: TObject; var Key: Word; Shift: TShiftState);
+begin
+  if Key = VK_RETURN then
+  begin
+    MenuShow(nil);
+    Key := 0;
+  end;
+end;
+
+procedure TFindForm.MenuCopyPath(Sender: TObject);
+begin
+  if SelectedPath <> '' then Clipboard.AsText := SelectedPath;
+end;
+
+procedure TFindForm.MenuOpen(Sender: TObject);
+begin
+  if SelectedPath <> '' then OpenWithDefault(SelectedPath, ExtractFileDir(SelectedPath));
+end;
+
+procedure TFindForm.MenuShow(Sender: TObject);
+begin
+  if (SelectedPath <> '') and Assigned(OnShowItem) then OnShowItem(SelectedPath);
+end;
+
+function TFindForm.SelectedPath: string;
+begin
+  Result := '';
+  if FList.Selected = nil then Exit;
+  Result := CombinePath(FList.Selected.SubItems[0], FList.Selected.Caption);
 end;
 
 procedure TFindForm.ShowFor(const ADir: string);
@@ -407,20 +478,6 @@ begin
   begin
     FName.SetFocus;
     FName.SelectAll;
-  end;
-end;
-
-procedure TFindForm.EditKeyDown(Sender: TObject; var Key: Word; Shift: TShiftState);
-begin
-  if Key = VK_RETURN then
-  begin
-    StartClick(nil);
-    Key := 0;
-  end
-  else if Key = VK_ESCAPE then
-  begin
-    if FThread <> nil then StopClick(nil) else Close;
-    Key := 0;
   end;
 end;
 
@@ -514,65 +571,11 @@ begin
       [FormatCount(FThread.Hits), FormatCount(FThread.Folders), Cur]);
 end;
 
-procedure TFindForm.Finish(ACancelled: Boolean);
-var
-  Hits, Folders: Int64;
-begin
-  Hits := FThread.Hits;
-  Folders := FThread.Folders;
-  FTimer.Enabled := False;
-  FreeAndNil(FThread);
-  FStart.Enabled := True;
-  FStop.Enabled := False;
-  if ACancelled then
-    FStatus.Caption := Format('Stopped: %s found in %s folders.', [FormatCount(Hits), FormatCount(Folders)])
-  else if Hits >= MaxResults then
-    FStatus.Caption := Format('Stopped at %s results; narrow the search.', [FormatCount(Hits)])
-  else
-    FStatus.Caption := Format('Done: %s found in %s folders. Double-click one to show it.',
-      [FormatCount(Hits), FormatCount(Folders)]);
-end;
-
-function TFindForm.SelectedPath: string;
-begin
-  Result := '';
-  if FList.Selected = nil then Exit;
-  Result := CombinePath(FList.Selected.SubItems[0], FList.Selected.Caption);
-end;
-
-procedure TFindForm.ListDblClick(Sender: TObject);
-begin
-  MenuShow(nil);
-end;
-
-procedure TFindForm.ListKeyDown(Sender: TObject; var Key: Word; Shift: TShiftState);
-begin
-  if Key = VK_RETURN then
-  begin
-    MenuShow(nil);
-    Key := 0;
-  end;
-end;
-
-procedure TFindForm.MenuShow(Sender: TObject);
-begin
-  if (SelectedPath <> '') and Assigned(OnShowItem) then OnShowItem(SelectedPath);
-end;
-
-procedure TFindForm.MenuOpen(Sender: TObject);
-begin
-  if SelectedPath <> '' then OpenWithDefault(SelectedPath, ExtractFileDir(SelectedPath));
-end;
-
-procedure TFindForm.MenuCopyPath(Sender: TObject);
-begin
-  if SelectedPath <> '' then Clipboard.AsText := SelectedPath;
-end;
-
-procedure TFindForm.FormCloseEvent(Sender: TObject; var CloseAction: TCloseAction);
+destructor TFindForm.Destroy;
 begin
   StopSearch;
-  CloseAction := caHide;   // keeps the last results for next time
+  if GFind = Self then GFind := nil;
+  inherited Destroy;
 end;
 
 end.

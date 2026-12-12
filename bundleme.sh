@@ -15,6 +15,13 @@
 #
 # The version is AppVersion in src/umain.pas. Raise it there first.
 #
+# Sorting: unless --no-build or --no-sort is given, pasmembersort first
+# alphabetizes the class members and implementation routines of the
+# sources (src/*.pas, src/*.pp, *.lpr) in place, so they are built and
+# committed sorted. It changes only files that need it, and only after
+# checking the result holds the same code, merely rearranged. If it is not
+# found, a warning says so and the build goes on unsorted.
+#
 # Building: unless --no-build is given, every release mode is built first
 # with lazbuild, two passes each for whole-program optimisation -- "Linux
 # WPO Pass1/2", "Win64 WPO Pass1/2" and, unless --no-win32, "Win32 WPO
@@ -38,6 +45,7 @@
 #                "drive_c/Program Files (x86)/Inno Setup <n>/" (or
 #                "Program Files/") of that prefix.
 #   WINE         the wine program (default: wine).
+#   PASMEMBERSORT  pasmembersort, if it is not on the PATH or in ~/.local/bin.
 #   MAKEMSIX     makemsix, if it is not on the PATH.
 #   MSIX_NAME, MSIX_PUBLISHER, MSIX_PUBLISHER_NAME, MSIX_DISPLAY_NAME
 #                the package identity from Partner Center (Product identity).
@@ -59,7 +67,7 @@
 #   cd msix-packaging && ./makelinux.sh --pack --skip-samples --skip-tests
 # which leaves .vs/bin/makemsix: put it on your PATH, or set MAKEMSIX.
 #
-# Usage: ./bundleme.sh [--no-build] [--no-appimage] [--no-win32]
+# Usage: ./bundleme.sh [--no-build] [--no-sort] [--no-appimage] [--no-win32]
 #                      [--no-installer] [--no-portable] [--no-msix]
 
 set -euo pipefail
@@ -71,6 +79,7 @@ note() { printf 'NOTE: %s\n' "$@"; }
 warn() { printf 'WARNING: %s\n' "$@" >&2; }
 
 BUILD=1
+SORT=1
 DO_APPIMAGE=1
 DO_WIN32=1
 DO_INSTALLER=1
@@ -79,6 +88,7 @@ DO_MSIX=1
 for ARG in "$@"; do
     case "$ARG" in
         --no-build) BUILD=0 ;;
+        --no-sort) SORT=0 ;;
         --no-appimage) DO_APPIMAGE=0 ;;
         --no-win32) DO_WIN32=0 ;;
         --no-installer) DO_INSTALLER=0 ;;
@@ -87,6 +97,7 @@ for ARG in "$@"; do
         -h|--help)
             echo "Usage: ./bundleme.sh [options]"
             echo "  --no-build      package the executables already in bin/, don't build them"
+            echo "  --no-sort       don't sort the sources with pasmembersort before building"
             echo "  --no-appimage   don't make the Linux AppImage"
             echo "  --no-win32      don't build or package the 32-bit Windows version"
             echo "  --no-installer  don't build the Windows installers (Inno Setup)"
@@ -213,6 +224,26 @@ if (( DO_WIN32 )); then WIN_ARCHES+=(win32); fi
 WANT_WINDOWS=$(( DO_INSTALLER || DO_PORTABLE || DO_MSIX ))
 
 # ---- Build -------------------------------------------------------------------
+
+if (( BUILD && SORT )); then
+    PMS="${PASMEMBERSORT:-}"
+    if [[ -z "$PMS" ]]; then
+        PMS="$(command -v pasmembersort 2>/dev/null || true)"
+        [[ -z "$PMS" && -x "$HOME/.local/bin/pasmembersort" ]] && PMS="$HOME/.local/bin/pasmembersort"
+    fi
+    if [[ -n "$PMS" ]]; then
+        echo "== pasmembersort"
+        mkdir -p build
+        SOURCES=()
+        for F in src/*.pas src/*.pp ./*.lpr; do
+            [[ -f "$F" ]] && SOURCES+=("$F")
+        done
+        "$PMS" --in-place "${SOURCES[@]}" > build/pasmembersort.log 2>&1 \
+            || { tail -30 build/pasmembersort.log >&2; die "pasmembersort failed (see build/pasmembersort.log)."; }
+    else
+        warn "pasmembersort not found (set PASMEMBERSORT): building the sources unsorted."
+    fi
+fi
 
 if (( BUILD )); then
     find_lazbuild

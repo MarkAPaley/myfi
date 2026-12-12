@@ -49,6 +49,7 @@ type
     DualPane: Boolean;
     FontName: string;                  // '' = the system's font
     FontSize: Integer;                 // points; 0 = the system's size
+    HasWinPos: Boolean;                // False until a position was saved
     JunkCountsAsEmpty: Boolean;
     JunkFiles: TStringList;
     KindNames: TStringList;            // Kind name, Objects unused
@@ -63,9 +64,8 @@ type
     TerminalCommand: string;
     TimestampFormat: string;           // Ctrl+; in text fields; FormatDateTime
     VerifyCopies: Boolean;
-    WinWidth, WinHeight: Integer;
     WinLeft, WinTop: Integer;
-    HasWinPos: Boolean;                // False until a position was saved
+    WinWidth, WinHeight: Integer;
     ZoomStep: Integer;
     constructor Create;
     procedure AddRecent(const ADir: string);

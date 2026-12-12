@@ -66,6 +66,87 @@ begin
   Result.CaseMode := rcKeep;
 end;
 
+function NameKey(const A: string): string;
+begin
+  {$IFDEF WINDOWS}
+  Result := UTF8LowerCase(A);
+  {$ELSE}
+  Result := A;
+  {$ENDIF}
+end;
+
+procedure CheckNewNames(AItems: TList; ANames, AExisting, AProblems: TStrings);
+var
+  Seen, Olds, Existing: TStringList;
+  I, J: Integer;
+  N: string;
+begin
+  AProblems.Clear;
+  Seen := TStringList.Create;
+  Olds := TStringList.Create;
+  Existing := TStringList.Create;
+  try
+    Seen.Sorted := True;
+    Olds.Sorted := True;
+    Existing.Sorted := True;
+    Seen.CaseSensitive := True;
+    Olds.CaseSensitive := True;
+    Existing.CaseSensitive := True;
+    for I := 0 to AItems.Count - 1 do
+      Olds.Add(NameKey(TFileItem(AItems[I]).Name));
+    for I := 0 to AExisting.Count - 1 do
+      Existing.Add(NameKey(AExisting[I]));
+    // Names wanted more than once.
+    for I := 0 to ANames.Count - 1 do
+    begin
+      N := NameKey(ANames[I]);
+      if Seen.IndexOf(N) >= 0 then Seen.Objects[Seen.IndexOf(N)] := TObject(1)
+      else Seen.Add(N);
+    end;
+    for I := 0 to ANames.Count - 1 do
+    begin
+      N := ANames[I];
+      if N = '' then
+        AProblems.Add('empty name')
+      else if (N = '.') or (N = '..') or not IsNameValid(N) then
+        AProblems.Add('not a valid name')
+      else
+      begin
+        J := Seen.IndexOf(NameKey(N));
+        if (J >= 0) and (Seen.Objects[J] <> nil) then
+          AProblems.Add('same as another new name')
+        else if (Existing.IndexOf(NameKey(N)) >= 0) and (Olds.IndexOf(NameKey(N)) < 0) then
+          AProblems.Add('already exists here')
+        else
+          AProblems.Add('');
+      end;
+    end;
+  finally
+    Existing.Free;
+    Olds.Free;
+    Seen.Free;
+  end;
+end;
+
+{ Plain text replace of every occurrence, optionally ignoring case. }
+function ReplacePlain(const S, AFind, AReplace: string; AMatchCase: Boolean): string;
+var
+  Flags: TReplaceFlags;
+begin
+  Flags := [rfReplaceAll];
+  if not AMatchCase then Include(Flags, rfIgnoreCase);
+  Result := StringReplace(S, AFind, AReplace, Flags);
+end;
+
+function SameName(const A, B: string): Boolean;
+begin
+  {$IFDEF WINDOWS}
+  Result := UTF8LowerCase(A) = UTF8LowerCase(B);
+  {$ELSE}
+  Result := A = B;
+  {$ENDIF}
+end;
+
 function TitleCaseOf(const S: string): string;
 var
   I: Integer;
@@ -83,16 +164,6 @@ begin
     else Result := Result + UTF8LowerCase(Ch);
     Start := (Ch = ' ') or (Ch = '-') or (Ch = '_') or (Ch = '.') or (Ch = '(') or (Ch = '[');
   end;
-end;
-
-{ Plain text replace of every occurrence, optionally ignoring case. }
-function ReplacePlain(const S, AFind, AReplace: string; AMatchCase: Boolean): string;
-var
-  Flags: TReplaceFlags;
-begin
-  Flags := [rfReplaceAll];
-  if not AMatchCase then Include(Flags, rfIgnoreCase);
-  Result := StringReplace(S, AFind, AReplace, Flags);
 end;
 
 function ApplyRenameRules(const ARules: TRenameRules; const ADir: string;
@@ -170,121 +241,27 @@ begin
   end;
 end;
 
-function SameName(const A, B: string): Boolean;
-begin
-  {$IFDEF WINDOWS}
-  Result := UTF8LowerCase(A) = UTF8LowerCase(B);
-  {$ELSE}
-  Result := A = B;
-  {$ENDIF}
-end;
-
-function NameKey(const A: string): string;
-begin
-  {$IFDEF WINDOWS}
-  Result := UTF8LowerCase(A);
-  {$ELSE}
-  Result := A;
-  {$ENDIF}
-end;
-
-procedure CheckNewNames(AItems: TList; ANames, AExisting, AProblems: TStrings);
-var
-  Seen, Olds, Existing: TStringList;
-  I, J: Integer;
-  N: string;
-begin
-  AProblems.Clear;
-  Seen := TStringList.Create;
-  Olds := TStringList.Create;
-  Existing := TStringList.Create;
-  try
-    Seen.Sorted := True;
-    Olds.Sorted := True;
-    Existing.Sorted := True;
-    Seen.CaseSensitive := True;
-    Olds.CaseSensitive := True;
-    Existing.CaseSensitive := True;
-    for I := 0 to AItems.Count - 1 do
-      Olds.Add(NameKey(TFileItem(AItems[I]).Name));
-    for I := 0 to AExisting.Count - 1 do
-      Existing.Add(NameKey(AExisting[I]));
-    // Names wanted more than once.
-    for I := 0 to ANames.Count - 1 do
-    begin
-      N := NameKey(ANames[I]);
-      if Seen.IndexOf(N) >= 0 then Seen.Objects[Seen.IndexOf(N)] := TObject(1)
-      else Seen.Add(N);
-    end;
-    for I := 0 to ANames.Count - 1 do
-    begin
-      N := ANames[I];
-      if N = '' then
-        AProblems.Add('empty name')
-      else if (N = '.') or (N = '..') or not IsNameValid(N) then
-        AProblems.Add('not a valid name')
-      else
-      begin
-        J := Seen.IndexOf(NameKey(N));
-        if (J >= 0) and (Seen.Objects[J] <> nil) then
-          AProblems.Add('same as another new name')
-        else if (Existing.IndexOf(NameKey(N)) >= 0) and (Olds.IndexOf(NameKey(N)) < 0) then
-          AProblems.Add('already exists here')
-        else
-          AProblems.Add('');
-      end;
-    end;
-  finally
-    Existing.Free;
-    Olds.Free;
-    Seen.Free;
-  end;
-end;
-
 { ---------- the dialog ---------- }
 
 type
   TBatchRenameForm = class(TForm)
   public
-    Dir: string;
-    Items: TList;
-    Existing, NewNames, Problems: TStringList;
-    NameEdit, ExtEdit, FindEdit, ReplaceEdit: TEdit;
-    StartSpin, StepSpin, DigitsSpin: TSpinEdit;
-    RegexBox, MatchCaseBox: TCheckBox;
     CaseCombo: TComboBox;
+    Dir: string;
+    Existing, NewNames, Problems: TStringList;
     Grid: TStringGrid;
-    Status: TLabel;
+    Items: TList;
+    NameEdit, ExtEdit, FindEdit, ReplaceEdit: TEdit;
     OKBtn: TBitBtn;
-    function Rules: TRenameRules;
+    RegexBox, MatchCaseBox: TCheckBox;
+    StartSpin, StepSpin, DigitsSpin: TSpinEdit;
+    Status: TLabel;
     procedure Changed(Sender: TObject);
-    procedure GridPrepareCanvas(Sender: TObject; ACol, ARow: Integer; AState: TGridDrawState);
     procedure FormResizeEvent(Sender: TObject);
+    procedure GridPrepareCanvas(Sender: TObject; ACol, ARow: Integer; AState: TGridDrawState);
+    function Rules: TRenameRules;
     destructor Destroy; override;
   end;
-
-destructor TBatchRenameForm.Destroy;
-begin
-  Existing.Free;
-  NewNames.Free;
-  Problems.Free;
-  inherited Destroy;
-end;
-
-function TBatchRenameForm.Rules: TRenameRules;
-begin
-  Result := DefaultRules;
-  Result.NameTemplate := NameEdit.Text;
-  Result.ExtTemplate := ExtEdit.Text;
-  Result.CounterStart := StartSpin.Value;
-  Result.CounterStep := StepSpin.Value;
-  Result.CounterDigits := DigitsSpin.Value;
-  Result.Find := FindEdit.Text;
-  Result.Replace := ReplaceEdit.Text;
-  Result.UseRegex := RegexBox.Checked;
-  Result.MatchCase := MatchCaseBox.Checked;
-  Result.CaseMode := TRenameCase(Max(0, CaseCombo.ItemIndex));
-end;
 
 procedure TBatchRenameForm.Changed(Sender: TObject);
 var
@@ -327,6 +304,16 @@ begin
   Grid.Invalidate;
 end;
 
+procedure TBatchRenameForm.FormResizeEvent(Sender: TObject);
+var
+  W: Integer;
+begin
+  if Grid = nil then Exit;
+  W := Grid.ClientWidth - Grid.ColWidths[2];
+  Grid.ColWidths[0] := Max(40, W div 2);
+  Grid.ColWidths[1] := Max(40, W - Grid.ColWidths[0]);
+end;
+
 procedure TBatchRenameForm.GridPrepareCanvas(Sender: TObject; ACol, ARow: Integer;
   AState: TGridDrawState);
 begin
@@ -337,14 +324,27 @@ begin
     Grid.Canvas.Font.Color := clGrayText;   // unchanged
 end;
 
-procedure TBatchRenameForm.FormResizeEvent(Sender: TObject);
-var
-  W: Integer;
+function TBatchRenameForm.Rules: TRenameRules;
 begin
-  if Grid = nil then Exit;
-  W := Grid.ClientWidth - Grid.ColWidths[2];
-  Grid.ColWidths[0] := Max(40, W div 2);
-  Grid.ColWidths[1] := Max(40, W - Grid.ColWidths[0]);
+  Result := DefaultRules;
+  Result.NameTemplate := NameEdit.Text;
+  Result.ExtTemplate := ExtEdit.Text;
+  Result.CounterStart := StartSpin.Value;
+  Result.CounterStep := StepSpin.Value;
+  Result.CounterDigits := DigitsSpin.Value;
+  Result.Find := FindEdit.Text;
+  Result.Replace := ReplaceEdit.Text;
+  Result.UseRegex := RegexBox.Checked;
+  Result.MatchCase := MatchCaseBox.Checked;
+  Result.CaseMode := TRenameCase(Max(0, CaseCombo.ItemIndex));
+end;
+
+destructor TBatchRenameForm.Destroy;
+begin
+  Existing.Free;
+  NewNames.Free;
+  Problems.Free;
+  inherited Destroy;
 end;
 
 function BatchRenameDialog(const ADir: string; AItems: TList; APairs: TStrings): Boolean;

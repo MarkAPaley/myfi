@@ -92,6 +92,43 @@ end;
 var
   GIconEm: Integer = 0;   // text height the button icons are sized for
 
+function ButtonHeight(const AButtons: array of TControl; AEm: Integer): Integer;
+var
+  I, W, H: Integer;
+begin
+  Result := AEm * 2;
+  for I := 0 to High(AButtons) do
+  begin
+    if AButtons[I] is TWinControl then TWinControl(AButtons[I]).HandleNeeded;
+    AButtons[I].InvalidatePreferredSize;
+    W := 0;
+    H := 0;
+    AButtons[I].GetPreferredSize(W, H);
+    Result := Max(Result, H);
+  end;
+end;
+
+function ButtonsRowWidth(const AButtons: array of TControl; AMinW, AEm: Integer): Integer;
+var
+  I: Integer;
+begin
+  Result := 0;
+  for I := 0 to High(AButtons) do
+    Inc(Result, ButtonWidth(AButtons[I], AMinW) + IfThen(I > 0, AEm, 0));
+end;
+
+function ButtonWidth(B: TControl; AMinW: Integer): Integer;
+var
+  W, H: Integer;
+begin
+  if B is TWinControl then TWinControl(B).HandleNeeded;
+  B.InvalidatePreferredSize;
+  W := 0;
+  H := 0;
+  B.GetPreferredSize(W, H);
+  Result := Max(AMinW, W);
+end;
+
 function DialogEm(AForm: TForm): Integer;
 begin
   AForm.Scaled := False;
@@ -100,6 +137,57 @@ begin
   AForm.Canvas.Font := AForm.Font;
   Result := Max(10, AForm.Canvas.TextHeight('Ag'));
   GIconEm := Result;
+end;
+
+function MakeButton(AParent: TWinControl; const ACaption: string; AResult: TModalResult): TBitBtn;
+begin
+  Result := TBitBtn.Create(AParent);
+  Result.Parent := AParent;
+  // Kind brings the icon (and its own caption and result, replaced below).
+  case AResult of
+    mrOK: Result.Kind := bkOK;
+    mrCancel: Result.Kind := bkCancel;
+    mrYes: Result.Kind := bkYes;
+    mrNo: Result.Kind := bkNo;
+    mrClose: Result.Kind := bkClose;
+    mrAbort: Result.Kind := bkAbort;
+    mrIgnore: Result.Kind := bkIgnore;
+    mrAll: Result.Kind := bkAll;
+  end;
+  Result.Caption := ACaption;
+  Result.ModalResult := AResult;
+  // The Kind's Default/Cancel flags are the caller's to set.
+  Result.Default := False;
+  Result.Cancel := False;
+end;
+
+function PlaceButtonsRight(const AButtons: array of TControl; ARight, ATop,
+  AMinW, AEm: Integer; out ALeft: Integer): Integer;
+var
+  I, X, BW: Integer;
+begin
+  Result := ButtonHeight(AButtons, AEm);
+  X := ARight;
+  for I := High(AButtons) downto 0 do
+  begin
+    BW := ButtonWidth(AButtons[I], AMinW);
+    AButtons[I].SetBounds(X - BW, ATop, BW, Result);
+    X := X - BW - AEm;
+  end;
+  ALeft := X + AEm;
+end;
+
+function PlaceButtonsRight(const AButtons: array of TControl; ARight, ATop,
+  AMinW, AEm: Integer): Integer;
+var
+  L: Integer;
+begin
+  Result := PlaceButtonsRight(AButtons, ARight, ATop, AMinW, AEm, L);
+end;
+
+procedure SizeButton(B: TControl; X, Y, AMinW, AEm: Integer);
+begin
+  B.SetBounds(X, Y, ButtonWidth(B, AMinW), ButtonHeight([B], AEm));
 end;
 
 { GTK hands LCL 32-pixel stock icons for OK, Cancel …, too big for a button
@@ -140,94 +228,6 @@ begin
   finally
     Png.Free;
   end;
-end;
-
-function ButtonWidth(B: TControl; AMinW: Integer): Integer;
-var
-  W, H: Integer;
-begin
-  if B is TWinControl then TWinControl(B).HandleNeeded;
-  B.InvalidatePreferredSize;
-  W := 0;
-  H := 0;
-  B.GetPreferredSize(W, H);
-  Result := Max(AMinW, W);
-end;
-
-function ButtonHeight(const AButtons: array of TControl; AEm: Integer): Integer;
-var
-  I, W, H: Integer;
-begin
-  Result := AEm * 2;
-  for I := 0 to High(AButtons) do
-  begin
-    if AButtons[I] is TWinControl then TWinControl(AButtons[I]).HandleNeeded;
-    AButtons[I].InvalidatePreferredSize;
-    W := 0;
-    H := 0;
-    AButtons[I].GetPreferredSize(W, H);
-    Result := Max(Result, H);
-  end;
-end;
-
-procedure SizeButton(B: TControl; X, Y, AMinW, AEm: Integer);
-begin
-  B.SetBounds(X, Y, ButtonWidth(B, AMinW), ButtonHeight([B], AEm));
-end;
-
-function ButtonsRowWidth(const AButtons: array of TControl; AMinW, AEm: Integer): Integer;
-var
-  I: Integer;
-begin
-  Result := 0;
-  for I := 0 to High(AButtons) do
-    Inc(Result, ButtonWidth(AButtons[I], AMinW) + IfThen(I > 0, AEm, 0));
-end;
-
-function PlaceButtonsRight(const AButtons: array of TControl; ARight, ATop,
-  AMinW, AEm: Integer; out ALeft: Integer): Integer;
-var
-  I, X, BW: Integer;
-begin
-  Result := ButtonHeight(AButtons, AEm);
-  X := ARight;
-  for I := High(AButtons) downto 0 do
-  begin
-    BW := ButtonWidth(AButtons[I], AMinW);
-    AButtons[I].SetBounds(X - BW, ATop, BW, Result);
-    X := X - BW - AEm;
-  end;
-  ALeft := X + AEm;
-end;
-
-function PlaceButtonsRight(const AButtons: array of TControl; ARight, ATop,
-  AMinW, AEm: Integer): Integer;
-var
-  L: Integer;
-begin
-  Result := PlaceButtonsRight(AButtons, ARight, ATop, AMinW, AEm, L);
-end;
-
-function MakeButton(AParent: TWinControl; const ACaption: string; AResult: TModalResult): TBitBtn;
-begin
-  Result := TBitBtn.Create(AParent);
-  Result.Parent := AParent;
-  // Kind brings the icon (and its own caption and result, replaced below).
-  case AResult of
-    mrOK: Result.Kind := bkOK;
-    mrCancel: Result.Kind := bkCancel;
-    mrYes: Result.Kind := bkYes;
-    mrNo: Result.Kind := bkNo;
-    mrClose: Result.Kind := bkClose;
-    mrAbort: Result.Kind := bkAbort;
-    mrIgnore: Result.Kind := bkIgnore;
-    mrAll: Result.Kind := bkAll;
-  end;
-  Result.Caption := ACaption;
-  Result.ModalResult := AResult;
-  // The Kind's Default/Cancel flags are the caller's to set.
-  Result.Default := False;
-  Result.Cancel := False;
 end;
 
 { ---------- rename ---------- }
@@ -439,8 +439,8 @@ end;
 
 type
   TVerifyDrawer = class
-    List: TListBox;
     Em: Integer;
+    List: TListBox;
     Status: array of string;
     procedure DrawItem(Control: TWinControl; Index: Integer; ARect: TRect;
       State: TOwnerDrawState);
@@ -532,73 +532,76 @@ begin
   DrawMark(P.Canvas, Rect(0, 0, P.Width, P.Height), P.Tag = 1);
 end;
 
-procedure VerifyResultsDialog(const ATitle, ASummary: string; AItems: TStrings;
-  const AStatus: array of string);
+{ ---------- conflict ---------- }
+
+function ConflictDialog(const ADest: string; out AApplyAll: Boolean): TConflictChoice;
+const
+  Caps: array[0..3] of string = ('Overwrite', 'Skip', 'Keep both', 'Cancel');
+  Res: array[0..3] of TModalResult = (mrYes, mrNo, mrRetry, mrCancel);
 var
   F: TForm;
-  Em, W, H, BH, I, Bad, Rows, HeadH: Integer;
-  Head: TPaintBox;
-  Lbl: TLabel;
-  List: TListBox;
-  CloseBtn: TBitBtn;
-  D: TVerifyDrawer;
+  Em, W, Y, BW, BH: Integer;
+  Lbl, Info: TLabel;
+  All: TCheckBox;
+  B: array[0..3] of TBitBtn;
+  I: Integer;
+  MR: TModalResult;
 begin
+  AApplyAll := False;
   F := TForm.CreateNew(Application);
-  D := TVerifyDrawer.Create;
   try
-    F.Caption := ATitle;
-    F.BorderStyle := bsSizeable;
+    F.Caption := 'File already exists';
+    F.BorderStyle := bsDialog;
     F.Position := poOwnerFormCenter;
     Em := DialogEm(F);
-    D.Em := Em;
-    SetLength(D.Status, Length(AStatus));
-    for I := 0 to High(AStatus) do D.Status[I] := AStatus[I];
-    Bad := 0;
-    for I := 0 to AItems.Count - 1 do
-      if PtrInt(AItems.Objects[I]) <> 0 then Inc(Bad);
-    W := 48 * Em;
-    HeadH := 3 * Em;
-    // The whole check's outcome: one big mark and the summary beside it.
-    Head := TPaintBox.Create(F);
-    Head.Parent := F;
-    Head.SetBounds(Em, Em, HeadH, HeadH);
-    Head.Tag := Ord(Bad = 0);
-    Head.OnPaint := @D.PaintHead;
+    W := 40 * Em;
     Lbl := TLabel.Create(F);
     Lbl.Parent := F;
-    Lbl.Font.Style := [fsBold];
-    Lbl.Font.Height := -Round(Em * 1.2);
-    Lbl.Caption := ASummary;
-    Lbl.AutoSize := True;
-    Lbl.Left := 2 * Em + HeadH;
-    Lbl.Top := Em + (HeadH - Lbl.Height) div 2;
-    List := TListBox.Create(F);
-    List.Parent := F;
-    List.Style := lbOwnerDrawFixed;
-    List.ItemHeight := Round(Em * 2.2);
-    List.Items.Assign(AItems);
-    D.List := List;
-    List.OnDrawItem := @D.DrawItem;
-    CloseBtn := MakeButton(F, 'Close', mrClose);
-    CloseBtn.Cancel := True;
-    CloseBtn.Default := True;
-    BH := ButtonHeight([CloseBtn], Em);
-    Rows := Max(3, Min(AItems.Count, 12));
-    H := 2 * Em + HeadH + Rows * List.ItemHeight + 4 + Em + BH + Em;
-    PlaceButtonsRight([CloseBtn], W - Em, H - Em - BH, 8 * Em, Em);
-    List.SetBounds(Em, 2 * Em + HeadH, W - 2 * Em, H - 4 * Em - HeadH - BH);
+    Lbl.WordWrap := True;
+    Lbl.AutoSize := False;
+    Lbl.Caption := ExtractFileName(ADest) + ' already exists in ' + ExtractFileDir(ADest) + '.';
+    Lbl.SetBounds(Em, Em, W - 2 * Em, Em * 3);
+    Info := TLabel.Create(F);
+    Info.Parent := F;
+    if FileExists(ADest) then
+      Info.Caption := 'Existing: ' + FormatSize(FileSizeOf(ADest)) + ', modified ' +
+        FormatDateTime('yyyy-mm-dd hh:nn', FileDateToDateTime(FileAge(ADest)))
+    else
+      Info.Caption := '';
+    Info.SetBounds(Em, Em * 4 + Em div 2, W - 2 * Em, Round(Em * 1.4));
+    All := TCheckBox.Create(F);
+    All.Parent := F;
+    All.Caption := 'Do this for all remaining conflicts';
+    All.SetBounds(Em, Em * 6 + Em div 2, W - 2 * Em, Round(Em * 1.6));
+    Y := Em * 9;
+    for I := 0 to 3 do
+      B[I] := MakeButton(F, Caps[I], Res[I]);
+    // Four equal buttons across, each as wide as the widest needs.
+    BW := (W - 5 * Em) div 4;
+    for I := 0 to 3 do
+      BW := Max(BW, ButtonWidth(B[I], 0));
+    W := Max(W, 4 * BW + 5 * Em);
+    BH := ButtonHeight([B[0], B[1], B[2], B[3]], Em);
+    for I := 0 to 3 do
+      B[I].SetBounds(Em + I * (BW + Em), Y, BW, BH);
+    Lbl.Width := W - 2 * Em;
+    Info.Width := W - 2 * Em;
+    All.Width := W - 2 * Em;
+    B[1].Default := True;
+    B[3].Cancel := True;
     F.ClientWidth := W;
-    F.ClientHeight := H;
-    // Anchored once the window has its size (see ConfirmListDialog).
-    List.Anchors := [akLeft, akTop, akRight, akBottom];
-    CloseBtn.Anchors := [akRight, akBottom];
-    F.Constraints.MinWidth := 30 * Em;
-    F.Constraints.MinHeight := 14 * Em;
-    F.ActiveControl := CloseBtn;
-    F.ShowModal;
+    F.ClientHeight := Y + BH + Em;
+    MR := F.ShowModal;
+    AApplyAll := All.Checked;
+    case MR of
+      mrYes: Result := ccOverwrite;
+      mrNo: Result := ccSkip;
+      mrRetry: Result := ccKeepBoth;
+    else
+      Result := ccCancel;
+    end;
   finally
     F.Free;
-    D.Free;
   end;
 end;
 
@@ -670,79 +673,6 @@ begin
     F.Constraints.MinHeight := 14 * Em;
     F.ActiveControl := List;
     F.ShowModal;
-  finally
-    F.Free;
-  end;
-end;
-
-{ ---------- conflict ---------- }
-
-function ConflictDialog(const ADest: string; out AApplyAll: Boolean): TConflictChoice;
-const
-  Caps: array[0..3] of string = ('Overwrite', 'Skip', 'Keep both', 'Cancel');
-  Res: array[0..3] of TModalResult = (mrYes, mrNo, mrRetry, mrCancel);
-var
-  F: TForm;
-  Em, W, Y, BW, BH: Integer;
-  Lbl, Info: TLabel;
-  All: TCheckBox;
-  B: array[0..3] of TBitBtn;
-  I: Integer;
-  MR: TModalResult;
-begin
-  AApplyAll := False;
-  F := TForm.CreateNew(Application);
-  try
-    F.Caption := 'File already exists';
-    F.BorderStyle := bsDialog;
-    F.Position := poOwnerFormCenter;
-    Em := DialogEm(F);
-    W := 40 * Em;
-    Lbl := TLabel.Create(F);
-    Lbl.Parent := F;
-    Lbl.WordWrap := True;
-    Lbl.AutoSize := False;
-    Lbl.Caption := ExtractFileName(ADest) + ' already exists in ' + ExtractFileDir(ADest) + '.';
-    Lbl.SetBounds(Em, Em, W - 2 * Em, Em * 3);
-    Info := TLabel.Create(F);
-    Info.Parent := F;
-    if FileExists(ADest) then
-      Info.Caption := 'Existing: ' + FormatSize(FileSizeOf(ADest)) + ', modified ' +
-        FormatDateTime('yyyy-mm-dd hh:nn', FileDateToDateTime(FileAge(ADest)))
-    else
-      Info.Caption := '';
-    Info.SetBounds(Em, Em * 4 + Em div 2, W - 2 * Em, Round(Em * 1.4));
-    All := TCheckBox.Create(F);
-    All.Parent := F;
-    All.Caption := 'Do this for all remaining conflicts';
-    All.SetBounds(Em, Em * 6 + Em div 2, W - 2 * Em, Round(Em * 1.6));
-    Y := Em * 9;
-    for I := 0 to 3 do
-      B[I] := MakeButton(F, Caps[I], Res[I]);
-    // Four equal buttons across, each as wide as the widest needs.
-    BW := (W - 5 * Em) div 4;
-    for I := 0 to 3 do
-      BW := Max(BW, ButtonWidth(B[I], 0));
-    W := Max(W, 4 * BW + 5 * Em);
-    BH := ButtonHeight([B[0], B[1], B[2], B[3]], Em);
-    for I := 0 to 3 do
-      B[I].SetBounds(Em + I * (BW + Em), Y, BW, BH);
-    Lbl.Width := W - 2 * Em;
-    Info.Width := W - 2 * Em;
-    All.Width := W - 2 * Em;
-    B[1].Default := True;
-    B[3].Cancel := True;
-    F.ClientWidth := W;
-    F.ClientHeight := Y + BH + Em;
-    MR := F.ShowModal;
-    AApplyAll := All.Checked;
-    case MR of
-      mrYes: Result := ccOverwrite;
-      mrNo: Result := ccSkip;
-      mrRetry: Result := ccKeepBoth;
-    else
-      Result := ccCancel;
-    end;
   finally
     F.Free;
   end;
@@ -832,6 +762,76 @@ begin
       AValue := F.Edit.Text;
   finally
     F.Free;
+  end;
+end;
+
+procedure VerifyResultsDialog(const ATitle, ASummary: string; AItems: TStrings;
+  const AStatus: array of string);
+var
+  F: TForm;
+  Em, W, H, BH, I, Bad, Rows, HeadH: Integer;
+  Head: TPaintBox;
+  Lbl: TLabel;
+  List: TListBox;
+  CloseBtn: TBitBtn;
+  D: TVerifyDrawer;
+begin
+  F := TForm.CreateNew(Application);
+  D := TVerifyDrawer.Create;
+  try
+    F.Caption := ATitle;
+    F.BorderStyle := bsSizeable;
+    F.Position := poOwnerFormCenter;
+    Em := DialogEm(F);
+    D.Em := Em;
+    SetLength(D.Status, Length(AStatus));
+    for I := 0 to High(AStatus) do D.Status[I] := AStatus[I];
+    Bad := 0;
+    for I := 0 to AItems.Count - 1 do
+      if PtrInt(AItems.Objects[I]) <> 0 then Inc(Bad);
+    W := 48 * Em;
+    HeadH := 3 * Em;
+    // The whole check's outcome: one big mark and the summary beside it.
+    Head := TPaintBox.Create(F);
+    Head.Parent := F;
+    Head.SetBounds(Em, Em, HeadH, HeadH);
+    Head.Tag := Ord(Bad = 0);
+    Head.OnPaint := @D.PaintHead;
+    Lbl := TLabel.Create(F);
+    Lbl.Parent := F;
+    Lbl.Font.Style := [fsBold];
+    Lbl.Font.Height := -Round(Em * 1.2);
+    Lbl.Caption := ASummary;
+    Lbl.AutoSize := True;
+    Lbl.Left := 2 * Em + HeadH;
+    Lbl.Top := Em + (HeadH - Lbl.Height) div 2;
+    List := TListBox.Create(F);
+    List.Parent := F;
+    List.Style := lbOwnerDrawFixed;
+    List.ItemHeight := Round(Em * 2.2);
+    List.Items.Assign(AItems);
+    D.List := List;
+    List.OnDrawItem := @D.DrawItem;
+    CloseBtn := MakeButton(F, 'Close', mrClose);
+    CloseBtn.Cancel := True;
+    CloseBtn.Default := True;
+    BH := ButtonHeight([CloseBtn], Em);
+    Rows := Max(3, Min(AItems.Count, 12));
+    H := 2 * Em + HeadH + Rows * List.ItemHeight + 4 + Em + BH + Em;
+    PlaceButtonsRight([CloseBtn], W - Em, H - Em - BH, 8 * Em, Em);
+    List.SetBounds(Em, 2 * Em + HeadH, W - 2 * Em, H - 4 * Em - HeadH - BH);
+    F.ClientWidth := W;
+    F.ClientHeight := H;
+    // Anchored once the window has its size (see ConfirmListDialog).
+    List.Anchors := [akLeft, akTop, akRight, akBottom];
+    CloseBtn.Anchors := [akRight, akBottom];
+    F.Constraints.MinWidth := 30 * Em;
+    F.Constraints.MinHeight := 14 * Em;
+    F.ActiveControl := CloseBtn;
+    F.ShowModal;
+  finally
+    F.Free;
+    D.Free;
   end;
 end;
 

@@ -51,9 +51,10 @@ type
   TCancelToken = class(TInterfacedObject, ICancelToken)
   private
     FCancelled: LongInt;
+
   public
-    function Cancelled: Boolean;
     procedure Cancel;
+    function Cancelled: Boolean;
   end;
 
 { True when nothing at or below APath can ever be removed (system folders,
@@ -117,14 +118,14 @@ begin
   end;
 end;
 
-function TCancelToken.Cancelled: Boolean;
-begin
-  Result := InterlockedCompareExchange(FCancelled, 0, 0) <> 0;
-end;
-
 procedure TCancelToken.Cancel;
 begin
   InterlockedExchange(FCancelled, 1);
+end;
+
+function TCancelToken.Cancelled: Boolean;
+begin
+  Result := InterlockedCompareExchange(FCancelled, 0, 0) <> 0;
 end;
 
 { Program data that keeps empty folders on purpose: a Steam library (holds
@@ -147,47 +148,9 @@ begin
   Result := (Rest <> '') and (Rest[1] = '.');
 end;
 
-{ The rules that need no look at the disk, plus a look at ADir itself; its
-  parents are taken as already checked. Used while walking down a tree. }
-function SkipWhileWalking(const P, H: string): Boolean; forward;
-
-function NothingRemovableBelow(const APath: string): Boolean;
-var
-  P, H, A: string;
+function IsMountPoint(const APath: string): Boolean;
 begin
-  P := NormalizeDir(APath);
-  H := HomeDir;
-  Result := SkipWhileWalking(P, H);
-  if Result then Exit;
-  // A Steam library or Wine prefix anywhere above.
-  A := ParentDir(P);
-  while (A <> '') and not IsRootDir(A) and not SamePath(A, H) do
-  begin
-    if IsAppDataRoot(A) then Exit(True);
-    if SamePath(ParentDir(A), A) then Break;
-    A := ParentDir(A);
-  end;
-end;
-
-function SkipWhileWalking(const P, H: string): Boolean;
-begin
-  Result := IsHiddenInHome(P, H) or IsAppDataRoot(P) or
-    (Pos(PathDelim + '.git' + PathDelim, P + PathDelim) > 0) or
-    PathIsUnder(P, CombinePath(H, '.config')) or SamePath(P, CombinePath(H, '.config')) or
-    PathIsUnder(P, CombinePath(H, '.local')) or SamePath(P, CombinePath(H, '.local')) or
-    PathIsUnder(P, CombinePath(H, '.cache')) or SamePath(P, CombinePath(H, '.cache')) or
-    PathIsUnder(P, CombinePath(H, '.var')) or SamePath(P, CombinePath(H, '.var')) or
-    PathIsUnder(P, CombinePath(H, 'snap')) or SamePath(P, CombinePath(H, 'snap')) or
-    PathIsUnder(P, CombinePath(H, '.mozilla')) or SamePath(P, CombinePath(H, '.mozilla'));
-  {$IFDEF WINDOWS}
-  Result := Result or PathIsUnder(P, CombinePath(H, 'AppData')) or SamePath(P, CombinePath(H, 'AppData'));
-  {$ELSE}
-  // Outside home, only the drive areas hold anything removable.
-  if not Result and not SamePath(P, H) and not PathIsUnder(P, H) then
-    Result := not (SamePath(P, '/media') or SamePath(P, '/mnt') or SamePath(P, '/run/media') or
-      PathIsUnder(P, '/media') or PathIsUnder(P, '/mnt') or PathIsUnder(P, '/run/media')) and
-      not PathIsUnder(H, P);
-  {$ENDIF}
+  Result := IsVolumeRoot(NormalizeDir(APath));
 end;
 
 function IsProtectedFolder(const APath: string): Boolean;
@@ -225,11 +188,6 @@ begin
   for I := 0 to Settings.ProtectedFolders.Count - 1 do
     if PathIsUnder(P, NormalizeDir(Settings.ProtectedFolders[I])) then Exit(True);
   Result := False;
-end;
-
-function IsMountPoint(const APath: string): Boolean;
-begin
-  Result := IsVolumeRoot(NormalizeDir(APath));
 end;
 
 function RemoveEmptyTrees(ADirs, AJunk: TStrings; AKept: TStrings): TPruneResult;
@@ -291,6 +249,49 @@ begin
     end;
     Log.Free;
   end;
+end;
+
+{ The rules that need no look at the disk, plus a look at ADir itself; its
+  parents are taken as already checked. Used while walking down a tree. }
+function SkipWhileWalking(const P, H: string): Boolean; forward;
+
+function NothingRemovableBelow(const APath: string): Boolean;
+var
+  P, H, A: string;
+begin
+  P := NormalizeDir(APath);
+  H := HomeDir;
+  Result := SkipWhileWalking(P, H);
+  if Result then Exit;
+  // A Steam library or Wine prefix anywhere above.
+  A := ParentDir(P);
+  while (A <> '') and not IsRootDir(A) and not SamePath(A, H) do
+  begin
+    if IsAppDataRoot(A) then Exit(True);
+    if SamePath(ParentDir(A), A) then Break;
+    A := ParentDir(A);
+  end;
+end;
+
+function SkipWhileWalking(const P, H: string): Boolean;
+begin
+  Result := IsHiddenInHome(P, H) or IsAppDataRoot(P) or
+    (Pos(PathDelim + '.git' + PathDelim, P + PathDelim) > 0) or
+    PathIsUnder(P, CombinePath(H, '.config')) or SamePath(P, CombinePath(H, '.config')) or
+    PathIsUnder(P, CombinePath(H, '.local')) or SamePath(P, CombinePath(H, '.local')) or
+    PathIsUnder(P, CombinePath(H, '.cache')) or SamePath(P, CombinePath(H, '.cache')) or
+    PathIsUnder(P, CombinePath(H, '.var')) or SamePath(P, CombinePath(H, '.var')) or
+    PathIsUnder(P, CombinePath(H, 'snap')) or SamePath(P, CombinePath(H, 'snap')) or
+    PathIsUnder(P, CombinePath(H, '.mozilla')) or SamePath(P, CombinePath(H, '.mozilla'));
+  {$IFDEF WINDOWS}
+  Result := Result or PathIsUnder(P, CombinePath(H, 'AppData')) or SamePath(P, CombinePath(H, 'AppData'));
+  {$ELSE}
+  // Outside home, only the drive areas hold anything removable.
+  if not Result and not SamePath(P, H) and not PathIsUnder(P, H) then
+    Result := not (SamePath(P, '/media') or SamePath(P, '/mnt') or SamePath(P, '/run/media') or
+      PathIsUnder(P, '/media') or PathIsUnder(P, '/mnt') or PathIsUnder(P, '/run/media')) and
+      not PathIsUnder(H, P);
+  {$ENDIF}
 end;
 
 function TrashPaths(APaths: TStrings; out AError: string): Boolean;

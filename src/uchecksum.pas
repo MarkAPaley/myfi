@@ -27,21 +27,23 @@ type
   TChecksumJob = class(TJob)
   private
     FBase: Int64;                  // bytes of earlier files, for progress
-    procedure HashProgress(ADone: Int64; var ACancel: Boolean);
     function HashOf(const APath: string; out AHash: string): Boolean;
+    procedure HashProgress(ADone: Int64; var ACancel: Boolean);
     procedure RunMake;
     procedure RunVerify;
+
   protected
     procedure Run; override;
+
   public
-    Mode: TChecksumMode;
-    Paths: TStringList;            // cmCopy, cmSave: the files
-    SumFile: string;               // cmSave: written; cmVerify: read
-    Output: string;                // cmCopy: the text for the clipboard
     Checked, Matched: Integer;     // cmVerify: counts
+    Mode: TChecksumMode;
+    Output: string;                // cmCopy: the text for the clipboard
+    Paths: TStringList;            // cmCopy, cmSave: the files
     { cmVerify: one line per file the checksum file lists, its object a
       TVerifyResult. }
     Results: TStringList;
+    SumFile: string;               // cmSave: written; cmVerify: read
     constructor Create;
     destructor Destroy; override;
   end;
@@ -62,6 +64,32 @@ function ChecksumFileFor(APaths: TStrings): string;
 
 implementation
 
+function ChecksumFileFor(APaths: TStrings): string;
+var
+  Dir: string;
+begin
+  Dir := ExtractFileDir(APaths[0]);
+  if APaths.Count = 1 then
+    Result := UniqueName(Dir, ExtractFileName(APaths[0]) + '.sha256')
+  else
+    Result := UniqueName(Dir, 'SHA256SUMS');
+end;
+
+function ChecksumLine(const AHash, AName: string): string;
+var
+  N: string;
+begin
+  if (Pos('\', AName) > 0) or (Pos(#10, AName) > 0) or (Pos(#13, AName) > 0) then
+  begin
+    N := StringReplace(AName, '\', '\\', [rfReplaceAll]);
+    N := StringReplace(N, #10, '\n', [rfReplaceAll]);
+    N := StringReplace(N, #13, '\r', [rfReplaceAll]);
+    Result := '\' + AHash + '  ' + N;
+  end
+  else
+    Result := AHash + '  ' + AName;
+end;
+
 function IsChecksumFileName(const AName: string): Boolean;
 var
   L: string;
@@ -79,21 +107,6 @@ begin
   if Result then
     for I := 1 to 64 do
       if not (S[I] in ['0'..'9', 'a'..'f', 'A'..'F']) then Exit(False);
-end;
-
-function ChecksumLine(const AHash, AName: string): string;
-var
-  N: string;
-begin
-  if (Pos('\', AName) > 0) or (Pos(#10, AName) > 0) or (Pos(#13, AName) > 0) then
-  begin
-    N := StringReplace(AName, '\', '\\', [rfReplaceAll]);
-    N := StringReplace(N, #10, '\n', [rfReplaceAll]);
-    N := StringReplace(N, #13, '\r', [rfReplaceAll]);
-    Result := '\' + AHash + '  ' + N;
-  end
-  else
-    Result := AHash + '  ' + AName;
 end;
 
 function Unescape(const S: string): string;
@@ -152,17 +165,6 @@ begin
   Result := AName <> '';
 end;
 
-function ChecksumFileFor(APaths: TStrings): string;
-var
-  Dir: string;
-begin
-  Dir := ExtractFileDir(APaths[0]);
-  if APaths.Count = 1 then
-    Result := UniqueName(Dir, ExtractFileName(APaths[0]) + '.sha256')
-  else
-    Result := UniqueName(Dir, 'SHA256SUMS');
-end;
-
 { ---------- TChecksumJob ---------- }
 
 constructor TChecksumJob.Create;
@@ -170,19 +172,6 @@ begin
   inherited Create;
   Paths := TStringList.Create;
   Results := TStringList.Create;
-end;
-
-destructor TChecksumJob.Destroy;
-begin
-  Paths.Free;
-  Results.Free;
-  inherited Destroy;
-end;
-
-procedure TChecksumJob.HashProgress(ADone: Int64; var ACancel: Boolean);
-begin
-  Done := FBase + ADone;
-  ACancel := not WaitIfPaused;
 end;
 
 function TChecksumJob.HashOf(const APath: string; out AHash: string): Boolean;
@@ -199,6 +188,12 @@ begin
   end;
   Inc(FBase, Max(Int64(0), FileSizeOf(APath)));
   Done := FBase;
+end;
+
+procedure TChecksumJob.HashProgress(ADone: Int64; var ACancel: Boolean);
+begin
+  Done := FBase + ADone;
+  ACancel := not WaitIfPaused;
 end;
 
 procedure TChecksumJob.Run;
@@ -334,6 +329,13 @@ begin
     Hashes.Free;
     Lines.Free;
   end;
+end;
+
+destructor TChecksumJob.Destroy;
+begin
+  Paths.Free;
+  Results.Free;
+  inherited Destroy;
 end;
 
 end.

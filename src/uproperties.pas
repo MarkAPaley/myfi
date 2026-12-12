@@ -610,8 +610,8 @@ type
     FSyncing: Boolean;
     procedure ApplyClick(Sender: TObject);
     procedure CheckChange(Sender: TObject);
-    procedure LaunchChange(Sender: TObject);
     function CurrentBits: TMode;
+    procedure LaunchChange(Sender: TObject);
 
   public
     class function Title: string; override;
@@ -773,9 +773,9 @@ type
   public
     class function Applies(const APath: string; AIsDir: Boolean): Boolean; override;
     class function Title: string; override;
-    destructor Destroy; override;
     procedure Activated; override;
     procedure Build; override;
+    destructor Destroy; override;
   end;
 
 { The Name= of a desktop file's [Desktop Entry] group. }

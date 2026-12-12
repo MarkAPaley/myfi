@@ -41,14 +41,17 @@ type
     FBaseFontPt: Double;
     FBookmarks: TBookmarkList;
     FClipFormat: TClipboardFormat;
+    FCtxApps: TStringList;     // desktop files of the Open With submenu
     FCtxBackground: Boolean;
     FCtxMenu, FAppMenu, FSideMenu: TPopupMenu;
     FCtxPane: TFilePane;
     FCtxTemplates: TStringList;
-    FCtxApps: TStringList;     // desktop files of the Open With submenu
     FCut: Boolean;
     FDivider: TPanel;
     FDragging: Boolean;
+    FDragOutTimer: TTimer;          // hands a drag leaving the window to the desktop
+    FDragPaths: TStringList;        // what an in-app drag carries, or nil
+    FDriveSig: string;         // the drive list last shown, to notice changes
     FDualEffective: Boolean;
     FEm: Integer;
     FJobsList: TListBox;
@@ -59,26 +62,25 @@ type
     FPanes: array[0..1] of TFilePane;
     FPauseBtn, FCancelBtn, FClearBtn: TButton;
     FPlaces: TList;
+    FPruning: Boolean;         // an empty-folder search is running
+    FSelectPattern: string;    // last pattern of Select by pattern
     FShown: Boolean;
     FSidebar: TListBox;
-    FSideIndex: Integer;
-    FSelectPattern: string;    // last pattern of Select by pattern
-    FTrashFull: Boolean;       // the Trash holds something: shown in bold
-    FDriveSig: string;         // the drive list last shown, to notice changes
-    FPruning: Boolean;         // an empty-folder search is running
-    FSideMenuOpen: Boolean;    // the sidebar menu is up: keep the list still
-    FSideMenuClosed: QWord;    // when it closed (its command runs just after)
-    FUndo: TUndoStack;
     FSideDrop: Integer;             // sidebar row under a drag, or -1
-    FDragPaths: TStringList;        // what an in-app drag carries, or nil
-    FDragOutTimer: TTimer;          // hands a drag leaving the window to the desktop
+    FSideIndex: Integer;
+    FSideMenuClosed: QWord;    // when it closed (its command runs just after)
+    FSideMenuOpen: Boolean;    // the sidebar menu is up: keep the list still
     FStatusBar: TPanel;
     FStatusLabel, FFreeLabel: TLabel;
     FTopBar: TPanel;
+    FTrashFull: Boolean;       // the Trash holds something: shown in bold
+    FUndo: TUndoStack;
     FUriFormat: TClipboardFormat;
     procedure ActAbout(Sender: TObject);
     procedure ActAllFolderSizes(Sender: TObject);
+    procedure ActBatchRename(Sender: TObject);
     procedure ActBookmark(Sender: TObject);
+    procedure ActChecksum(Sender: TObject);
     procedure ActClipCopy(Sender: TObject);
     procedure ActClipCut(Sender: TObject);
     procedure ActCloseTab(Sender: TObject);
@@ -90,12 +92,18 @@ type
     procedure ActCustom(Sender: TObject);
     procedure ActDelete(Sender: TObject);
     procedure ActDesktopShortcut(Sender: TObject);
+    procedure ActDuplicate(Sender: TObject);
+    procedure ActEmptyTrash(Sender: TObject);
     procedure ActExtractFolder(Sender: TObject);
     procedure ActExtractHere(Sender: TObject);
     procedure ActExtractOther(Sender: TObject);
+    procedure ActFilter(Sender: TObject);
+    procedure ActFind(Sender: TObject);
     procedure ActFolderSize(Sender: TObject);
     procedure ActFont(Sender: TObject);
+    procedure ActInvertSelection(Sender: TObject);
     function ActivePane: TFilePane;
+    procedure ActMakeLink(Sender: TObject);
     procedure ActMoveOther(Sender: TObject);
     procedure ActNewDocument(Sender: TObject);
     procedure ActNewFolder(Sender: TObject);
@@ -105,39 +113,35 @@ type
     procedure ActOpenConfig(Sender: TObject);
     procedure ActOpenNewTab(Sender: TObject);
     procedure ActOpenOtherPane(Sender: TObject);
-    procedure ActPaste(Sender: TObject);
-    procedure ActProperties(Sender: TObject);
-    procedure ActToggleLaunch(Sender: TObject);
-    procedure ActFilter(Sender: TObject);
-    procedure ActRestore(Sender: TObject);
-    procedure UpdateTrashState;
-    procedure ActEmptyTrash(Sender: TObject);
-    procedure SelectPatternPrompt(ASelect: Boolean);
-    procedure ActSelectPattern(Sender: TObject);
-    procedure ActInvertSelection(Sender: TObject);
-    procedure SideUnmount(Sender: TObject);
     procedure ActOpenWithApp(Sender: TObject);
     procedure ActOpenWithOther(Sender: TObject);
-    procedure AddOpenWithMenu(const APath: string);
+    procedure ActPaste(Sender: TObject);
+    procedure ActProperties(Sender: TObject);
     procedure ActQuit(Sender: TObject);
     procedure ActRecent(Sender: TObject);
     procedure ActReloadConfig(Sender: TObject);
     procedure ActRemoveEmpty(Sender: TObject);
     procedure ActRemoveEmptyHere(Sender: TObject);
     procedure ActRename(Sender: TObject);
+    procedure ActRestore(Sender: TObject);
+    procedure ActSelectPattern(Sender: TObject);
     procedure ActShortcuts(Sender: TObject);
     procedure ActShowCopyLog(Sender: TObject);
     procedure ActTerminal(Sender: TObject);
     procedure ActTestArchive(Sender: TObject);
+    procedure ActToggleLaunch(Sender: TObject);
     procedure ActToggleSidebar(Sender: TObject);
     procedure ActTrash(Sender: TObject);
+    procedure ActUndo(Sender: TObject);
     procedure ActZoomIn(Sender: TObject);
     procedure ActZoomOut(Sender: TObject);
     procedure ActZoomReset(Sender: TObject);
     // menu building
     function AddItem(AParent: TMenuItem; const ACaption: string; AHandler: TNotifyEvent;
       const AShortcut: string = ''; ATag: PtrInt = 0): TMenuItem;
+    procedure AddOpenWithMenu(const APath: string);
     procedure AddSeparator(AParent: TMenuItem);
+    procedure AppKeyDownBefore(Sender: TObject; var Key: Word; Shift: TShiftState);
     procedure ApplyZoom;
     procedure BackClick(Sender: TObject);
     procedure BuildAppMenu;
@@ -150,9 +154,14 @@ type
     procedure DividerMouseMove(Sender: TObject; Shift: TShiftState; X, Y: Integer);
     procedure DividerMouseUp(Sender: TObject; Button: TMouseButton; Shift: TShiftState; X, Y: Integer);
     procedure DoLayout;
+    procedure DragOutTimerTick(Sender: TObject);
+    // drag and drop
+    procedure DropInto(APaths: TStrings; const ADest: string);
     procedure DualClick(Sender: TObject);
     procedure Extract(AMode: TExtractMode);
+    procedure FindShowItem(const APath: string);
     procedure FormCloseQueryEvent(Sender: TObject; var CanClose: Boolean);
+    procedure FormDropFilesEvent(Sender: TObject; const FileNames: array of string);
     procedure FormKeyDownEvent(Sender: TObject; var Key: Word; Shift: TShiftState);
     procedure FormMouseWheelEvent(Sender: TObject; Shift: TShiftState; WheelDelta: Integer;
       MousePos: TPoint; var Handled: Boolean);
@@ -161,74 +170,65 @@ type
     procedure FormShowEvent(Sender: TObject);
     procedure FwdClick(Sender: TObject);
     function GetClipboardPaths(APaths: TStrings; out ACut: Boolean): Boolean;
-    function InTrash(const ADir: string): Boolean;
-    function JobConflict(AJob: TJob; const ADest: string; out AApplyToAll: Boolean): TConflictChoice;
-    procedure JobFinished(AJob: TJob);
-    procedure JobsChanged(Sender: TObject);
-    procedure JobsDblClick(Sender: TObject);
-    procedure JobTimerTick(Sender: TObject);
-    procedure LayoutStatus;
-    procedure MenuBtnClick(Sender: TObject);
-    procedure OfferShortcut(Data: PtrInt);
-    procedure OfferEmptySourceRemoval(ADirs: TStrings);
-    function OtherPane: TFilePane;
-    // drag and drop
-    procedure DropInto(APaths: TStrings; const ADest: string);
-    procedure FormDropFilesEvent(Sender: TObject; const FileNames: array of string);
     procedure GridDragDrop(Sender, Source: TObject; X, Y: Integer);
     procedure GridDragOver(Sender, Source: TObject; X, Y: Integer; State: TDragState;
       var Accept: Boolean);
     procedure GridEndDrag(Sender, Target: TObject; X, Y: Integer);
     procedure GridStartDrag(Sender: TObject; var DragObject: TDragObject);
-    procedure DragOutTimerTick(Sender: TObject);
-    procedure AppKeyDownBefore(Sender: TObject; var Key: Word; Shift: TShiftState);
-    function PaneOfGrid(AGrid: TObject): TFilePane;
-    function SidePlaceAt(X, Y: Integer): TPlace;
-    procedure SidebarDragDrop(Sender, Source: TObject; X, Y: Integer);
-    procedure SidebarDragOver(Sender, Source: TObject; X, Y: Integer; State: TDragState;
-      var Accept: Boolean);
-    procedure SetSideDrop(AIndex: Integer);
-    function PositionOnScreen(ALeft, ATop: Integer): Boolean;
+    function InTrash(const ADir: string): Boolean;
+    function JobConflict(AJob: TJob; const ADest: string; out AApplyToAll: Boolean): TConflictChoice;
+    procedure JobFinished(AJob: TJob);
+    procedure JobsChanged(Sender: TObject);
+    procedure JobsDblClick(Sender: TObject);
+    procedure JobsDrawItem(Control: TWinControl; Index: Integer; ARect: TRect; State: TOwnerDrawState);
+    procedure JobTimerTick(Sender: TObject);
+    procedure LayoutStatus;
+    procedure MenuBtnClick(Sender: TObject);
+    procedure OfferEmptySourceRemoval(ADirs: TStrings);
+    procedure OfferShortcut(Data: PtrInt);
+    function OtherPane: TFilePane;
     // pane events
     procedure PaneActivate(Sender: TObject);
     procedure PaneChange(Sender: TObject);
     procedure PaneMenu(APane: TFilePane; const AScreenPt: TPoint; ABackground: Boolean);
+    function PaneOfGrid(AGrid: TObject): TFilePane;
     procedure PaneOpen(APane: TFilePane; AItem: TFileItem);
     procedure PaneZoom(APane: TFilePane; ADelta: Integer);
     procedure PauseClick(Sender: TObject);
+    function PositionOnScreen(ALeft, ATop: Integer): Boolean;
     procedure PruneEmpty(const ARoots: TStrings; AIncludeRoots: Boolean; const AWhy: string);
-    procedure QueueCopy(APaths: TStrings; const ADest: string; AMove: Boolean;
-      AUndoJob: Boolean = False);
-    procedure ActUndo(Sender: TObject);
-    procedure ActDuplicate(Sender: TObject);
-    procedure ActBatchRename(Sender: TObject);
-    procedure ActFind(Sender: TObject);
-    procedure ActChecksum(Sender: TObject);
-    procedure FindShowItem(const APath: string);
-    procedure ActMakeLink(Sender: TObject);
     procedure PushUndo(AKind: TUndoKind; const ATitle: string; APairs: TStrings); overload;
     procedure PushUndo(AKind: TUndoKind; const ATitle, A, B: string); overload;
+    procedure QueueCopy(APaths: TStrings; const ADest: string; AMove: Boolean;
+      AUndoJob: Boolean = False);
     procedure RebuildPlaces;
-    procedure SideMenuClose(Sender: TObject);
     procedure RefreshPanesFor(const ADir: string);
     procedure RunCustom(AAction: TCustomAction);
+    procedure SelectPatternPrompt(ASelect: Boolean);
     procedure SetActivePane(AIndex: Integer);
     procedure SetClipboardPaths(APaths: TStrings; ACut: Boolean);
+    procedure SetSideDrop(AIndex: Integer);
     procedure ShowMenuAtCursor;
+    procedure SidebarDragDrop(Sender, Source: TObject; X, Y: Integer);
+    procedure SidebarDragOver(Sender, Source: TObject; X, Y: Integer; State: TDragState;
+      var Accept: Boolean);
     procedure SidebarDrawItem(Control: TWinControl; Index: Integer; ARect: TRect; State: TOwnerDrawState);
-    procedure JobsDrawItem(Control: TWinControl; Index: Integer; ARect: TRect; State: TOwnerDrawState);
     procedure SidebarMouseUp(Sender: TObject; Button: TMouseButton; Shift: TShiftState; X, Y: Integer);
+    procedure SideMenuClose(Sender: TObject);
     procedure SideMoveDown(Sender: TObject);
     procedure SideMoveUp(Sender: TObject);
     procedure SideOpen(Sender: TObject);
+    function SidePlaceAt(X, Y: Integer): TPlace;
     procedure SideRemove(Sender: TObject);
     procedure SideRename(Sender: TObject);
+    procedure SideUnmount(Sender: TObject);
     function TargetItems: TList;
     // helpers
     function TargetPaths: TStringList;
     procedure UpClick(Sender: TObject);
     procedure UpdateJobsPanel;
     procedure UpdateStatus;
+    procedure UpdateTrashState;
     procedure WatchTimerTick(Sender: TObject);
     procedure ZoomBy(ADelta: Integer);
 

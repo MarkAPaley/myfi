@@ -40,27 +40,23 @@ type
   private
     FActive: Boolean;
     FAnchorRow: Integer;
-    FDeferRow: Integer;       // click on a selected row: narrow to it on release
-    FDragArmed: Boolean;
-    FDragStart: TPoint;
     FCols: array of TColId;
     FCurTab: Integer;
+    FDeferRow: Integer;       // click on a selected row: narrow to it on release
     FDir: string;
     FDirStamp: Int64;
+    FDragArmed: Boolean;
+    FDragStart: TPoint;
     FEm, FRowH: Integer;
     FError: string;
     FFilter: string;          // names shown must contain this (or match it, with * ?)
-    FFilterEdit: TEdit;
     FFiltered: Integer;       // items the filter hides
+    FFilterEdit: TEdit;
     FGrid: TDrawGrid;
     FHeaderMenu: TPopupMenu;
     FHoverRow: Integer;
     FIndex: Integer;
     FInTrash: Boolean;        // the folder is a Trash's files folder
-    { The ".." row: shown first, except at the top of a drive. It is not in
-      FItems, so no command ever acts on it; FUpItem only draws it. }
-    FUp: Boolean;
-    FUpItem: TFileItem;
     FItems: TFileList;
     FLineColor, FHoverColor, FDimColor, FSelInactive, FFolderColor: TColor;
     FOnActivate: TNotifyEvent;
@@ -74,20 +70,20 @@ type
     FTabsCtl: TTabControl;
     FTypeAhead: string;
     FTypeAheadTick: QWord;
+    { The ".." row: shown first, except at the top of a drive. It is not in
+      FItems, so no command ever acts on it; FUpItem only draws it. }
+    FUp: Boolean;
+    FUpItem: TFileItem;
     procedure ApplySortFromSettings;
-    function IdxOfRow(ARow: Integer): Integer;
-    function RowOfIdx(AIdx: Integer): Integer;
-    function IsUpRow(ARow: Integer): Boolean;
-    function FirstItemRow: Integer;
-    function ColTitle(ACol: TColId): string;
-    function OriginText(AItem: TFileItem): string;
-    procedure FilterChange(Sender: TObject);
-    procedure FilterKeyDown(Sender: TObject; var Key: Word; Shift: TShiftState);
-    function FilterMatches(const AName: string): Boolean;
     procedure Changed;
+    function ColTitle(ACol: TColId): string;
     procedure ComputeColors;
     function CurTab: TPaneTab;
     procedure DrawGlyph(C: TCanvas; const R: TRect; AItem: TFileItem);
+    procedure FilterChange(Sender: TObject);
+    procedure FilterKeyDown(Sender: TObject; var Key: Word; Shift: TShiftState);
+    function FilterMatches(const AName: string): Boolean;
+    function FirstItemRow: Integer;
     procedure GridDblClick(Sender: TObject);
     procedure GridDrawCell(Sender: TObject; ACol, ARow: Integer; ARect: TRect; AState: TGridDrawState);
     procedure GridEnter(Sender: TObject);
@@ -103,9 +99,13 @@ type
     procedure GridUTF8KeyPress(Sender: TObject; var UTF8Key: TUTF8Char);
     procedure HeaderClick(ACol: Integer);
     procedure HeaderKindClick(Sender: TObject);
+    function IdxOfRow(ARow: Integer): Integer;
+    function IsUpRow(ARow: Integer): Boolean;
+    function OriginText(AItem: TFileItem): string;
     procedure PathEnter(Sender: TObject);
     procedure PathKeyDown(Sender: TObject; var Key: Word; Shift: TShiftState);
     function ReadDirStamp: Int64;
+    function RowOfIdx(AIdx: Integer): Integer;
     function RowOfY(Y: Integer): Integer;
     procedure SyncTabStrip;
     procedure TabsChange(Sender: TObject);
@@ -129,7 +129,6 @@ type
     function CursorItem: TFileItem;
     function DropDirAt(X, Y: Integer; ASources: TStrings): string;
     function DropRowAt(X, Y: Integer; ASources: TStrings): Integer;
-    procedure ShowDropRow(ARow: Integer);
     procedure FocusGrid;
     procedure FocusPath;
     procedure GoBack;
@@ -155,16 +154,17 @@ type
     function SelectionCount: Integer;
     procedure SelectName(const AName: string);
     procedure SetActive(AValue: Boolean);
+    procedure ShowDropRow(ARow: Integer);
     procedure ShowFilter;
     function StatusText: string;
     destructor Destroy; override;
     property Active: Boolean read FActive;
     property Dir: string read FDir;
     property ErrorText: string read FError;
-    property InTrash: Boolean read FInTrash;
     property Filter: string read FFilter;
     property Grid: TDrawGrid read FGrid;
     property Index: Integer read FIndex;
+    property InTrash: Boolean read FInTrash;
     property Items: TFileList read FItems;
     property OnActivate: TNotifyEvent read FOnActivate write FOnActivate;
     property OnChange: TNotifyEvent read FOnChange write FOnChange;
@@ -362,6 +362,22 @@ begin
     Reload;
 end;
 
+{ Hides the filter box and forgets the filter; the caller reloads if needed. }
+procedure TFilePane.ClearFilter;
+begin
+  FFilter := '';
+  FFiltered := 0;
+  FFilterEdit.OnChange := nil;
+  FFilterEdit.Text := '';
+  FFilterEdit.OnChange := @FilterChange;
+  if FFilterEdit.Visible then
+  begin
+    if FFilterEdit.Focused then FGrid.SetFocus;
+    FFilterEdit.Visible := False;
+    LayoutPane(FEm);
+  end;
+end;
+
 procedure TFilePane.CloseTab;
 begin
   if FTabs.Count <= 1 then Exit;
@@ -369,6 +385,19 @@ begin
   FTabs.Delete(FCurTab);
   if FCurTab >= FTabs.Count then FCurTab := FTabs.Count - 1;
   Navigate(CurTab.Dir, False, CurTab.CursorName);
+end;
+
+{ ---------- Trash ---------- }
+
+function TFilePane.ColTitle(ACol: TColId): string;
+begin
+  Result := ColTitles[ACol];
+  if FInTrash then
+    case ACol of
+      ciType: Result := 'Original location';
+      ciDate: Result := 'Deleted';
+    else ;
+    end;
 end;
 
 procedure TFilePane.ComputeColors;
@@ -396,28 +425,6 @@ begin
     Result := FItems[I]
   else
     Result := nil;      // the header, the ".." row or nothing
-end;
-
-function TFilePane.IdxOfRow(ARow: Integer): Integer;
-begin
-  Result := ARow - 1 - Ord(FUp);
-end;
-
-function TFilePane.RowOfIdx(AIdx: Integer): Integer;
-begin
-  Result := AIdx + 1 + Ord(FUp);
-end;
-
-function TFilePane.IsUpRow(ARow: Integer): Boolean;
-begin
-  Result := FUp and (ARow = 1);
-end;
-
-{ Where the cursor goes in a fresh listing: the first item, or ".." when
-  the folder is empty. }
-function TFilePane.FirstItemRow: Integer;
-begin
-  if FItems.Count > 0 then Result := RowOfIdx(0) else Result := 1;
 end;
 
 function TFilePane.CurTab: TPaneTab;
@@ -476,6 +483,77 @@ begin
     C.Line(X + S div 2, Y + S div 2 - 1, X + S div 4, Y + S div 2 - 1);
     C.Line(X + S div 2, Y + S div 2 - 1, X + S div 2, Y + S * 3 div 4 - 1);
   end;
+end;
+
+function TFilePane.DropDirAt(X, Y: Integer; ASources: TStrings): string;
+var
+  R: Integer;
+begin
+  R := DropRowAt(X, Y, ASources);
+  if IsUpRow(R) then
+    Result := ParentDir(FDir)
+  else if R > 0 then
+    Result := PathOf(FItems[IdxOfRow(R)])
+  else
+    Result := FDir;
+end;
+
+{ The folder row a drop at (X, Y) would go into, or -1 when the drop goes
+  into this pane's folder. A dragged folder is never its own target. }
+function TFilePane.DropRowAt(X, Y: Integer; ASources: TStrings): Integer;
+var
+  R: Integer;
+begin
+  Result := -1;
+  R := RowOfY(Y);
+  if IsUpRow(R) then
+    Exit(R);
+  if (R > 0) and (IdxOfRow(R) >= 0) and (IdxOfRow(R) < FItems.Count) and
+    FItems[IdxOfRow(R)].IsDir and
+    ((ASources = nil) or (ASources.IndexOf(PathOf(FItems[IdxOfRow(R)])) < 0)) then
+    Result := R;
+end;
+
+procedure TFilePane.FilterChange(Sender: TObject);
+begin
+  FFilter := Trim(FFilterEdit.Text);
+  Reload;
+  if FGrid.RowCount > 1 then FGrid.Row := FirstItemRow;
+end;
+
+procedure TFilePane.FilterKeyDown(Sender: TObject; var Key: Word; Shift: TShiftState);
+begin
+  case Key of
+    VK_ESCAPE:
+      begin
+        ClearFilter;
+        Reload;
+        FocusGrid;
+        Key := 0;
+      end;
+    VK_RETURN, VK_DOWN:
+      begin
+        FocusGrid;
+        Key := 0;
+      end;
+  end;
+end;
+
+{ ---------- filter ---------- }
+
+function TFilePane.FilterMatches(const AName: string): Boolean;
+begin
+  if (Pos('*', FFilter) > 0) or (Pos('?', FFilter) > 0) then
+    Result := MatchesMaskList(AName, FFilter, ';', False)
+  else
+    Result := Pos(UTF8LowerCase(FFilter), UTF8LowerCase(AName)) > 0;
+end;
+
+{ Where the cursor goes in a fresh listing: the first item, or ".." when
+  the folder is empty. }
+function TFilePane.FirstItemRow: Integer;
+begin
+  if FItems.Count > 0 then Result := RowOfIdx(0) else Result := 1;
 end;
 
 procedure TFilePane.FocusGrid;
@@ -903,47 +981,6 @@ begin
   FDeferRow := -1;
 end;
 
-{ The folder row a drop at (X, Y) would go into, or -1 when the drop goes
-  into this pane's folder. A dragged folder is never its own target. }
-function TFilePane.DropRowAt(X, Y: Integer; ASources: TStrings): Integer;
-var
-  R: Integer;
-begin
-  Result := -1;
-  R := RowOfY(Y);
-  if IsUpRow(R) then
-    Exit(R);
-  if (R > 0) and (IdxOfRow(R) >= 0) and (IdxOfRow(R) < FItems.Count) and
-    FItems[IdxOfRow(R)].IsDir and
-    ((ASources = nil) or (ASources.IndexOf(PathOf(FItems[IdxOfRow(R)])) < 0)) then
-    Result := R;
-end;
-
-function TFilePane.DropDirAt(X, Y: Integer; ASources: TStrings): string;
-var
-  R: Integer;
-begin
-  R := DropRowAt(X, Y, ASources);
-  if IsUpRow(R) then
-    Result := ParentDir(FDir)
-  else if R > 0 then
-    Result := PathOf(FItems[IdxOfRow(R)])
-  else
-    Result := FDir;
-end;
-
-{ Hover-highlights the row a drop would go into; 0 or less clears it. }
-procedure TFilePane.ShowDropRow(ARow: Integer);
-var
-  Old: Integer;
-begin
-  if ARow = FHoverRow then Exit;
-  Old := FHoverRow;
-  FHoverRow := ARow;
-  if Old > 0 then FGrid.InvalidateRow(Old);
-  if ARow > 0 then FGrid.InvalidateRow(ARow);
-end;
-
 procedure TFilePane.GridMouseWheel(Sender: TObject; Shift: TShiftState; WheelDelta: Integer;
   MousePos: TPoint; var Handled: Boolean);
 begin
@@ -1032,6 +1069,26 @@ begin
   Settings.Panes[FIndex].SortByKind := SortByKind;
   Settings.Panes[FIndex].SortCol := SortCol;
   Reload;
+end;
+
+function TFilePane.IdxOfRow(ARow: Integer): Integer;
+begin
+  Result := ARow - 1 - Ord(FUp);
+end;
+
+procedure TFilePane.InvertSelection;
+var
+  I: Integer;
+begin
+  for I := 0 to FItems.Count - 1 do
+    FItems[I].Selected := not FItems[I].Selected;
+  FGrid.Invalidate;
+  Changed;
+end;
+
+function TFilePane.IsUpRow(ARow: Integer): Boolean;
+begin
+  Result := FUp and (ARow = 1);
 end;
 
 procedure TFilePane.LayoutColumns;
@@ -1224,6 +1281,18 @@ begin
   Navigate(CurTab.Dir, False, CurTab.CursorName);
 end;
 
+{ The folder an item was deleted from, with the home folder shown as ~. }
+function TFilePane.OriginText(AItem: TFileItem): string;
+var
+  H: string;
+begin
+  if AItem.TrashOrigin = '' then Exit('(unknown)');
+  Result := ExtractFileDir(AItem.TrashOrigin);
+  H := ExcludeTrailingPathDelimiter(HomeDir);
+  if (Result = H) or (Copy(Result, 1, Length(H) + 1) = H + PathDelim) then
+    Result := '~' + Copy(Result, Length(H) + 1, MaxInt);
+end;
+
 procedure TFilePane.Paint;
 begin
   inherited Paint;
@@ -1325,6 +1394,11 @@ begin
   Changed;
 end;
 
+function TFilePane.RowOfIdx(AIdx: Integer): Integer;
+begin
+  Result := AIdx + 1 + Ord(FUp);
+end;
+
 { ---------- mouse ---------- }
 
 function TFilePane.RowOfY(Y: Integer): Integer;
@@ -1355,91 +1429,14 @@ begin
   AActive := FCurTab;
 end;
 
-{ ---------- Trash ---------- }
-
-function TFilePane.ColTitle(ACol: TColId): string;
-begin
-  Result := ColTitles[ACol];
-  if FInTrash then
-    case ACol of
-      ciType: Result := 'Original location';
-      ciDate: Result := 'Deleted';
-    else ;
-    end;
-end;
-
-{ The folder an item was deleted from, with the home folder shown as ~. }
-function TFilePane.OriginText(AItem: TFileItem): string;
+procedure TFilePane.SelectAll(AValue: Boolean);
 var
-  H: string;
+  I: Integer;
 begin
-  if AItem.TrashOrigin = '' then Exit('(unknown)');
-  Result := ExtractFileDir(AItem.TrashOrigin);
-  H := ExcludeTrailingPathDelimiter(HomeDir);
-  if (Result = H) or (Copy(Result, 1, Length(H) + 1) = H + PathDelim) then
-    Result := '~' + Copy(Result, Length(H) + 1, MaxInt);
-end;
-
-{ ---------- filter ---------- }
-
-function TFilePane.FilterMatches(const AName: string): Boolean;
-begin
-  if (Pos('*', FFilter) > 0) or (Pos('?', FFilter) > 0) then
-    Result := MatchesMaskList(AName, FFilter, ';', False)
-  else
-    Result := Pos(UTF8LowerCase(FFilter), UTF8LowerCase(AName)) > 0;
-end;
-
-procedure TFilePane.ShowFilter;
-begin
-  if not FFilterEdit.Visible then
-  begin
-    FFilterEdit.Visible := True;
-    LayoutPane(FEm);
-  end;
-  FFilterEdit.SetFocus;
-  FFilterEdit.SelectAll;
-end;
-
-{ Hides the filter box and forgets the filter; the caller reloads if needed. }
-procedure TFilePane.ClearFilter;
-begin
-  FFilter := '';
-  FFiltered := 0;
-  FFilterEdit.OnChange := nil;
-  FFilterEdit.Text := '';
-  FFilterEdit.OnChange := @FilterChange;
-  if FFilterEdit.Visible then
-  begin
-    if FFilterEdit.Focused then FGrid.SetFocus;
-    FFilterEdit.Visible := False;
-    LayoutPane(FEm);
-  end;
-end;
-
-procedure TFilePane.FilterChange(Sender: TObject);
-begin
-  FFilter := Trim(FFilterEdit.Text);
-  Reload;
-  if FGrid.RowCount > 1 then FGrid.Row := FirstItemRow;
-end;
-
-procedure TFilePane.FilterKeyDown(Sender: TObject; var Key: Word; Shift: TShiftState);
-begin
-  case Key of
-    VK_ESCAPE:
-      begin
-        ClearFilter;
-        Reload;
-        FocusGrid;
-        Key := 0;
-      end;
-    VK_RETURN, VK_DOWN:
-      begin
-        FocusGrid;
-        Key := 0;
-      end;
-  end;
+  for I := 0 to FItems.Count - 1 do
+    FItems[I].Selected := AValue;
+  FGrid.Invalidate;
+  Changed;
 end;
 
 { ---------- selection & queries ---------- }
@@ -1458,26 +1455,6 @@ begin
       FItems[I].Selected := AValue;
       Inc(Result);
     end;
-  FGrid.Invalidate;
-  Changed;
-end;
-
-procedure TFilePane.InvertSelection;
-var
-  I: Integer;
-begin
-  for I := 0 to FItems.Count - 1 do
-    FItems[I].Selected := not FItems[I].Selected;
-  FGrid.Invalidate;
-  Changed;
-end;
-
-procedure TFilePane.SelectAll(AValue: Boolean);
-var
-  I: Integer;
-begin
-  for I := 0 to FItems.Count - 1 do
-    FItems[I].Selected := AValue;
   FGrid.Invalidate;
   Changed;
 end;
@@ -1534,6 +1511,29 @@ begin
   FActive := AValue;
   Invalidate;
   FGrid.Invalidate;
+end;
+
+{ Hover-highlights the row a drop would go into; 0 or less clears it. }
+procedure TFilePane.ShowDropRow(ARow: Integer);
+var
+  Old: Integer;
+begin
+  if ARow = FHoverRow then Exit;
+  Old := FHoverRow;
+  FHoverRow := ARow;
+  if Old > 0 then FGrid.InvalidateRow(Old);
+  if ARow > 0 then FGrid.InvalidateRow(ARow);
+end;
+
+procedure TFilePane.ShowFilter;
+begin
+  if not FFilterEdit.Visible then
+  begin
+    FFilterEdit.Visible := True;
+    LayoutPane(FEm);
+  end;
+  FFilterEdit.SetFocus;
+  FFilterEdit.SelectAll;
 end;
 
 function TFilePane.StatusText: string;
