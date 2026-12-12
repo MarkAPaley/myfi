@@ -17,7 +17,8 @@ uses
   Classes, SysUtils, Types, Math, Forms, Controls, Graphics, StdCtrls, ExtCtrls,
   Buttons, Menus, Dialogs, Grids, LCLType, LCLIntf, LCLProc, Clipbrd, LazUTF8, StrUtils,
   uUtils, uPlatform, uSettings, uFileItems, uFilePane, uJobs, uBookmarks, uEmptyDirs,
-  uDialogs, uArchive, uProperties, uFontDialog, uDesktopShortcut, uDragOut, uUndo, uBatchRename, uFind, uChecksum;
+  uDialogs, uArchive, uProperties, uFontDialog, uDesktopShortcut, uDragOut, uUndo, uBatchRename, uFind, uChecksum,
+  base64;
 
 type
   TPlaceKind = (plHeader, plPlace, plBookmark, plDrive);
@@ -1458,10 +1459,183 @@ begin
     MessageDlg('No copies have been logged yet.', mtInformation, [mbOK], 0);
 end;
 
+{$IFNDEF WINDOWS}
+{ The line to leave typed at the prompt for a file opened in a terminal,
+  or '' for a file with nothing to run. Programs and scripts are told by
+  their first bytes (an ELF header or a "#!" line), not the executable bit:
+  on NTFS and FAT mounts every file has that. }
+function TerminalTypeAhead(const APath: string): string;
+var
+  Name, Ext, Head, Laz: string;
+  FS: TFileStream;
+  I, N: Integer;
+  Safe: Boolean;
+begin
+  Result := '';
+  Name := ExtractFileName(APath);
+  Ext := LowerCase(ExtractFileExt(Name));
+  Safe := True;
+  for I := 1 to Length(Name) do
+    if not (Name[I] in ['A'..'Z', 'a'..'z', '0'..'9', '.', '_', '-', '+', ',', '@', '%', '=', ':']) then
+      Safe := False;
+  if not Safe then Name := ShellQuote(Name);
+  if Ext = '.exe' then Exit('q4wine ./' + Name);
+  if Ext = '.deb' then Exit('sudo apt install ./' + Name);
+  if Ext = '.jar' then Exit('java -jar ' + Name);
+  if Ext = '.md' then Exit('xdg-open ' + Name);
+  if Ext = '.lpi' then
+  begin
+    // lazbuild from PATH, else an fpcupdeluxe install, which needs its
+    // Lazarus folder named.
+    if FindExe('lazbuild') <> '' then Exit('lazbuild ' + Name);
+    Laz := IncludeTrailingPathDelimiter(HomeDir) + 'fpcupdeluxe/fpcupdeluxe/lazarus';
+    if FileExists(Laz + '/lazbuild') then
+      Exit(ShellQuote(Laz + '/lazbuild') + ' --lazarusdir=' + ShellQuote(Laz) + ' ' + Name);
+    Exit('lazbuild ' + Name);
+  end;
+  if (Ext = '.sh') or (Ext = '.appimage') or (Ext = '.run') then
+    Exit('./' + Name);
+  Head := '';
+  try
+    FS := TFileStream.Create(APath, fmOpenRead or fmShareDenyNone);
+    try
+      SetLength(Head, 4);
+      N := FS.Read(Head[1], 4);
+      SetLength(Head, N);
+    finally
+      FS.Free;
+    end;
+  except
+    Head := '';
+  end;
+  if (Copy(Head, 1, 2) = '#!') or (Head = #127'ELF') then
+    Result := './' + Name;
+end;
+
+{ The terminal command with ACmd run in it: the flag that hands a terminal a
+  command differs from one terminal to the next. }
+function TerminalWithCommand(const ATerm, ACmd: string): string;
+var
+  Exe: string;
+  P: Integer;
+begin
+  P := Pos(' ', ATerm);
+  if P > 0 then Exe := Copy(ATerm, 1, P - 1) else Exe := ATerm;
+  Exe := ExtractFileName(Exe);
+  if (Exe = 'gnome-terminal') or (Exe = 'ptyxis') or (Exe = 'kgx') or
+     (Exe = 'wezterm') then
+    Result := ATerm + ' -- ' + ACmd
+  else if (Exe = 'xfce4-terminal') or (Exe = 'terminator') or
+     (Exe = 'mate-terminal') then
+    Result := ATerm + ' -x ' + ACmd
+  else if (Exe = 'kitty') or (Exe = 'foot') then
+    Result := ATerm + ' ' + ACmd
+  else
+    Result := ATerm + ' -e ' + ACmd;
+end;
+
+{ A one-shot bash startup file: reads ~/.bashrc, deletes itself, then leaves
+  AText typed at the first prompt (not run). Readline gets the text from a
+  key binding fired by the terminal's own answer to a status query (ESC[5n
+  is answered with ESC[0n), which every terminal gives. }
+function WriteTypeAheadRc(const AText: string): string;
+var
+  B: string;
+  SL: TStringList;
+begin
+  Result := GetTempFileName(GetTempDir(False), 'myfi-rc');
+  B := StringReplace(AText, '\', '\\', [rfReplaceAll]);
+  B := StringReplace(B, '"', '\"', [rfReplaceAll]);
+  SL := TStringList.Create;
+  try
+    SL.Add('[ -f ~/.bashrc ] && . ~/.bashrc');
+    SL.Add('rm -f ' + ShellQuote(Result));
+    SL.Add('bind ' + ShellQuote('"\e[0n": "' + B + '"'));
+    SL.Add('printf ''\033[5n''');
+    SL.SaveToFile(Result);
+  finally
+    SL.Free;
+  end;
+end;
+{$ENDIF}
+
+{$IFDEF WINDOWS}
+{ The line to leave typed at the prompt for a file opened in a terminal, or
+  '' for a file with nothing to run. APowerShell: for PowerShell, which
+  runs a program in the current folder only as .\foo and quotes with '';
+  else for cmd, which quotes with "". }
+function TerminalTypeAhead(const APath: string; APowerShell: Boolean): string;
+var
+  Name, Ext, Q, Run: string;
+  I: Integer;
+  Safe: Boolean;
+begin
+  Result := '';
+  Name := ExtractFileName(APath);
+  Ext := LowerCase(ExtractFileExt(Name));
+  Safe := True;
+  for I := 1 to Length(Name) do
+    if not (Name[I] in ['A'..'Z', 'a'..'z', '0'..'9', '.', '_', '-', '+']) then
+      Safe := False;
+  if Safe then
+  begin
+    Q := Name;
+    Run := '.\' + Name;
+  end
+  else if APowerShell then
+  begin
+    Q := '''' + StringReplace(Name, '''', '''''', [rfReplaceAll]) + '''';
+    Run := '& ''.\' + StringReplace(Name, '''', '''''', [rfReplaceAll]) + '''';
+  end
+  else
+  begin
+    Q := '"' + Name + '"';
+    Run := '".\' + Name + '"';
+  end;
+  if (Ext = '.exe') or (Ext = '.bat') or (Ext = '.cmd') or (Ext = '.com') then
+    Exit(Run);
+  if Ext = '.ps1' then
+    if APowerShell then Exit(Run)
+    else Exit('powershell -ExecutionPolicy Bypass -File ' + Q);
+  if Ext = '.msi' then Exit('msiexec /i ' + Q);
+  if Ext = '.jar' then Exit('java -jar ' + Q);
+  if Ext = '.py' then Exit('python ' + Q);
+  if Ext = '.lpi' then Exit('lazbuild ' + Q);
+  if (Ext = '.sh') and (FindExe('bash') <> '') then Exit('bash ' + Q);
+  if Ext = '.md' then
+    if APowerShell then Exit('Invoke-Item ' + Q)
+    else Exit('start "" ' + Q);
+end;
+
+{ A PowerShell command line that leaves AText typed at its first prompt (not
+  run): PSReadLine raises OnIdle while it waits for a key, and the handler
+  puts the text in its buffer, once. Sent encoded, so no quote or ";" in
+  it reaches cmd or Windows Terminal, which splits its own command line at ";". }
+function PowerShellTypeAhead(const AText: string): string;
+var
+  Script: UnicodeString;
+  Raw: RawByteString;
+  Exe: string;
+begin
+  Script := UnicodeString(
+    '$null = Register-EngineEvent -SourceIdentifier PowerShell.OnIdle -Action { ' +
+    'Unregister-Event -SourceIdentifier PowerShell.OnIdle; ' +
+    '[Microsoft.PowerShell.PSConsoleReadLine]::Insert(''' +
+    StringReplace(AText, '''', '''''', [rfReplaceAll]) + ''') }');
+  SetLength(Raw, Length(Script) * 2);
+  if Length(Script) > 0 then
+    Move(Script[1], Raw[1], Length(Raw));
+  if FindExe('pwsh') <> '' then Exe := 'pwsh' else Exe := 'powershell';
+  Result := Exe + ' -NoExit -EncodedCommand ' + EncodeStringBase64(Raw);
+end;
+{$ENDIF}
+
 procedure TMainForm.ActTerminal(Sender: TObject);
 var
   D, Cmd: string;
   Item: TFileItem;
+  TypeAhead, Exe: string;
+  P: Integer;
 begin
   if FCtxPane = nil then FCtxPane := ActivePane;
   D := FCtxPane.Dir;
@@ -1472,6 +1646,35 @@ begin
   Cmd := Settings.TerminalCommand;
   if Pos('%d', Cmd) > 0 then
     Cmd := StringReplace(Cmd, '%d', ShellQuote(D), [rfReplaceAll]);
+  // On a program, script or the like: its command is left typed, not run.
+  if not FCtxBackground and (Item <> nil) and not Item.IsDir then
+  begin
+    P := Pos(' ', Settings.TerminalCommand);
+    if P > 0 then Exe := Copy(Settings.TerminalCommand, 1, P - 1)
+    else Exe := Settings.TerminalCommand;
+    Exe := LowerCase(ChangeFileExt(ExtractFileName(Exe), ''));
+    {$IFDEF WINDOWS}
+    if Exe = 'wt' then
+    begin
+      // Windows Terminal: a PowerShell tab, whatever its default profile.
+      TypeAhead := TerminalTypeAhead(FCtxPane.PathOf(Item), True);
+      if TypeAhead <> '' then
+        Cmd := Cmd + ' ' + PowerShellTypeAhead(TypeAhead);
+    end
+    else if Pos('cmd.exe', LowerCase(Settings.TerminalCommand)) > 0 then
+    begin
+      // A cmd window: myfi starts it, to type into its console.
+      TypeAhead := TerminalTypeAhead(FCtxPane.PathOf(Item), False);
+      if (TypeAhead <> '') and StartConsoleTyped('cmd.exe', D, TypeAhead) then
+        Exit;
+    end;
+    {$ELSE}
+    TypeAhead := TerminalTypeAhead(FCtxPane.PathOf(Item));
+    if (TypeAhead <> '') and (FindExe('bash') <> '') then
+      Cmd := TerminalWithCommand(Cmd,
+        'bash --rcfile ' + ShellQuote(WriteTypeAheadRc(TypeAhead)) + ' -i');
+    {$ENDIF}
+  end;
   LaunchShell(Cmd, D);
 end;
 

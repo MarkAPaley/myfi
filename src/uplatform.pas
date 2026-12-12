@@ -115,6 +115,11 @@ procedure WindowsUserDirs(ADirs: TStrings);
 { The file clipboard Explorer uses (CF_HDROP and Preferred DropEffect). }
 function SetClipboardFiles(APaths: TStrings; ACut: Boolean): Boolean;
 function GetClipboardFiles(APaths: TStrings; out ACut: Boolean): Boolean;
+
+{ Starts ACommandLine (a console program, such as cmd.exe) in a console
+  window of its own, in ADir, and leaves AText typed at its first prompt
+  (not run). False if it could not be started. }
+function StartConsoleTyped(const ACommandLine, ADir, AText: string): Boolean;
 {$ENDIF}
 
 implementation
@@ -1237,6 +1242,93 @@ begin
     CloseClipboard;
   end;
   Result := APaths.Count > 0;
+end;
+
+type
+  // INPUT_RECORD holding a KEY_EVENT_RECORD: 20 bytes, laid out as Windows does.
+  TConKeyRecord = record
+    EventType: Word;
+    Pad: Word;
+    KeyDown: LongBool;
+    RepeatCount: Word;
+    VirtualKey: Word;
+    ScanCode: Word;
+    Ch: WideChar;
+    ControlKeys: DWORD;
+  end;
+
+function ConAttach(AProcessId: DWORD): BOOL; stdcall;
+  external 'kernel32' name 'AttachConsole';
+function ConWriteInput(AInput: THandle; ARecords: Pointer; ACount: DWORD;
+  out AWritten: DWORD): BOOL; stdcall; external 'kernel32' name 'WriteConsoleInputW';
+
+function StartConsoleTyped(const ACommandLine, ADir, AText: string): Boolean;
+var
+  SI: Windows.STARTUPINFOW;
+  PI: Windows.PROCESS_INFORMATION;
+  Cmd, D, T: UnicodeString;
+  PD: PWideChar;
+  Recs: array of TConKeyRecord;
+  I, Tries: Integer;
+  ConIn: THandle;
+  Written: DWORD;
+  Attached: Boolean;
+begin
+  FillChar(SI, SizeOf(SI), 0);
+  SI.cb := SizeOf(SI);
+  FillChar(PI, SizeOf(PI), 0);
+  Cmd := W(ACommandLine);
+  UniqueString(Cmd);   // CreateProcessW may write to the command line
+  D := W(ADir);
+  if D = '' then PD := nil else PD := PWideChar(D);
+  Result := CreateProcessW(nil, PWideChar(Cmd), nil, nil, False,
+    CREATE_NEW_CONSOLE, nil, PD, SI, PI);
+  if not Result then Exit;
+  try
+    if AText = '' then Exit;
+    // Its console takes a moment to appear (longer when Windows hands it to
+    // Windows Terminal); a GUI program like myfi has none of its own to leave.
+    Attached := False;
+    for Tries := 1 to 60 do
+    begin
+      if ConAttach(PI.dwProcessId) then
+      begin
+        Attached := True;
+        Break;
+      end;
+      Sleep(50);
+    end;
+    if not Attached then Exit;
+    try
+      ConIn := CreateFileW('CONIN$', GENERIC_READ or GENERIC_WRITE,
+        FILE_SHARE_READ or FILE_SHARE_WRITE, nil, OPEN_EXISTING, 0, 0);
+      if ConIn = INVALID_HANDLE_VALUE then Exit;
+      try
+        // A key down and a key up for each character.
+        T := W(AText);
+        SetLength(Recs, Length(T) * 2);
+        FillChar(Recs[0], Length(Recs) * SizeOf(TConKeyRecord), 0);
+        for I := 1 to Length(T) do
+        begin
+          Recs[I * 2 - 2].EventType := KEY_EVENT;
+          Recs[I * 2 - 2].KeyDown := True;
+          Recs[I * 2 - 2].RepeatCount := 1;
+          Recs[I * 2 - 2].Ch := T[I];
+          Recs[I * 2 - 1] := Recs[I * 2 - 2];
+          Recs[I * 2 - 1].KeyDown := False;
+        end;
+        if Length(Recs) > 0 then
+          ConWriteInput(ConIn, @Recs[0], Length(Recs), Written);
+      finally
+        CloseHandle(ConIn);
+      end;
+    finally
+      FreeConsole;
+    end;
+  finally
+    CloseHandle(PI.hThread);
+    CloseHandle(PI.hProcess);
+  end;
 end;
 
 {$ENDIF}
