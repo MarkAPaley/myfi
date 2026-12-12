@@ -2,7 +2,7 @@
 
 A personal, dual-pane, Detail-view file browser for Ubuntu (and Windows), written in
 Lazarus / Free Pascal (`{$mode objfpc}`, UTF-8 throughout, no Delphi-only
-extensions). Current version: 0.5.
+extensions). Current version: 0.6.
 
 Guiding rules: nothing hidden (dotfiles and extensions always show, with no
 option to hide them), nothing buried in the right-click menu, and every copy
