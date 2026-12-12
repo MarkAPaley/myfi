@@ -21,17 +21,33 @@ uses
   base64;
 
 type
-  TPlaceKind = (plHeader, plPlace, plBookmark, plDrive);
+  TPlaceKind = (plHeader, plPlace, plBookmark, plDrive, plVolume);  // plVolume: not mounted
 
   TPlace = class
   public
     BookmarkIndex: Integer;
     Caption: string;
+    Device: string;            // plVolume: the device to mount, e.g. /dev/sdc1
     Kind: TPlaceKind;
     Path: string;
   end;
 
   TExtractMode = (emHere, emFolder, emOtherPane);
+
+  { Mounts, unmounts or ejects a drive off the main thread: udisks and gio can
+    take many seconds (a disk spinning up, a password prompt), and a window
+    that stops answering that long gets the desktop's "Force Quit" box. }
+  TDriveAction = (daMount, daUnmount, daEject);
+  TDriveThread = class(TThread)
+  protected
+    procedure Execute; override;
+  public
+    Action: TDriveAction;
+    Target: string;              // the device to mount, or the folder to unmount
+    OK: Boolean;
+    Output, Note, MountPoint: string;
+    constructor Create(AAction: TDriveAction; const ATarget: string);
+  end;
 
   { TMainForm }
 
@@ -66,6 +82,10 @@ type
     FSelectPattern: string;    // last pattern of Select by pattern
     FShown: Boolean;
     FSidebar: TListBox;
+    FDriveBusy: Boolean;       // a TDriveThread is running
+    FSideCursor: Integer;      // sidebar row under the keyboard, or -1
+    FSideDragging: Boolean;    // the sidebar's edge is being dragged
+    FSideSplit: TPanel;        // the sidebar's draggable right edge
     FSideDrop: Integer;             // sidebar row under a drag, or -1
     FSideIndex: Integer;
     FSideMenuClosed: QWord;    // when it closed (its command runs just after)
@@ -113,6 +133,9 @@ type
     procedure ActOpenConfig(Sender: TObject);
     procedure ActOpenNewTab(Sender: TObject);
     procedure ActOpenOtherPane(Sender: TObject);
+    procedure ActReopenTab(Sender: TObject);
+    procedure ActSameFolder(Sender: TObject);
+    procedure ActSwapPanes(Sender: TObject);
     procedure ActOpenWithApp(Sender: TObject);
     procedure ActOpenWithOther(Sender: TObject);
     procedure ActPaste(Sender: TObject);
@@ -154,6 +177,11 @@ type
     procedure DividerMouseMove(Sender: TObject; Shift: TShiftState; X, Y: Integer);
     procedure DividerMouseUp(Sender: TObject; Button: TMouseButton; Shift: TShiftState; X, Y: Integer);
     procedure DoLayout;
+    procedure SideSplitDblClick(Sender: TObject);
+    procedure SideSplitMouseDown(Sender: TObject; Button: TMouseButton; Shift: TShiftState; X, Y: Integer);
+    procedure SideSplitMouseMove(Sender: TObject; Shift: TShiftState; X, Y: Integer);
+    procedure SideSplitMouseUp(Sender: TObject; Button: TMouseButton; Shift: TShiftState; X, Y: Integer);
+    function SidebarFitWidth: Integer;
     procedure DragOutTimerTick(Sender: TObject);
     // drag and drop
     procedure DropInto(APaths: TStrings; const ADest: string);
@@ -217,6 +245,14 @@ type
     procedure SideMenuClose(Sender: TObject);
     procedure SideMoveDown(Sender: TObject);
     procedure SideMoveUp(Sender: TObject);
+    procedure BeginBusy(const AMessage: string);
+    procedure RunDriveThread(T: TDriveThread; const AMessage: string);
+    procedure SideMount(Sender: TObject);
+    procedure SidebarEnterExit(Sender: TObject);
+    function SidebarKey(var Key: Word; Shift: TShiftState): Boolean;
+    procedure SidebarMouseWheel(Sender: TObject; Shift: TShiftState; WheelDelta: Integer;
+      MousePos: TPoint; var Handled: Boolean);
+    procedure SideMoveCursor(AIndex, ADir: Integer);
     procedure SideOpen(Sender: TObject);
     function SidePlaceAt(X, Y: Integer): TPlace;
     procedure SideRemove(Sender: TObject);
@@ -442,7 +478,8 @@ begin
 end;
 
 { Tag of the menu item: 0 full path (ExpandFileName), 1 containing folder
-  (ExtractFilePath), 2 relative to the other pane's folder (ExtractRelativePath). }
+  (ExtractFilePath), 2 relative to the other pane's folder (ExtractRelativePath),
+  3 the name alone. }
 procedure TMainForm.ActCopyPath(Sender: TObject);
 var
   Paths, Lines: TStringList;
@@ -466,6 +503,7 @@ begin
       case Mode of
         1: S := ExtractFilePath(ExpandFileName(Paths[I]));
         2: S := ExtractRelativePath(Base, ExpandFileName(Paths[I]));
+        3: S := ExtractFileName(ExcludeTrailingPathDelimiter(Paths[I]));
       else
         S := ExpandFileName(Paths[I]);
       end;
@@ -675,6 +713,43 @@ end;
 procedure TMainForm.ActOpenNewTab(Sender: TObject);
 begin
   FCtxPane.NewTab;
+end;
+
+{ Ctrl+Shift+T: the active pane's most recently closed tab. }
+procedure TMainForm.ActReopenTab(Sender: TObject);
+begin
+  if not ActivePane.ReopenTab then
+    FStatusLabel.Caption := 'No closed tab to reopen.';
+  ActivePane.FocusGrid;
+end;
+
+{ Ctrl+Shift+U: the other pane shows this pane's folder, on the same item. }
+procedure TMainForm.ActSameFolder(Sender: TObject);
+var
+  Item: TFileItem;
+  CurName: string;
+begin
+  Item := ActivePane.CursorItem;
+  if Item <> nil then CurName := Item.Name else CurName := '';
+  OtherPane.Navigate(ActivePane.Dir, True, CurName);
+  if not Settings.DualPane then DualClick(nil);
+  ActivePane.FocusGrid;
+end;
+
+{ Ctrl+U: the two panes trade folders (each keeps its own tabs). }
+procedure TMainForm.ActSwapPanes(Sender: TObject);
+var
+  D0, D1, N0, N1: string;
+begin
+  D0 := FPanes[0].Dir;
+  D1 := FPanes[1].Dir;
+  N0 := '';
+  N1 := '';
+  if FPanes[0].CursorItem <> nil then N0 := FPanes[0].CursorItem.Name;
+  if FPanes[1].CursorItem <> nil then N1 := FPanes[1].CursorItem.Name;
+  FPanes[0].Navigate(D1, True, N1);
+  FPanes[1].Navigate(D0, True, N0);
+  ActivePane.FocusGrid;
 end;
 
 procedure TMainForm.ActOpenOtherPane(Sender: TObject);
@@ -1254,6 +1329,7 @@ var
   Path, Output, Fallback, DriveName: string;
   Eject, OK: Boolean;
   I: Integer;
+  T: TDriveThread;
 begin
   if (FSideIndex < 0) or (FSideIndex >= FSidebar.Items.Count) then Exit;
   P := TPlace(FSidebar.Items.Objects[FSideIndex]);
@@ -1269,25 +1345,18 @@ begin
   for I := 0 to 1 do
     if SamePath(FPanes[I].Dir, Path) or PathIsUnder(FPanes[I].Dir, NormalizeDir(Path)) then
       FPanes[I].Navigate(HomeDir);
-  Screen.Cursor := crHourGlass;
+  if FDriveBusy then Exit;
+  if Eject then
+    T := TDriveThread.Create(daEject, Path)
+  else
+    T := TDriveThread.Create(daUnmount, Path);
   try
-    Fallback := '';
-    if Eject then
-    begin
-      OK := RunCapture('gio', ['mount', '-e', Path], Output) = 0;
-      // Not every disk can be ejected (an internal one, say): unmount it.
-      if not OK and (RunCapture('gio', ['mount', '-u', Path], Fallback) = 0) then
-      begin
-        OK := True;
-        Fallback := ' (it cannot be ejected, so it was only unmounted)';
-      end
-      else
-        Fallback := '';
-    end
-    else
-      OK := RunCapture('gio', ['mount', '-u', Path], Output) = 0;
+    RunDriveThread(T, IfThen(Eject, 'Ejecting ', 'Unmounting ') + DriveName + '…');
+    OK := T.OK;
+    Output := T.Output;
+    Fallback := T.Note;
   finally
-    Screen.Cursor := crDefault;
+    T.Free;
   end;
   RebuildPlaces;
   if not OK then
@@ -1434,6 +1503,7 @@ begin
     SL.Add('drag and drop'#9'move (same drive) or copy; Ctrl copies, Shift moves');
     SL.Add('F7, Ctrl+Shift+N'#9'new folder');
     SL.Add('F9'#9'show / hide sidebar');
+    SL.Add('Ctrl+B'#9'go to the sidebar (arrows, Enter; Tab or Esc back)');
     SL.Add('Del / Shift+Del'#9'Trash / delete permanently');
     SL.Add('Alt+Enter'#9'properties');
     SL.Add('Ctrl+C / X / V'#9'copy / cut / paste (works with Nautilus)');
@@ -1442,6 +1512,9 @@ begin
     SL.Add('Ctrl+D'#9'bookmark folder');
     SL.Add('Ctrl+T / Ctrl+W'#9'new tab / close tab');
     SL.Add('Ctrl+Tab'#9'next tab');
+    SL.Add('Ctrl+Shift+T'#9'reopen closed tab');
+    SL.Add('Ctrl+U'#9'swap the panes'' folders');
+    SL.Add('Ctrl+Shift+U'#9'same folder in other pane');
     SL.Add('Ctrl+wheel, Ctrl+Num+/-, Ctrl+0'#9'zoom');
     PairsDialog('Keyboard shortcuts', SL, 'Keys', 'Does');
   finally
@@ -1826,7 +1899,10 @@ begin
   AddSeparator(FAppMenu.Items);
   AddItem(FAppMenu.Items, 'New tab', @ActNewTab, 'Ctrl+T');
   AddItem(FAppMenu.Items, 'Close tab', @ActCloseTab, 'Ctrl+W');
+  AddItem(FAppMenu.Items, 'Reopen closed tab', @ActReopenTab, 'Ctrl+Shift+T');
   AddItem(FAppMenu.Items, 'Single / dual pane', @DualClick, 'F3');
+  AddItem(FAppMenu.Items, 'Swap panes', @ActSwapPanes, 'Ctrl+U');
+  AddItem(FAppMenu.Items, 'Same folder in other pane', @ActSameFolder, 'Ctrl+Shift+U');
   AddItem(FAppMenu.Items, 'Show / hide sidebar', @ActToggleSidebar, 'F9');
   AddSeparator(FAppMenu.Items);
   AddItem(FAppMenu.Items, 'Zoom in', @ActZoomIn).ShortCut := Menus.ShortCut(VK_ADD, [ssCtrl]);
@@ -1879,7 +1955,11 @@ begin
   FSidebar.OnMouseUp := @SidebarMouseUp;
   FSidebar.OnDragOver := @SidebarDragOver;
   FSidebar.OnDragDrop := @SidebarDragDrop;
+  FSidebar.OnMouseWheel := @SidebarMouseWheel;
+  FSidebar.OnEnter := @SidebarEnterExit;
+  FSidebar.OnExit := @SidebarEnterExit;
   FSideDrop := -1;
+  FSideCursor := -1;
   FDragOutTimer := TTimer.Create(Self);
   FDragOutTimer.Enabled := False;
   FDragOutTimer.Interval := 40;
@@ -1909,6 +1989,17 @@ begin
   FDivider.OnMouseDown := @DividerMouseDown;
   FDivider.OnMouseMove := @DividerMouseMove;
   FDivider.OnMouseUp := @DividerMouseUp;
+
+  FSideSplit := TPanel.Create(Self);
+  FSideSplit.Parent := Self;
+  FSideSplit.BevelOuter := bvNone;
+  FSideSplit.Cursor := crHSplit;
+  FSideSplit.Hint := 'Drag to resize; double-click to fit';
+  FSideSplit.ShowHint := True;
+  FSideSplit.OnMouseDown := @SideSplitMouseDown;
+  FSideSplit.OnMouseMove := @SideSplitMouseMove;
+  FSideSplit.OnMouseUp := @SideSplitMouseUp;
+  FSideSplit.OnDblClick := @SideSplitDblClick;
 
   FJobsPanel := TPanel.Create(Self);
   FJobsPanel.Parent := Self;
@@ -1963,6 +2054,7 @@ begin
   AddItem(FSideMenu.Items, 'Unmount', @SideUnmount, '', 0);
   AddItem(FSideMenu.Items, 'Eject (safe to remove)', @SideUnmount, '', 1);
   AddItem(FSideMenu.Items, 'Empty Trash…', @ActEmptyTrash);
+  AddItem(FSideMenu.Items, 'Mount', @SideMount);
 
   FJobTimer := TTimer.Create(Self);
   FJobTimer.Interval := 300;
@@ -2121,21 +2213,35 @@ begin
 
   // Sidebar collapses on narrow windows (quarter-screen and below).
   Wide := W >= 50 * FEm;
+  // Its width is the user's, else that of its widest item; the panes always
+  // keep at least 26 em.
+  DivW := Max(4, FEm div 3);
   if Settings.ShowSidebar and Wide then
-    SideW := EnsureRange(Round(W * 0.16), 12 * FEm, 20 * FEm)
+  begin
+    if Settings.SidebarWidth > 0 then
+      SideW := Round(Settings.SidebarWidth * FEm)
+    else
+      SideW := SidebarFitWidth;
+    SideW := Max(6 * FEm, Min(SideW, W - DivW - 26 * FEm));
+  end
   else
     SideW := 0;
   Y := TopH;
   PaneH := H - TopH - StatusH - JobsH;
   FSidebar.Visible := SideW > 0;
+  FSideSplit.Visible := SideW > 0;
   if SideW > 0 then
+  begin
     FSidebar.SetBounds(0, Y, SideW, PaneH);
-  PaneX := SideW;
-  PaneW := W - SideW;
+    FSideSplit.SetBounds(SideW, Y, DivW, PaneH);
+    PaneX := SideW + DivW;
+  end
+  else
+    PaneX := 0;
+  PaneW := W - PaneX;
 
   // Dual pane only when both halves get a usable width.
   FDualEffective := Settings.DualPane and (PaneW >= 2 * 26 * FEm);
-  DivW := Max(4, FEm div 3);
   if FDualEffective then
   begin
     LeftW := Round((PaneW - DivW) * Settings.SplitRatio);
@@ -2178,6 +2284,63 @@ begin
   // Status bar (its three parts are sized from their text in UpdateStatus)
   FStatusBar.SetBounds(0, H - StatusH, W, StatusH);
   if Assigned(FPanes[0]) then UpdateStatus;
+end;
+
+{ The sidebar's edge: a drag sets the width (kept in em, so it follows the
+  zoom); a double-click goes back to fitting the widest item. }
+procedure TMainForm.SideSplitDblClick(Sender: TObject);
+begin
+  FSideDragging := False;
+  Settings.SidebarWidth := 0;
+  DoLayout;
+end;
+
+procedure TMainForm.SideSplitMouseDown(Sender: TObject; Button: TMouseButton; Shift: TShiftState; X, Y: Integer);
+begin
+  if (Button = mbLeft) and not (ssDouble in Shift) then FSideDragging := True;
+end;
+
+procedure TMainForm.SideSplitMouseMove(Sender: TObject; Shift: TShiftState; X, Y: Integer);
+var
+  P: TPoint;
+begin
+  if not FSideDragging or (FEm <= 0) then Exit;
+  P := ScreenToClient(Mouse.CursorPos);
+  Settings.SidebarWidth := Max(6 * FEm, P.X) / FEm;
+  DoLayout;
+end;
+
+procedure TMainForm.SideSplitMouseUp(Sender: TObject; Button: TMouseButton; Shift: TShiftState; X, Y: Integer);
+begin
+  FSideDragging := False;
+end;
+
+{ The width that shows every sidebar row whole: the text as SidebarDrawItem
+  places it, plus a margin on the right. }
+function TMainForm.SidebarFitWidth: Integer;
+var
+  I, TW: Integer;
+  P: TPlace;
+begin
+  Result := 8 * FEm;
+  Canvas.Font := Font;
+  for I := 0 to FPlaces.Count - 1 do
+  begin
+    P := TPlace(FPlaces[I]);
+    if P.Kind = plHeader then
+    begin
+      Canvas.Font.Style := [fsBold];
+      TW := FEm div 2 + Canvas.TextWidth(UTF8UpperCase(P.Caption));
+    end
+    else
+    begin
+      if IsTrashPlace(P) then Canvas.Font.Style := [fsBold]    // bold when full
+      else Canvas.Font.Style := [];
+      TW := FEm + FEm div 2 + Canvas.TextWidth(P.Caption);
+    end;
+    Result := Max(Result, TW + FEm);
+  end;
+  Canvas.Font.Style := [];
 end;
 
 procedure TMainForm.DualClick(Sender: TObject);
@@ -2272,6 +2435,12 @@ procedure TMainForm.FormCloseQueryEvent(Sender: TObject; var CanClose: Boolean);
 var
   I, Act: Integer;
 begin
+  if FDriveBusy then
+  begin
+    // A drive is being mounted or unmounted: its thread must finish first.
+    CanClose := False;
+    Exit;
+  end;
   if Jobs.ActiveCount > 0 then
   begin
     CanClose := MessageDlg('Jobs are still running. Quit and cancel them?',
@@ -2344,6 +2513,30 @@ begin
     ActFind(nil); Key := 0; Exit;
   end;
 
+  if (ActiveControl = FSidebar) and SidebarKey(Key, Shift) then
+  begin
+    Key := 0; Exit;
+  end;
+  if (Shift = [ssCtrl]) and (Key = VK_B) then
+  begin
+    // Into the sidebar, on the place being shown (or the first one).
+    if FSidebar.Visible and FSidebar.CanFocus then
+    begin
+      FSideCursor := -1;
+      for I := 0 to FSidebar.Items.Count - 1 do
+        if (TPlace(FSidebar.Items.Objects[I]).Kind <> plHeader) and
+           (TPlace(FSidebar.Items.Objects[I]).Path = ActivePane.Dir) then
+        begin
+          FSideCursor := I;
+          Break;
+        end;
+      if FSideCursor < 0 then SideMoveCursor(0, 1) else SideMoveCursor(FSideCursor, 0);
+      FSidebar.SetFocus;
+      FSidebar.Invalidate;
+    end;
+    Key := 0; Exit;
+  end;
+
   InGrid := (ActiveControl = FPanes[0].Grid) or (ActiveControl = FPanes[1].Grid);
   if not InGrid then Exit;   // typing in the path bar is left alone
 
@@ -2399,7 +2592,12 @@ begin
       if Shift = [ssCtrl] then begin ActBookmark(nil); Key := 0; end
       else if Shift = [ssCtrl, ssShift] then begin ActDuplicate(nil); Key := 0; end;
     VK_R: if Shift = [ssCtrl] then begin ActivePane.Reload; Key := 0; end;
-    VK_T: if Shift = [ssCtrl] then begin ActNewTab(nil); Key := 0; end;
+    VK_T:
+      if Shift = [ssCtrl] then begin ActNewTab(nil); Key := 0; end
+      else if Shift = [ssCtrl, ssShift] then begin ActReopenTab(nil); Key := 0; end;
+    VK_U:
+      if Shift = [ssCtrl] then begin ActSwapPanes(nil); Key := 0; end
+      else if Shift = [ssCtrl, ssShift] then begin ActSameFolder(nil); Key := 0; end;
     VK_W: if Shift = [ssCtrl] then begin ActCloseTab(nil); Key := 0; end;
     VK_N: if Shift = [ssCtrl, ssShift] then begin ActNewFolder(nil); Key := 0; end;
     VK_Z: if Shift = [ssCtrl] then begin ActUndo(nil); Key := 0; end;
@@ -2822,6 +3020,7 @@ begin
     AddItem(FCtxMenu.Items, 'Calculate folder sizes', @ActAllFolderSizes);
     AddItem(FCtxMenu.Items, 'Remove empty folders here…', @ActRemoveEmptyHere);
     AddItem(FCtxMenu.Items, 'Copy folder path', @ActCopyPath, 'Ctrl+Shift+C');
+    AddItem(FCtxMenu.Items, 'Same folder in other pane', @ActSameFolder, 'Ctrl+Shift+U');
     Items := TList.Create;
   end
   else
@@ -2912,6 +3111,10 @@ begin
     end;
     Sub := AddItem(FCtxMenu.Items, 'Copy path', nil);
     AddItem(Sub, 'Full path', @ActCopyPath, 'Ctrl+Shift+C', 0);
+    if Single then
+      AddItem(Sub, 'Name', @ActCopyPath, '', 3)
+    else
+      AddItem(Sub, 'Names', @ActCopyPath, '', 3);
     AddItem(Sub, 'Containing folder', @ActCopyPath, '', 1);
     if FDualEffective and not SamePath(OtherPane.Dir, APane.Dir) then
       AddItem(Sub, 'Relative to other pane', @ActCopyPath, '', 2);
@@ -3075,6 +3278,12 @@ end;
 
 { ---------- sidebar ---------- }
 
+{ Caption=Path (or Caption=Device) lines in natural order of the caption. }
+function CompareDriveNames(List: TStringList; Index1, Index2: Integer): Integer;
+begin
+  Result := NaturalCompare(List.Names[Index1], List.Names[Index2]);
+end;
+
 procedure TMainForm.RebuildPlaces;
 
   procedure Add(AKind: TPlaceKind; const ACaption, APath: string; ABookmark: Integer = -1);
@@ -3093,7 +3302,7 @@ const
   Keys: array[0..5] of string = ('DESKTOP', 'DOCUMENTS', 'DOWNLOAD', 'MUSIC', 'PICTURES', 'VIDEOS');
 var
   I: Integer;
-  Xdg, Drives: TStringList;
+  Xdg, Drives, Volumes: TStringList;
   D: string;
 begin
   // The sidebar holds pointers to the places: let go of them first, so
@@ -3129,14 +3338,26 @@ begin
   end;
 
   Drives := TStringList.Create;
+  Volumes := TStringList.Create;
   try
     ListDrives(Drives);
-    FDriveSig := Drives.Text;
-    if Drives.Count > 0 then
+    FDriveSig := Drives.Text + VolumeSignature;
+    // Disks that are attached but not mounted come after, dimmed: a click
+    // mounts one.
+    ListUnmountedVolumes(Volumes);
+    Drives.CustomSort(@CompareDriveNames);
+    Volumes.CustomSort(@CompareDriveNames);
+    if Drives.Count + Volumes.Count > 0 then
       Add(plHeader, 'Drives', '');
     for I := 0 to Drives.Count - 1 do
       Add(plDrive, Drives.Names[I], Drives.ValueFromIndex[I]);
+    for I := 0 to Volumes.Count - 1 do
+    begin
+      Add(plVolume, Volumes.Names[I], '');
+      TPlace(FPlaces[FPlaces.Count - 1]).Device := Volumes.ValueFromIndex[I];
+    end;
   finally
+    Volumes.Free;
     Drives.Free;
   end;
 
@@ -3149,6 +3370,7 @@ begin
   finally
     FSidebar.Items.EndUpdate;
   end;
+  DoLayout;    // the sidebar fits its widest row
 end;
 
 procedure TMainForm.RefreshPanesFor(const ADir: string);
@@ -3381,7 +3603,7 @@ begin
   end
   else
   begin
-    if (P.Kind = plBookmark) and (P.Path = '') then
+    if ((P.Kind = plBookmark) and (P.Path = '')) or (P.Kind = plVolume) then
       C.Font.Color := TColor(BlendColorRGB(ColorToRGB(clWindow), ColorToRGB(clWindowText), 0.55));
     if FTrashFull and IsTrashPlace(P) then C.Font.Style := [fsBold];
     C.TextRect(ARect, ARect.Left + FEm + FEm div 2, ARect.Top, P.Caption, TS);
@@ -3408,7 +3630,8 @@ begin
     FSideMenu.Items[4].Visible := P.Kind = plBookmark;
     FSideMenu.Items[5].Visible := P.Kind = plBookmark;
     // Drives: Unmount always; Eject only for local disks (not network mounts).
-    FSideMenu.Items[6].Visible := (P.Kind = plDrive) or IsTrashPlace(P);
+    FSideMenu.Items[6].Visible := (P.Kind in [plDrive, plVolume]) or IsTrashPlace(P);
+    FSideMenu.Items[10].Visible := P.Kind = plVolume;
     FSideMenu.Items[9].Visible := IsTrashPlace(P);
     FSideMenu.Items[9].Enabled := FTrashFull;
     FSideMenu.Items[7].Visible := P.Kind = plDrive;
@@ -3418,7 +3641,13 @@ begin
     FSideMenu.PopUp(Pt.X, Pt.Y);
   end
   else if Button = mbLeft then
-    SideOpen(nil);
+  begin
+    FSideCursor := I;
+    SideOpen(FSidebar);
+    // The arrow keys go on from here; Tab or Right goes to the files.
+    if FSidebar.CanFocus then FSidebar.SetFocus;
+    FSidebar.Invalidate;
+  end;
 end;
 
 procedure TMainForm.SideMoveDown(Sender: TObject);
@@ -3443,12 +3672,201 @@ begin
   RebuildPlaces;
 end;
 
+constructor TDriveThread.Create(AAction: TDriveAction; const ATarget: string);
+begin
+  Action := AAction;
+  Target := ATarget;
+  inherited Create(False);
+end;
+
+procedure TDriveThread.Execute;
+var
+  Fallback: string;
+begin
+  case Action of
+    daMount:
+      OK := MountVolume(Target, MountPoint, Output);
+    daEject:
+      begin
+        OK := RunCapture('gio', ['mount', '-e', Target], Output) = 0;
+        // Not every disk can be ejected (an internal one, say): unmount it.
+        if not OK and (RunCapture('gio', ['mount', '-u', Target], Fallback) = 0) then
+        begin
+          OK := True;
+          Note := ' (it cannot be ejected, so it was only unmounted)';
+        end;
+      end;
+    daUnmount:
+      OK := RunCapture('gio', ['mount', '-u', Target], Output) = 0;
+  end;
+end;
+
+{ Runs T to the end with the hourglass up, keeping the window alive. }
+procedure TMainForm.RunDriveThread(T: TDriveThread; const AMessage: string);
+begin
+  FDriveBusy := True;
+  FSidebar.Enabled := False;     // one drive command at a time
+  BeginBusy(AMessage);
+  try
+    while not T.Finished do
+    begin
+      Application.ProcessMessages;
+      Sleep(20);
+    end;
+    T.WaitFor;
+  finally
+    FSidebar.Enabled := True;
+    Screen.Cursor := crDefault;
+    FDriveBusy := False;
+  end;
+end;
+
+{ The hourglass, shown at once: a command that blocks the main loop would
+  otherwise run before the cursor ever changed. }
+procedure TMainForm.BeginBusy(const AMessage: string);
+begin
+  Screen.Cursor := crHourGlass;
+  if AMessage <> '' then FStatusLabel.Caption := AMessage;
+  Application.ProcessMessages;
+end;
+
+procedure TMainForm.SidebarEnterExit(Sender: TObject);
+begin
+  FSidebar.Invalidate;   // shows or hides the focus frame
+end;
+
+{ The wheel scrolls the sidebar (Ctrl+wheel still zooms). }
+procedure TMainForm.SidebarMouseWheel(Sender: TObject; Shift: TShiftState; WheelDelta: Integer;
+  MousePos: TPoint; var Handled: Boolean);
+begin
+  if ssCtrl in Shift then Exit;
+  FSidebar.TopIndex := EnsureRange(FSidebar.TopIndex - Sign(WheelDelta) * 3, 0,
+    Max(0, FSidebar.Items.Count - 1));
+  Handled := True;
+end;
+
+{ Puts the keyboard cursor on the first row from AIndex, going ADir (+1 or
+  -1; 0 means AIndex or the next one down), that is not a heading, scrolls it
+  into view, and opens it if it is a folder that is there now. Unmounted
+  disks and network bookmarks wait for Enter. }
+procedure TMainForm.SideMoveCursor(AIndex, ADir: Integer);
+var
+  N, Rows, Step: Integer;
+  P: TPlace;
+begin
+  N := FSidebar.Items.Count;
+  if N = 0 then Exit;
+  Step := ADir;
+  if Step = 0 then Step := 1;
+  AIndex := EnsureRange(AIndex, 0, N - 1);
+  while (AIndex >= 0) and (AIndex < N) and
+        (TPlace(FSidebar.Items.Objects[AIndex]).Kind = plHeader) do
+    Inc(AIndex, Step);
+  if (AIndex < 0) or (AIndex >= N) then Exit;    // only headings that way
+  FSideCursor := AIndex;
+  // The list's own item is the keyboard cursor: it draws the focus frame.
+  FSidebar.ItemIndex := AIndex;
+  Rows := Max(1, FSidebar.ClientHeight div Max(1, FSidebar.ItemHeight));
+  if AIndex < FSidebar.TopIndex then
+    FSidebar.TopIndex := AIndex
+  else if AIndex >= FSidebar.TopIndex + Rows then
+    FSidebar.TopIndex := AIndex - Rows + 1;
+  FSidebar.Invalidate;
+  if ADir = 0 then Exit;
+  P := TPlace(FSidebar.Items.Objects[AIndex]);
+  if (P.Kind <> plVolume) and (P.Path <> '') and DirectoryExists(P.Path) and
+     not SamePath(P.Path, ActivePane.Dir) then
+    ActivePane.Navigate(P.Path);
+end;
+
+{ Keys while the sidebar has the focus; True when the key was used. }
+function TMainForm.SidebarKey(var Key: Word; Shift: TShiftState): Boolean;
+var
+  R: TRect;
+  Rows: Integer;
+begin
+  Result := True;
+  Rows := Max(1, FSidebar.ClientHeight div Max(1, FSidebar.ItemHeight));
+  if FSideCursor >= FSidebar.Items.Count then FSideCursor := -1;
+  case Key of
+    VK_UP: if Shift = [] then SideMoveCursor(FSideCursor - 1, -1) else Result := False;
+    VK_DOWN: if Shift = [] then SideMoveCursor(FSideCursor + 1, 1) else Result := False;
+    VK_PRIOR: SideMoveCursor(FSideCursor - Rows, -1);
+    VK_NEXT: SideMoveCursor(FSideCursor + Rows, 1);
+    VK_HOME: SideMoveCursor(0, 1);
+    VK_END: SideMoveCursor(FSidebar.Items.Count - 1, -1);
+    VK_RETURN:
+      if (Shift = []) and (FSideCursor >= 0) then
+      begin
+        FSideIndex := FSideCursor;
+        SideOpen(nil);              // opens or mounts, then goes to the files
+      end;
+    VK_TAB, VK_RIGHT, VK_ESCAPE:
+      if (Shift = []) or (Key = VK_TAB) then ActivePane.FocusGrid else Result := False;
+    VK_APPS, VK_F10:
+      if ((Key = VK_APPS) or (Shift = [ssShift])) and (FSideCursor >= 0) then
+      begin
+        R := FSidebar.ItemRect(FSideCursor);
+        SidebarMouseUp(FSidebar, mbRight, [], R.Left + FEm * 2, (R.Top + R.Bottom) div 2);
+      end
+      else
+        Result := False;
+  else
+    Result := False;
+  end;
+end;
+
+{ Mounts the volume under the sidebar cursor and opens it in the active pane.
+  udisks may ask for a password for an internal disk. }
+procedure TMainForm.SideMount(Sender: TObject);
+var
+  P: TPlace;
+  Device, DriveName, MountPoint, Err: string;
+  OK: Boolean;
+  T: TDriveThread;
+begin
+  if (FSideIndex < 0) or (FSideIndex >= FSidebar.Items.Count) then Exit;
+  P := TPlace(FSidebar.Items.Objects[FSideIndex]);
+  if P.Kind <> plVolume then Exit;
+  Device := P.Device;
+  DriveName := P.Caption;    // P is freed when the sidebar is rebuilt
+  P := nil;
+  if FDriveBusy then Exit;
+  T := TDriveThread.Create(daMount, Device);
+  try
+    RunDriveThread(T, 'Mounting ' + DriveName + '…');
+    OK := T.OK;
+    MountPoint := T.MountPoint;
+    Err := T.Output;
+  finally
+    T.Free;
+  end;
+  FStatusLabel.Caption := '';
+  RebuildPlaces;
+  if not OK then
+  begin
+    MessageDlg('Could not mount ' + DriveName + ':' + LineEnding + Err, mtError, [mbOK], 0);
+    Exit;
+  end;
+  FStatusLabel.Caption := DriveName + ' was mounted.';
+  if (MountPoint <> '') and DirectoryExists(MountPoint) then
+  begin
+    ActivePane.Navigate(MountPoint);
+    ActivePane.FocusGrid;
+  end;
+end;
+
 procedure TMainForm.SideOpen(Sender: TObject);
 var
   P: TPlace;
 begin
   if (FSideIndex < 0) or (FSideIndex >= FSidebar.Items.Count) then Exit;
   P := TPlace(FSidebar.Items.Objects[FSideIndex]);
+  if P.Kind = plVolume then
+  begin
+    SideMount(nil);
+    Exit;
+  end;
   if P.Path = '' then
   begin
     MessageDlg('This bookmark points to a network location (' +
@@ -3457,7 +3875,8 @@ begin
     Exit;
   end;
   ActivePane.Navigate(P.Path);
-  ActivePane.FocusGrid;
+  // A click leaves the focus in the sidebar, for the arrow keys.
+  if Sender <> FSidebar then ActivePane.FocusGrid;
 end;
 
 procedure TMainForm.SideRemove(Sender: TObject);
@@ -3590,7 +4009,7 @@ begin
   L := TStringList.Create;
   try
     ListDrives(L);
-    Result := L.Text;
+    Result := L.Text + VolumeSignature;
   finally
     L.Free;
   end;

@@ -60,6 +60,7 @@ type
     ProtectedFolders: TStringList;
     Recent: TStringList;
     ShowSidebar: Boolean;
+    SidebarWidth: Double;              // in em; 0 = as wide as its widest item
     SplitRatio: Double;
     TerminalCommand: string;
     TimestampFormat: string;           // Ctrl+; in text fields; FormatDateTime
@@ -197,6 +198,8 @@ begin
       DefaultFormatSettings));
     Ini.WriteBool('Window', 'DualPane', DualPane);
     Ini.WriteBool('Window', 'ShowSidebar', ShowSidebar);
+    Ini.WriteString('Window', 'SidebarWidth', FloatToStrF(SidebarWidth, ffFixed, 6, 2,
+      DefaultFormatSettings));
     Ini.WriteString('Window', 'FontName', FontName);
     Ini.WriteInteger('Window', 'FontSize', FontSize);
     Ini.WriteInteger('Window', 'ActivePane', ActivePane);
@@ -434,6 +437,9 @@ begin
     if (SplitRatio < 0.15) or (SplitRatio > 0.85) then SplitRatio := 0.5;
     DualPane := Ini.ReadBool('Window', 'DualPane', True);
     ShowSidebar := Ini.ReadBool('Window', 'ShowSidebar', True);
+    SidebarWidth := StrToFloatDef(Ini.ReadString('Window', 'SidebarWidth', '0'), 0,
+      DefaultFormatSettings);
+    if (SidebarWidth < 0) or (SidebarWidth > 200) then SidebarWidth := 0;
     FontName := Trim(Ini.ReadString('Window', 'FontName', ''));
     FontSize := Ini.ReadInteger('Window', 'FontSize', 0);
     if (FontSize < 0) or (FontSize > 48) then FontSize := 0;

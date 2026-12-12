@@ -95,6 +95,15 @@ function DiskSpace(const APath: string; out AFree, ATotal: Int64): Boolean;
 function IsVolumeRoot(const APath: string): Boolean;
 { The drives or mounted volumes to list in the sidebar, as Caption=Path. }
 procedure ListDrives(ADrives: TStrings);
+{ Volumes with a file system that are not mounted, as Caption=Device; leaves
+  out system partitions (EFI, recovery, swap). Runs lsblk: call it when the
+  sidebar is rebuilt, not on every tick. None on Windows. }
+procedure ListUnmountedVolumes(AVolumes: TStrings);
+{ A cheap fingerprint of the file systems attached, which changes when a disk
+  is plugged in or removed. '' on Windows. }
+function VolumeSignature: string;
+{ Mounts a device as the user (udisks, or gio), and says where it landed. }
+function MountVolume(const ADevice: string; out AMountPoint, AError: string): Boolean;
 
 function TrashPaths(APaths: TStrings; out AError: string): Boolean;
 function TrashAvailable: Boolean;
@@ -447,21 +456,84 @@ begin
   Result := StringReplace(Result, '=', ' ', [rfReplaceAll]);
 end;
 
+{ udev's /dev/disk/by-label names, which write a space as \x20. }
+function UnescapeUdev(const AName: string): string;
+var
+  I: Integer;
+begin
+  Result := '';
+  I := 1;
+  while I <= Length(AName) do
+    if (AName[I] = '\') and (I + 3 <= Length(AName)) and (AName[I + 1] = 'x') then
+    begin
+      Result := Result + Chr(StrToIntDef('$' + Copy(AName, I + 2, 2), Ord('?')));
+      Inc(I, 4);
+    end
+    else
+    begin
+      Result := Result + AName[I];
+      Inc(I);
+    end;
+end;
+
+{ Device=label for every labelled file system, from /dev/disk/by-label. }
+procedure ReadDeviceLabels(ALabels: TStrings);
+var
+  SR: TSearchRec;
+  Target: string;
+begin
+  ALabels.Clear;
+  if FindFirst('/dev/disk/by-label/*', faAnyFile, SR) = 0 then
+  try
+    repeat
+      if (SR.Name = '.') or (SR.Name = '..') then Continue;
+      Target := fpReadLink('/dev/disk/by-label/' + SR.Name);
+      if Target = '' then Continue;
+      if Target[1] <> '/' then
+        Target := ExpandFileName('/dev/disk/by-label/' + Target);
+      ALabels.Values[Target] := UnescapeUdev(SR.Name);
+    until FindNext(SR) <> 0;
+  finally
+    FindClose(SR);
+  end;
+end;
+
 procedure ListDrives(ADrives: TStrings);
 var
-  M: TStringList;
+  SL, Labels: TStringList;
   I: Integer;
-  D: string;
+  D, Dev, Caption: string;
+  Parts: TStringArray;
   SR: TSearchRec;
   Gvfs: string;
 begin
   ADrives.Clear;
-  M := Mounts;
-  for I := 0 to M.Count - 1 do
-  begin
-    D := M[I];
-    if Under(D, '/media') or Under(D, '/run/media') or Under(D, '/mnt') then
-      ADrives.Add(ExtractFileName(D) + '=' + D);
+  // Named by the file system's label, as other file managers do, and by
+  // the mount folder only when it has none (fstab often mounts by UUID).
+  SL := TStringList.Create;
+  Labels := TStringList.Create;
+  try
+    ReadDeviceLabels(Labels);
+    try
+      SL.LoadFromFile('/proc/mounts');
+    except
+      SL.Clear;
+    end;
+    for I := 0 to SL.Count - 1 do
+    begin
+      Parts := SL[I].Split([' ']);
+      if Length(Parts) < 2 then Continue;
+      Dev := StringReplace(Parts[0], '\040', ' ', [rfReplaceAll]);
+      D := StringReplace(Parts[1], '\040', ' ', [rfReplaceAll]);
+      if not (Under(D, '/media') or Under(D, '/run/media') or Under(D, '/mnt')) then
+        Continue;
+      Caption := Labels.Values[Dev];
+      if Caption = '' then Caption := ExtractFileName(D);
+      ADrives.Add(StringReplace(Caption, '=', ' ', [rfReplaceAll]) + '=' + D);
+    end;
+  finally
+    Labels.Free;
+    SL.Free;
   end;
   // Phones (MTP) and network locations (sftp, smb …) mounted by GNOME
   // appear here as folders.
@@ -505,11 +577,243 @@ begin
   end;
 end;
 
+{ One line of "lsblk -P" output (KEY="value" KEY="value" ...) into
+  Key=Value pairs; lsblk writes unsafe characters as \xHH. }
+procedure ParseLsblkLine(const ALine: string; APairs: TStrings);
+var
+  I, N: Integer;
+  Key, Value: string;
+begin
+  APairs.Clear;
+  I := 1;
+  N := Length(ALine);
+  while I <= N do
+  begin
+    while (I <= N) and (ALine[I] = ' ') do Inc(I);
+    Key := '';
+    while (I <= N) and (ALine[I] <> '=') do
+    begin
+      Key := Key + ALine[I];
+      Inc(I);
+    end;
+    Inc(I);                              // '='
+    if (I > N) or (ALine[I] <> '"') then Break;
+    Inc(I);                              // opening quote
+    Value := '';
+    while (I <= N) and (ALine[I] <> '"') do
+    begin
+      if (ALine[I] = '\') and (I + 3 <= N) and (ALine[I + 1] = 'x') then
+      begin
+        Value := Value + Chr(StrToIntDef('$' + Copy(ALine, I + 2, 2), Ord('?')));
+        Inc(I, 4);
+      end
+      else
+      begin
+        Value := Value + ALine[I];
+        Inc(I);
+      end;
+    end;
+    Inc(I);                              // closing quote
+    APairs.Values[Key] := Value;
+  end;
+end;
+
+function VolumeSizeText(ABytes: Int64): string;
+begin
+  if ABytes >= 1000000000000 then
+    Result := Format('%.1f TB', [ABytes / 1e12])
+  else if ABytes >= 1000000000 then
+    Result := Format('%.1f GB', [ABytes / 1e9])
+  else
+    Result := Format('%d MB', [ABytes div 1000000]);
+  Result := Result + ' volume';
+end;
+
+procedure ListUnmountedVolumes(AVolumes: TStrings);
+const
+  NoFs: array[0..5] of string = ('swap', 'crypto_LUKS', 'LVM2_member',
+    'linux_raid_member', 'squashfs', 'zfs_member');
+  SysParts: array[0..3] of string = ('EFI System', 'Microsoft reserved',
+    'BIOS boot', 'Windows recovery environment');
+var
+  Output, Fs, Kind, PartType, Caption: string;
+  Lines, Pairs: TStringList;
+  I: Integer;
+  Skip: Boolean;
+begin
+  AVolumes.Clear;
+  if RunQuiet('lsblk', ['-P', '-b', '-o',
+    'PATH,LABEL,FSTYPE,MOUNTPOINT,TYPE,SIZE,PARTTYPENAME'], Output) <> 0 then Exit;
+  Lines := TStringList.Create;
+  Pairs := TStringList.Create;
+  try
+    Lines.Text := Output;
+    for I := 0 to Lines.Count - 1 do
+    begin
+      ParseLsblkLine(Lines[I], Pairs);
+      Fs := Pairs.Values['FSTYPE'];
+      Kind := Pairs.Values['TYPE'];
+      PartType := Pairs.Values['PARTTYPENAME'];
+      if (Fs = '') or (Pairs.Values['MOUNTPOINT'] <> '') or (Pairs.Values['PATH'] = '') then
+        Continue;
+      if (Kind <> 'part') and (Kind <> 'disk') and (Kind <> 'rom') then Continue;
+      Skip := Pos('recovery', LowerCase(PartType)) > 0;
+      for Caption in NoFs do
+        if Fs = Caption then Skip := True;
+      for Caption in SysParts do
+        if PartType = Caption then Skip := True;
+      if Skip then Continue;
+      Caption := Pairs.Values['LABEL'];
+      if Caption = '' then
+        Caption := VolumeSizeText(StrToInt64Def(Pairs.Values['SIZE'], 0));
+      AVolumes.Add(StringReplace(Caption, '=', ' ', [rfReplaceAll]) + '=' +
+        Pairs.Values['PATH']);
+    end;
+  finally
+    Pairs.Free;
+    Lines.Free;
+  end;
+end;
+
+function VolumeSignature: string;
+var
+  SR: TSearchRec;
+begin
+  Result := '';
+  if FindFirst('/dev/disk/by-uuid/*', faAnyFile, SR) = 0 then
+  try
+    repeat
+      Result := Result + SR.Name + ' ';
+    until FindNext(SR) <> 0;
+  finally
+    FindClose(SR);
+  end;
+end;
+
+function MountVolume(const ADevice: string; out AMountPoint, AError: string): Boolean;
+var
+  Output: string;
+  Code: Integer;
+begin
+  AMountPoint := '';
+  AError := '';
+  Code := RunQuiet('udisksctl', ['mount', '-b', ADevice], Output);
+  if Code = -1 then                        // no udisksctl: try gio
+    Code := RunQuiet('gio', ['mount', '-d', ADevice], Output);
+  Result := Code = 0;
+  if not Result then
+  begin
+    if Code = -1 then
+      AError := 'Neither "udisksctl" nor "gio" was found.'
+    else
+      AError := Trim(Output);
+    Exit;
+  end;
+  // lsblk gives the folder whatever the tool's wording.
+  if RunQuiet('lsblk', ['-n', '-o', 'MOUNTPOINT', ADevice], Output) = 0 then
+    AMountPoint := Trim(Output);
+end;
+
+function PathPresent(const APath: string): Boolean;
+var
+  St: Stat;
+begin
+  Result := FpLstat(APath, St) = 0;
+end;
+
+{ Percent-encodes a path for a .trashinfo Path= line (slashes kept). }
+function TrashInfoEncode(const APath: string): string;
+const
+  Hex = '0123456789ABCDEF';
+var
+  I: Integer;
+  C: Char;
+begin
+  Result := '';
+  for I := 1 to Length(APath) do
+  begin
+    C := APath[I];
+    if C in ['A'..'Z', 'a'..'z', '0'..'9', '-', '_', '.', '~', '/'] then
+      Result := Result + C
+    else
+      Result := Result + '%' + Hex[Ord(C) shr 4 + 1] + Hex[Ord(C) and 15 + 1];
+  end;
+end;
+
+{ Moves APath into the .Trash-<uid> at the top of its drive, as the
+  freedesktop Trash specification lays it out: files/<name> and
+  info/<name>.trashinfo with Path= relative to the drive's top folder. Only
+  for drives other than the home folder's, whose Trash gio always handles. }
+function TrashOnDrive(const APath: string; out AError: string): Boolean;
+var
+  Src, Top, TrashDir, Name, Base, Ext, Cand, Info, Text: string;
+  N: Integer;
+  H: cint;
+begin
+  Result := False;
+  Src := ExcludeTrailingPathDelimiter(APath);
+  if VolumeKey(Src) = VolumeKey(GetEnvironmentVariable('HOME')) then
+  begin
+    AError := 'Could not move ' + Src + ' to Trash.';
+    Exit;
+  end;
+  Top := ExtractFileDir(Src);
+  while (Top <> '/') and (Top <> '') and not IsVolumeRoot(Top) do
+    Top := ExtractFileDir(Top);
+  if (Top = '/') or (Top = '') then
+  begin
+    AError := 'Could not find the drive that holds ' + Src + '.';
+    Exit;
+  end;
+  TrashDir := Top + '/.Trash-' + IntToStr(FpGetuid);
+  if not (ForceDirectories(TrashDir + '/files') and ForceDirectories(TrashDir + '/info')) then
+  begin
+    AError := 'Could not create the Trash folder ' + TrashDir + '.';
+    Exit;
+  end;
+  FpChmod(TrashDir, &700);    // ignored where the drive has no permissions
+  // A free name: "name.ext", then "name.2.ext", "name.3.ext" ...
+  Name := ExtractFileName(Src);
+  Ext := ExtractFileExt(Name);
+  if (Ext = Name) or DirectoryExists(Src) then Ext := '';
+  Base := Copy(Name, 1, Length(Name) - Length(Ext));
+  N := 1;
+  repeat
+    if N = 1 then Cand := Name else Cand := Base + '.' + IntToStr(N) + Ext;
+    Info := TrashDir + '/info/' + Cand + '.trashinfo';
+    H := -1;
+    if not PathPresent(TrashDir + '/files/' + Cand) then
+      H := FpOpen(Info, O_WRONLY or O_CREAT or O_EXCL, &600);   // claims the name
+    Inc(N);
+  until (H >= 0) or (N > 10000);
+  if H < 0 then
+  begin
+    AError := 'Could not write to the Trash folder ' + TrashDir + '.';
+    Exit;
+  end;
+  Text := '[Trash Info]' + #10 +
+    'Path=' + TrashInfoEncode(Copy(Src, Length(Top) + 2, MaxInt)) + #10 +
+    'DeletionDate=' + FormatDateTime('yyyy-mm-dd"T"hh:nn:ss', Now) + #10;
+  if (FpWrite(H, Text[1], Length(Text)) <> Length(Text)) or (FpClose(H) <> 0) then
+  begin
+    DeleteFile(Info);
+    AError := 'Could not write to the Trash folder ' + TrashDir + '.';
+    Exit;
+  end;
+  if FpRename(Src, TrashDir + '/files/' + Cand) <> 0 then
+  begin
+    DeleteFile(Info);
+    AError := 'Could not move ' + Src + ' to Trash: ' + SysErrorMessage(fpgeterrno);
+    Exit;
+  end;
+  Result := True;
+end;
+
 function TrashPaths(APaths: TStrings; out AError: string): Boolean;
 var
   Args: array of string;
   I, Code: Integer;
-  Output: string;
+  Output, Err: string;
 begin
   AError := '';
   if APaths.Count = 0 then Exit(True);
@@ -520,13 +824,24 @@ begin
     Args[I + 2] := APaths[I];
   Code := RunQuiet('gio', Args, Output);
   Result := Code = 0;
-  if not Result then
+  if Result then Exit;
+  if Code = -1 then
   begin
-    if Code = -1 then
-      AError := 'The "gio" command was not found.'
-    else
-      AError := Trim(Output);
+    AError := 'The "gio" command was not found.';
+    Exit;
   end;
+  // gio will not use a drive Trash it does not own, and on NTFS, exFAT or
+  // FAT every folder belongs to whoever mounted the drive. What gio left
+  // behind on another drive goes to that drive's .Trash-<uid> by hand.
+  AError := '';
+  Result := True;
+  for I := 0 to APaths.Count - 1 do
+    if PathPresent(APaths[I]) and not TrashOnDrive(APaths[I], Err) then
+    begin
+      Result := False;
+      if AError <> '' then AError := AError + LineEnding;
+      AError := AError + Err;
+    end;
 end;
 
 function TrashAvailable: Boolean;
@@ -1376,6 +1691,24 @@ begin
     CloseHandle(PI.hThread);
     CloseHandle(PI.hProcess);
   end;
+end;
+
+{ Windows mounts every volume itself and gives it a letter. }
+procedure ListUnmountedVolumes(AVolumes: TStrings);
+begin
+  AVolumes.Clear;
+end;
+
+function VolumeSignature: string;
+begin
+  Result := '';
+end;
+
+function MountVolume(const ADevice: string; out AMountPoint, AError: string): Boolean;
+begin
+  AMountPoint := '';
+  AError := 'Not supported on Windows.';
+  Result := False;
 end;
 
 {$ENDIF}

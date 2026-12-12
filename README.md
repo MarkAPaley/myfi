@@ -59,6 +59,7 @@ desktop. It was built and tested with GTK2 and Qt5.
 | `gio` | `libglib2.0-bin` | Move to Trash |
 | `xdg-open` | `xdg-utils` | opening files with their default app |
 | `net` | `samba` | the Sharing tab (also join the `sambashare` group) |
+| `lsblk`, `udisksctl` | `util-linux`, `udisks2` | listing and mounting disks that are not mounted |
 
 ### On Windows
 
@@ -101,14 +102,17 @@ The same program builds for Win64 (`Win64 Release`). What differs:
 | Shift+F5 / F6 | copy / move to the other pane (verified) |
 | F7, Ctrl+Shift+N | new folder |
 | F9 | show / hide sidebar |
+| Ctrl+B | go to the sidebar: arrows move and open, Enter opens or mounts, Tab / Right / Esc back to the files |
 | Del / Shift+Del | Trash / delete permanently |
 | Alt+Enter | Properties |
 | Menu key, Shift+F10 | context menu |
 | Ctrl+C / Ctrl+X / Ctrl+V | copy / cut / paste (Nautilus clipboard format) |
-| Ctrl+Shift+C | copy full path (right-click → Copy path for folder / relative) |
+| Ctrl+Shift+C | copy full path (right-click → Copy path for name / folder / relative) |
 | Ctrl+D | bookmark folder |
 | Ctrl+; | in a text field (rename, new folder, path bar): type the date and time, e.g. `2026-12-10_1742-` |
 | Ctrl+T / Ctrl+W / Ctrl+Tab | new tab / close tab / next tab |
+| Ctrl+Shift+T | reopen the last closed tab (with its history) |
+| Ctrl+U / Ctrl+Shift+U | swap the panes' folders / show this folder in the other pane |
 | Ctrl+wheel, Ctrl+Num+ / Num−, Ctrl+0 | zoom (all text and layout) |
 
 **Drag and drop.** Drag files to the other pane, onto a folder row, or onto a
@@ -149,7 +153,10 @@ Useful `settings.ini` switches in `[Behaviour]`: `TerminalCommand`,
 ## Features
 
 - Dual pane with per-pane tabs and history; single-pane toggle; sidebar with
-  Places, shared Bookmarks, Drives and GNOME network mounts.
+  Places, shared Bookmarks, Drives and GNOME network mounts. The sidebar is
+  as wide as its widest item until you drag its edge (double-click the edge
+  to fit again); the wheel scrolls it, and after a click the arrow keys walk
+  it. Drives are named by their file-system label and listed alphabetically.
 - Detail view only: owner-drawn grid with 1-pixel gridlines, hover, separate
   cursor and selection, hollow glyph for empty folders.
 - Sorting: natural, Unicode-aware names; Type by extension (compound
@@ -204,7 +211,13 @@ Useful `settings.ini` switches in `[Behaviour]`: `TerminalCommand`,
   Each step checks that nothing has taken the item's old place first, so undo
   never overwrites. Permanent deletes cannot be undone.
 - Drives in the sidebar: Unmount, and Eject for removable disks (with `gio`,
-  no root needed); panes showing the drive step out first.
+  no root needed); panes showing the drive step out first. Disks that are
+  attached but not mounted are listed dimmed (system partitions such as EFI,
+  recovery and swap left out); a click mounts one with `udisksctl` and opens it.
+- Trash on other drives: where `gio` will not use a drive's Trash (NTFS,
+  exFAT or FAT drives, whose folders all belong to whoever mounted them),
+  myfi moves the item to `.Trash-<uid>` at the drive's top folder itself, in
+  the freedesktop layout, so Restore and Undo work as usual.
 - Empty folders: shown as "empty"; the status bar counts every removable
   empty folder here and below (in the background, skipping `.git`, settings
   folders and other drives; "N+" when a very large tree is cut short) with a
