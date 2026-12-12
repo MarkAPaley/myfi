@@ -401,6 +401,52 @@ begin
   Result := Copy(APath, 1, Length(ARoot) + 1) = ARoot + '/';
 end;
 
+{ A readable name for a GVFS mount folder, such as
+  mtp:host=motorola_moto_g_power_5G_-_2023_ZY22JCF565 (a phone) or
+  smb-share:server=nas,share=media. Never holds '=', which would split the
+  Caption=Path pair ListDrives returns. }
+function GvfsCaption(const AName: string): string;
+var
+  Scheme, Rest, Host, Share, Server, Key, Value: string;
+  Fields: TStringArray;
+  I, P: Integer;
+begin
+  P := Pos(':', AName);
+  if P = 0 then Exit(StringReplace(AName, '=', ' ', [rfReplaceAll]));
+  Scheme := Copy(AName, 1, P - 1);
+  Rest := Copy(AName, P + 1, MaxInt);
+  Host := '';
+  Share := '';
+  Server := '';
+  Fields := Rest.Split([',']);
+  for I := 0 to High(Fields) do
+  begin
+    P := Pos('=', Fields[I]);
+    if P = 0 then Continue;
+    Key := Copy(Fields[I], 1, P - 1);
+    Value := StringReplace(Copy(Fields[I], P + 1, MaxInt), '%20', ' ', [rfReplaceAll]);
+    if Key = 'host' then Host := Value
+    else if Key = 'server' then Server := Value
+    else if Key = 'share' then Share := Value;
+  end;
+  if (Scheme = 'mtp') or (Scheme = 'gphoto2') then
+  begin
+    // Vendor_Model_Serial, spaces turned to underscores: drop the serial.
+    P := LastDelimiter('_', Host);
+    if P > 1 then Host := Copy(Host, 1, P - 1);
+    Result := StringReplace(Host, '_', ' ', [rfReplaceAll]);
+  end
+  else if (Share <> '') and (Server <> '') then
+    Result := Share + ' on ' + Server
+  else if Host <> '' then
+    Result := Host
+  else if Server <> '' then
+    Result := Server
+  else
+    Result := AName;
+  Result := StringReplace(Result, '=', ' ', [rfReplaceAll]);
+end;
+
 procedure ListDrives(ADrives: TStrings);
 var
   M: TStringList;
@@ -417,13 +463,14 @@ begin
     if Under(D, '/media') or Under(D, '/run/media') or Under(D, '/mnt') then
       ADrives.Add(ExtractFileName(D) + '=' + D);
   end;
-  // Network locations mounted by GNOME (sftp, smb …) appear here as folders.
+  // Phones (MTP) and network locations (sftp, smb …) mounted by GNOME
+  // appear here as folders.
   Gvfs := '/run/user/' + IntToStr(FpGetuid) + '/gvfs';
   if FindFirst(Gvfs + '/*', faDirectory, SR) = 0 then
   try
     repeat
       if (SR.Name = '.') or (SR.Name = '..') then Continue;
-      ADrives.Add(StringReplace(SR.Name, '%20', ' ', [rfReplaceAll]) + '=' + Gvfs + '/' + SR.Name);
+      ADrives.Add(GvfsCaption(SR.Name) + '=' + Gvfs + '/' + SR.Name);
     until FindNext(SR) <> 0;
   finally
     FindClose(SR);
