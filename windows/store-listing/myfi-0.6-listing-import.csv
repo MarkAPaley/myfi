@@ -9,29 +9,31 @@ NOTHING HIDDEN, NOTHING BURIED
 • One clean Details view, laid out from your font so it stays sharp at any zoom.
 
 BUILT FOR REAL WORK
-• A job queue copies to different drives in parallel, with pause, cancel and clear conflict choices: overwrite, skip, keep both, or apply to all.
+• A job queue copies to different drives in parallel, with a progress bar for each job, pause, cancel and clear conflict choices: overwrite, skip, keep both, or apply to all.
 • Batch rename with templates, counters, dates, find and replace (regular expressions too), and a live preview that flags clashes before anything changes.
 • Undo up to 50 steps: renames, moves, new folders and more. Undo never overwrites something that has since taken the old place.
 • Find files in the background by name, wildcard or text inside files, with results appearing as they are found.
 • Filter the current folder as you type.
-• SHA-256 checksums on the right-click menu: copy a hash, save a checksum file in the standard sha256sum format, or verify files against one. The Hashes tab in Properties adds MD5, SHA-1, SHA-512 and CRC32, and compares against a hash on the clipboard.
+• SHA-256 checksums on the right-click menu: copy a hash, save a checksum file in the standard sha256sum format, or verify files against one and see every file ticked or crossed. Hashing uses Windows' own cryptography for speed. The Hashes tab in Properties adds MD5, SHA-1, SHA-512 and CRC32, and compares against a hash on the clipboard.
 • Archives through 7-Zip: zip or 7z in one click, or with compression level, AES password and split size. Smart extract never scatters loose files.
-• Empty folders stand out at a glance. The status bar counts them below the current folder, and one click removes them, while your Documents, Downloads and other main folders, .git folders, game libraries and any folders you protect are left alone.
+• Find and remove empty folders in one step, while your Documents, Downloads and other main folders, .git folders, game libraries and any folders you protect are left alone.
 
 AT HOME IN WINDOWS
 • Copy, Cut and Paste share Explorer's clipboard, so you can paste between myfi and Explorer in either direction.
 • Drag files in from Explorer, the desktop and other apps, and drag them back out.
 • Delete sends files to the Recycle Bin.
 • A sidebar with your folders, drives and bookmarks.
-• Open in Terminal (Windows Terminal), your own custom right-click commands, and a font and zoom of your choosing.
+• Open in Terminal (Windows Terminal): on a program, script or installer, the command to run it is already typed at the prompt, ready for Enter.
+• Your own custom right-click commands, and a font and zoom of your choosing.
 
 Compressing and extracting archives needs 7-Zip, which is free from 7-zip.org."
-ReleaseNotes,3,Text,,"myfi 0.5, the first Microsoft Store release.
+ReleaseNotes,3,Text,,"myfi 0.6, the first Microsoft Store release.
 • Verified copy and move, with a log of every transfer.
 • Batch rename, undo, Find files and folder filtering.
-• SHA-256 checksum files: copy, save and verify.
-• Find and remove empty folders, with protection for important folders.
-• Measured, resizable dialogs and a keyboard shortcuts list."
+• SHA-256 checksum files: copy, save and verify, with a tick or a cross for every file.
+• Faster hashing through Windows' own cryptography, and a progress bar for each running job.
+• Open in Terminal types the command for a program, script or installer, ready to run.
+• Find and remove empty folders, with protection for important folders."
 Title,4,Text,,myfi
 ShortTitle,5,Text,,myfi
 SortTitle,6,Text,,
@@ -340,13 +342,13 @@ Feature3,702,Text,,"Job queue: parallel copies across drives, with pause, cancel
 Feature4,703,Text,,"Batch rename with templates, counters, dates, regular expressions and a live clash preview"
 Feature5,704,Text,,Undo up to 50 steps that never overwrites anything
 Feature6,705,Text,,"Background Find files by name, wildcard or text inside files"
-Feature7,706,Text,,"SHA-256 checksum files: copy, save and verify, in the standard sha256sum format"
+Feature7,706,Text,,"SHA-256 checksum files: copy, save and verify, with a tick or cross for every file"
 Feature8,707,Text,,"Hashes tab: MD5, SHA-1, SHA-256, SHA-512 and CRC32, compared with the clipboard"
 Feature9,708,Text,,"Zip and 7z archives in one click, with AES passwords and smart extract (needs 7-Zip)"
-Feature10,709,Text,,"Shows and removes empty folders, protecting your main folders and app data"
+Feature10,709,Text,,"Finds and removes empty folders, protecting your main folders and app data"
 Feature11,710,Text,,"Shares Explorer's clipboard and drag and drop, and deletes to the Recycle Bin"
 Feature12,711,Text,,"Hidden files and extensions always shown; keyboard first, with adjustable font and zoom"
-Feature13,712,Text,,
+Feature13,712,Text,,"Open in Terminal with the command for a program, script or installer already typed"
 Feature14,713,Text,,
 Feature15,714,Text,,
 Feature16,715,Text,,
