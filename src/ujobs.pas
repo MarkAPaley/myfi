@@ -328,7 +328,8 @@ var
   LogLines: TStringList;
   ConflictAll: Boolean;
   ConflictAllChoice: TConflictChoice;
-  Buf: PByte;
+  Bufs: array[0..1] of PByte;   // used in turn: one is hashed while the other fills
+  Pipe: TPipedHasher;
   Overwrote: Boolean;      // set by Resolve: the last answer was Overwrite
 
   procedure AddPlan(AKind: TPlanKind; const ASrc, ADst: string; const St: TFileInfo);
@@ -415,20 +416,25 @@ var
   var
     H: TMultiHasher;
     N: LongInt;
+    K: Integer;
   begin
     Result := False;
     H := TMultiHasher.Create([haSHA256]);
+    K := 0;
     try
       repeat
         if not WaitIfPaused then Exit;
-        N := FileRead(FD, Buf^, ChunkSize);
+        N := FileRead(FD, Bufs[K]^, ChunkSize);
         if N < 0 then Exit;
-        H.Update(Buf^, N);
+        Pipe.Post(H, Bufs[K]^, N);
+        K := 1 - K;
         Inc(Done, N);
       until N = 0;
+      Pipe.Wait;
       AHash := H.Digest(haSHA256);
       Result := True;
     finally
+      Pipe.Wait;           // the helper thread may still hold H
       H.Free;
     end;
   end;
@@ -438,6 +444,7 @@ var
     FIn, FOut: THandle;
     Tmp, SrcHash, DstHash, Status: string;
     N, W, Off: LongInt;
+    K: Integer;
     H: TMultiHasher;
 
     procedure Abandon;
@@ -460,6 +467,7 @@ var
       Exit;
     end;
     H := TMultiHasher.Create([haSHA256]);
+    K := 0;
     FOut := CreateWrite(Tmp, &600);
     try
       if FOut = feInvalidHandle then
@@ -473,18 +481,19 @@ var
           Abandon;
           Exit;
         end;
-        N := FileRead(FIn, Buf^, ChunkSize);
+        N := FileRead(FIn, Bufs[K]^, ChunkSize);
         if N < 0 then
         begin
           AddError('Read error in ' + AEntry.Src + ': ' + LastErrorText);
           Abandon;
           Exit;
         end;
-        H.Update(Buf^, N);
+        // Hashed on the helper thread while this thread writes it out.
+        Pipe.Post(H, Bufs[K]^, N);
         Off := 0;
         while Off < N do
         begin
-          W := FileWrite(FOut, Buf[Off], N - Off);
+          W := FileWrite(FOut, Bufs[K][Off], N - Off);
           if W <= 0 then
           begin
             AddError('Write error in ' + ADst + ': ' + LastErrorText);
@@ -494,7 +503,9 @@ var
           Inc(Off, W);
         end;
         Inc(Done, N);
+        K := 1 - K;
       until N = 0;
+      Pipe.Wait;
       SrcHash := H.Digest(haSHA256);
       if not FlushToDisk(FOut) then
       begin
@@ -509,6 +520,7 @@ var
       Status := 'COPIED';
       if Verify then
       begin
+        Detail := 'verifying ' + ExtractFileName(AEntry.Src);
         FOut := OpenReadUncached(Tmp);
         if FOut = feInvalidHandle then
         begin
@@ -548,6 +560,7 @@ var
         [FormatDateTime('yyyy-mm-dd hh:nn:ss', Now), Status, AEntry.Size, SrcHash, AEntry.Src, ADst]));
       Result := True;
     finally
+      Pipe.Wait;           // the helper thread may still hold H
       if FOut <> feInvalidHandle then FileClose(FOut);
       FileClose(FIn);
       H.Free;
@@ -588,7 +601,7 @@ var
   CanDelete: Boolean;
   Remap: TStringList;
   Top: TStringList;
-  RawBuf: Pointer;
+  RawBuf: array[0..1] of Pointer;
 begin
   State := jsRunning;
   PlanCount := 0;
@@ -598,8 +611,11 @@ begin
   Remap := TStringList.Create;
   Top := TStringList.Create;
   // Aligned, as unbuffered reads on Windows require.
-  GetMem(RawBuf, ChunkSize + UncachedAlign);
-  Buf := PByte(Align(RawBuf, UncachedAlign));
+  GetMem(RawBuf[0], ChunkSize + UncachedAlign);
+  GetMem(RawBuf[1], ChunkSize + UncachedAlign);
+  Bufs[0] := PByte(Align(RawBuf[0], UncachedAlign));
+  Bufs[1] := PByte(Align(RawBuf[1], UncachedAlign));
+  Pipe := TPipedHasher.Create;
   try
     DstDev := StatDev(DestDir);
     for I := 0 to Sources.Count - 1 do
@@ -766,7 +782,9 @@ begin
         Results.Add(MakePair(Plan[I].Src, Plan[I].Dst));
   finally
     WriteLog;
-    FreeMem(RawBuf);
+    Pipe.Free;
+    FreeMem(RawBuf[0]);
+    FreeMem(RawBuf[1]);
     Top.Free;
     Remap.Free;
     LogLines.Free;

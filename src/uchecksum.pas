@@ -22,6 +22,7 @@ uses
 
 type
   TChecksumMode = (cmCopy, cmSave, cmVerify);
+  TVerifyResult = (vrMatch, vrDiffers, vrMissing, vrUnreadable);
 
   TChecksumJob = class(TJob)
   private
@@ -38,6 +39,9 @@ type
     SumFile: string;               // cmSave: written; cmVerify: read
     Output: string;                // cmCopy: the text for the clipboard
     Checked, Matched: Integer;     // cmVerify: counts
+    { cmVerify: one line per file the checksum file lists, its object a
+      TVerifyResult. }
+    Results: TStringList;
     constructor Create;
     destructor Destroy; override;
   end;
@@ -165,11 +169,13 @@ constructor TChecksumJob.Create;
 begin
   inherited Create;
   Paths := TStringList.Create;
+  Results := TStringList.Create;
 end;
 
 destructor TChecksumJob.Destroy;
 begin
   Paths.Free;
+  Results.Free;
   inherited Destroy;
 end;
 
@@ -302,15 +308,26 @@ begin
       if (Names[I] <> '') and (Names[I][1] = '/') then Path := Names[I]
       else Path := CombinePath(Dir, Names[I]);
       if not (FileInfo(Path, St) and St.IsFile) then
-        AddError('MISSING   ' + Names[I])
+      begin
+        AddError('MISSING   ' + Names[I]);
+        Results.AddObject(Names[I], TObject(PtrInt(Ord(vrMissing))));
+      end
       else if not HashOf(Path, Got) then
       begin
-        if not CancelRequested then AddError('UNREADABLE  ' + Names[I]);
+        if CancelRequested then Exit;
+        AddError('UNREADABLE  ' + Names[I]);
+        Results.AddObject(Names[I], TObject(PtrInt(Ord(vrUnreadable))));
       end
       else if Got <> Hashes[I] then
-        AddError('DIFFERS   ' + Names[I])
+      begin
+        AddError('DIFFERS   ' + Names[I]);
+        Results.AddObject(Names[I], TObject(PtrInt(Ord(vrDiffers))));
+      end
       else
+      begin
         Inc(Matched);
+        Results.AddObject(Names[I], TObject(PtrInt(Ord(vrMatch))));
+      end;
     end;
   finally
     Names.Free;

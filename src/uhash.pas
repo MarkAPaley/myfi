@@ -1,8 +1,12 @@
 unit uHash;
 
 { The one hash engine shared by Properties, copy verification and the copy log.
-  MD5 and SHA-1 come from FPC's hash package, CRC32 from its crc unit;
-  SHA-256 and SHA-512 are implemented here (FIPS 180-4). }
+  MD5 and SHA-1 come from FPC's hash package, CRC32 from its crc unit.
+  SHA-256 and SHA-512 use the system's crypto library when there is one
+  (OpenSSL's libcrypto on Linux, CNG's bcrypt.dll on Windows), loaded at run
+  time and checked against known answers first; otherwise the implementation
+  here (FIPS 180-4), about a third as fast. Setting MYFI_BUILTIN_HASH=1 forces
+  the built-in one. }
 
 {$mode objfpc}{$H+}
 {$Q-}{$R-}
@@ -10,7 +14,7 @@ unit uHash;
 interface
 
 uses
-  Classes, SysUtils, md5, sha1, crc;
+  Classes, SysUtils, SyncObjs, md5, sha1, crc;
 
 type
   THashAlgo = (haMD5, haSHA1, haSHA256, haSHA512, haCRC32);
@@ -42,14 +46,40 @@ type
     FSHA1: TSHA1Context;
     FSHA256: TSHA256Ctx;
     FSHA512: TSHA512Ctx;
+    FFast256, FFast512: Pointer;     // system library contexts, when used
 
   public
     constructor Create(AAlgos: THashAlgos);
+    destructor Destroy; override;
     function Digest(AAlgo: THashAlgo): string;
     procedure Finish;
     procedure Update(const ABuf; ALen: LongInt);
     property Algos: THashAlgos read FAlgos;
   end;
+
+  { Hashes on its own thread, so a file's next block can be read (and the
+    last one written) while this one is hashed. Post hands over a block,
+    first waiting until the one before is done; the caller must leave a
+    posted block alone until the next Post or Wait returns (two buffers,
+    used in turn, do that). Wait before reading a digest or freeing the
+    hasher. }
+  TPipedHasher = class(TThread)
+  private
+    FBuf: Pointer;
+    FGo, FIdle: TEvent;
+    FHasher: TMultiHasher;
+    FLen: LongInt;
+  protected
+    procedure Execute; override;
+  public
+    constructor Create;
+    destructor Destroy; override;
+    procedure Post(AHasher: TMultiHasher; const ABuf; ALen: LongInt);
+    procedure Wait;
+  end;
+
+{ The SHA-256 / SHA-512 engine in use: 'OpenSSL', 'Windows CNG' or 'built-in'. }
+function HashEngineName: string;
 
 const
   HashAlgoNames: array[THashAlgo] of string =
@@ -76,7 +106,176 @@ function HashFile(const AFileName: string; AAlgos: THashAlgos;
 implementation
 
 uses
-  uPlatform;
+  dynlibs, uPlatform;
+
+{ ---------- the system's crypto library ---------- }
+
+var
+  FastLib: TLibHandle = NilHandle;
+  FastName: string = 'built-in';
+
+{$IFDEF WINDOWS}
+type
+  TBCryptOpenAlgorithmProvider = function(out AAlg: Pointer; AAlgId, AImpl: PWideChar;
+    AFlags: Cardinal): LongInt; stdcall;
+  TBCryptCreateHash = function(AAlg: Pointer; out AHash: Pointer; AObj: Pointer;
+    AObjLen: Cardinal; ASecret: Pointer; ASecretLen, AFlags: Cardinal): LongInt; stdcall;
+  TBCryptHashData = function(AHash: Pointer; AInput: Pointer; ALen, AFlags: Cardinal): LongInt; stdcall;
+  TBCryptFinishHash = function(AHash: Pointer; AOut: Pointer; ALen, AFlags: Cardinal): LongInt; stdcall;
+  TBCryptDestroyHash = function(AHash: Pointer): LongInt; stdcall;
+
+var
+  BOpen: TBCryptOpenAlgorithmProvider;
+  BCreate: TBCryptCreateHash;
+  BData: TBCryptHashData;
+  BFinish: TBCryptFinishHash;
+  BDestroy: TBCryptDestroyHash;
+  Alg256, Alg512: Pointer;            // opened once; safe to share between threads
+
+function LoadFast: Boolean;
+begin
+  Result := False;
+  FastLib := LoadLibrary('bcrypt.dll');
+  if FastLib = NilHandle then Exit;
+  Pointer(BOpen) := GetProcAddress(FastLib, 'BCryptOpenAlgorithmProvider');
+  Pointer(BCreate) := GetProcAddress(FastLib, 'BCryptCreateHash');
+  Pointer(BData) := GetProcAddress(FastLib, 'BCryptHashData');
+  Pointer(BFinish) := GetProcAddress(FastLib, 'BCryptFinishHash');
+  Pointer(BDestroy) := GetProcAddress(FastLib, 'BCryptDestroyHash');
+  if not (Assigned(BOpen) and Assigned(BCreate) and Assigned(BData) and
+    Assigned(BFinish) and Assigned(BDestroy)) then Exit;
+  if BOpen(Alg256, 'SHA256', nil, 0) <> 0 then Exit;
+  if BOpen(Alg512, 'SHA512', nil, 0) <> 0 then Exit;
+  FastName := 'Windows CNG';
+  Result := True;
+end;
+
+function FastNew(AAlgo: THashAlgo): Pointer;
+var
+  Alg: Pointer;
+begin
+  Result := nil;
+  if AAlgo = haSHA256 then Alg := Alg256 else Alg := Alg512;
+  // A nil object buffer lets CNG allocate it (Windows 7 and later).
+  if BCreate(Alg, Result, nil, 0, nil, 0, 0) <> 0 then Result := nil;
+end;
+
+procedure FastUpdate(AH: Pointer; const ABuf; ALen: LongInt);
+begin
+  BData(AH, @ABuf, ALen, 0);
+end;
+
+function FastFinal(AH: Pointer; AOut: PByte; ALen: Integer): Boolean;
+begin
+  Result := BFinish(AH, AOut, ALen, 0) = 0;
+  BDestroy(AH);
+end;
+
+procedure FastFree(AH: Pointer);
+begin
+  BDestroy(AH);
+end;
+{$ELSE}
+type
+  TEVPNew = function: Pointer; cdecl;
+  TEVPFree = procedure(ACtx: Pointer); cdecl;
+  TEVPMd = function: Pointer; cdecl;
+  TEVPInit = function(ACtx, AType, AEngine: Pointer): Integer; cdecl;
+  TEVPUpdate = function(ACtx: Pointer; AData: Pointer; ALen: PtrUInt): Integer; cdecl;
+  TEVPFinal = function(ACtx: Pointer; AOut: PByte; var ALen: Cardinal): Integer; cdecl;
+
+var
+  ENew: TEVPNew;
+  EFree: TEVPFree;
+  ESHA256, ESHA512: TEVPMd;
+  EInit: TEVPInit;
+  EUpdate: TEVPUpdate;
+  EFinal: TEVPFinal;
+
+function LoadFast: Boolean;
+const
+  Names: array[0..3] of string = ('libcrypto.so.3', 'libcrypto.so.1.1',
+    'libcrypto.3.dylib', 'libcrypto.so');
+var
+  I: Integer;
+begin
+  Result := False;
+  for I := 0 to High(Names) do
+  begin
+    FastLib := LoadLibrary(Names[I]);
+    if FastLib <> NilHandle then Break;
+  end;
+  if FastLib = NilHandle then Exit;
+  Pointer(ENew) := GetProcAddress(FastLib, 'EVP_MD_CTX_new');
+  Pointer(EFree) := GetProcAddress(FastLib, 'EVP_MD_CTX_free');
+  Pointer(ESHA256) := GetProcAddress(FastLib, 'EVP_sha256');
+  Pointer(ESHA512) := GetProcAddress(FastLib, 'EVP_sha512');
+  Pointer(EInit) := GetProcAddress(FastLib, 'EVP_DigestInit_ex');
+  Pointer(EUpdate) := GetProcAddress(FastLib, 'EVP_DigestUpdate');
+  Pointer(EFinal) := GetProcAddress(FastLib, 'EVP_DigestFinal_ex');
+  Result := Assigned(ENew) and Assigned(EFree) and Assigned(ESHA256) and
+    Assigned(ESHA512) and Assigned(EInit) and Assigned(EUpdate) and Assigned(EFinal);
+  if Result then FastName := 'OpenSSL';
+end;
+
+function FastNew(AAlgo: THashAlgo): Pointer;
+var
+  MD: Pointer;
+begin
+  Result := ENew();
+  if Result = nil then Exit;
+  if AAlgo = haSHA256 then MD := ESHA256() else MD := ESHA512();
+  if (MD = nil) or (EInit(Result, MD, nil) <> 1) then
+  begin
+    EFree(Result);
+    Result := nil;
+  end;
+end;
+
+procedure FastUpdate(AH: Pointer; const ABuf; ALen: LongInt);
+begin
+  EUpdate(AH, @ABuf, ALen);
+end;
+
+function FastFinal(AH: Pointer; AOut: PByte; ALen: Integer): Boolean;
+var
+  N: Cardinal;
+begin
+  N := 0;
+  Result := (EFinal(AH, AOut, N) = 1) and (Integer(N) = ALen);
+  EFree(AH);
+end;
+
+procedure FastFree(AH: Pointer);
+begin
+  EFree(AH);
+end;
+{$ENDIF}
+
+var
+  FastOK: Boolean = False;
+
+function DigestLen(AAlgo: THashAlgo): Integer;
+begin
+  if AAlgo = haSHA256 then Result := 32 else Result := 64;
+end;
+
+{ Finishes and frees a library context; '' if the library failed. }
+function FastFinalHex(AH: Pointer; AAlgo: THashAlgo): string;
+var
+  D: array[0..63] of Byte;
+  I: Integer;
+begin
+  Result := '';
+  if not FastFinal(AH, @D[0], DigestLen(AAlgo)) then Exit;
+  for I := 0 to DigestLen(AAlgo) - 1 do
+    Result := Result + LowerCase(IntToHex(D[I], 2));
+end;
+
+function HashEngineName: string;
+begin
+  Result := FastName;
+end;
 
 const
   K256: array[0..63] of DWord = (
@@ -323,9 +522,24 @@ begin
   FAlgos := AAlgos;
   if haMD5 in FAlgos then MD5Init(FMD5);
   if haSHA1 in FAlgos then SHA1Init(FSHA1);
-  if haSHA256 in FAlgos then SHA256Init(FSHA256);
-  if haSHA512 in FAlgos then SHA512Init(FSHA512);
+  if haSHA256 in FAlgos then
+  begin
+    if FastOK then FFast256 := FastNew(haSHA256);
+    if FFast256 = nil then SHA256Init(FSHA256);
+  end;
+  if haSHA512 in FAlgos then
+  begin
+    if FastOK then FFast512 := FastNew(haSHA512);
+    if FFast512 = nil then SHA512Init(FSHA512);
+  end;
   FCRC := crc32(0, nil, 0);
+end;
+
+destructor TMultiHasher.Destroy;
+begin
+  if FFast256 <> nil then FastFree(FFast256);
+  if FFast512 <> nil then FastFree(FFast512);
+  inherited Destroy;
 end;
 
 function TMultiHasher.Digest(AAlgo: THashAlgo): string;
@@ -351,8 +565,22 @@ begin
     SHA1Final(FSHA1, DSHA1);
     FResults[haSHA1] := LowerCase(SHA1Print(DSHA1));
   end;
-  if haSHA256 in FAlgos then FResults[haSHA256] := SHA256FinalHex(FSHA256);
-  if haSHA512 in FAlgos then FResults[haSHA512] := SHA512FinalHex(FSHA512);
+  if haSHA256 in FAlgos then
+    if FFast256 <> nil then
+    begin
+      FResults[haSHA256] := FastFinalHex(FFast256, haSHA256);
+      FFast256 := nil;
+    end
+    else
+      FResults[haSHA256] := SHA256FinalHex(FSHA256);
+  if haSHA512 in FAlgos then
+    if FFast512 <> nil then
+    begin
+      FResults[haSHA512] := FastFinalHex(FFast512, haSHA512);
+      FFast512 := nil;
+    end
+    else
+      FResults[haSHA512] := SHA512FinalHex(FSHA512);
   if haCRC32 in FAlgos then FResults[haCRC32] := LowerCase(IntToHex(FCRC, 8));
 end;
 
@@ -361,9 +589,60 @@ begin
   if ALen <= 0 then Exit;
   if haMD5 in FAlgos then MD5Update(FMD5, PByte(@ABuf)^, ALen);
   if haSHA1 in FAlgos then SHA1Update(FSHA1, PByte(@ABuf)^, ALen);
-  if haSHA256 in FAlgos then SHA256Update(FSHA256, ABuf, ALen);
-  if haSHA512 in FAlgos then SHA512Update(FSHA512, ABuf, ALen);
+  if haSHA256 in FAlgos then
+    if FFast256 <> nil then FastUpdate(FFast256, ABuf, ALen)
+    else SHA256Update(FSHA256, ABuf, ALen);
+  if haSHA512 in FAlgos then
+    if FFast512 <> nil then FastUpdate(FFast512, ABuf, ALen)
+    else SHA512Update(FSHA512, ABuf, ALen);
   if haCRC32 in FAlgos then FCRC := crc32(FCRC, PByte(@ABuf), ALen);
+end;
+
+{ ---------- TPipedHasher ---------- }
+
+constructor TPipedHasher.Create;
+begin
+  FGo := TEvent.Create(nil, True, False, '');
+  FIdle := TEvent.Create(nil, True, True, '');
+  inherited Create(False);
+end;
+
+destructor TPipedHasher.Destroy;
+begin
+  Wait;
+  Terminate;
+  FGo.SetEvent;
+  inherited Destroy;      // waits for Execute to end
+  FGo.Free;
+  FIdle.Free;
+end;
+
+procedure TPipedHasher.Execute;
+begin
+  while True do
+  begin
+    FGo.WaitFor(INFINITE);
+    FGo.ResetEvent;
+    if Terminated then Break;
+    FHasher.Update(FBuf^, FLen);
+    FIdle.SetEvent;
+  end;
+end;
+
+procedure TPipedHasher.Post(AHasher: TMultiHasher; const ABuf; ALen: LongInt);
+begin
+  Wait;
+  if ALen <= 0 then Exit;
+  FIdle.ResetEvent;
+  FHasher := AHasher;
+  FBuf := @ABuf;
+  FLen := ALen;
+  FGo.SetEvent;
+end;
+
+procedure TPipedHasher.Wait;
+begin
+  FIdle.WaitFor(INFINITE);
 end;
 
 function HashFile(const AFileName: string; AAlgos: THashAlgos;
@@ -372,25 +651,32 @@ const
   BufSize = 1024 * 1024;
 var
   FD: THandle;
-  Buf: PByte;
+  Bufs: array[0..1] of PByte;
+  K: Integer;
   N: LongInt;
   Done: Int64;
   Cancel: Boolean;
+  Pipe: TPipedHasher;
 begin
   Result := False;
   AHasher := TMultiHasher.Create(AAlgos);
   FD := OpenRead(AFileName);
   if FD = feInvalidHandle then Exit;
-  GetMem(Buf, BufSize);
+  GetMem(Bufs[0], BufSize);
+  GetMem(Bufs[1], BufSize);
+  Pipe := TPipedHasher.Create;
   try
     Done := 0;
     Cancel := False;
+    K := 0;
+    // Read one buffer while the other is hashed.
     repeat
-      N := FileRead(FD, Buf^, BufSize);
+      N := FileRead(FD, Bufs[K]^, BufSize);
       if N < 0 then Exit;
       if N > 0 then
       begin
-        AHasher.Update(Buf^, N);
+        Pipe.Post(AHasher, Bufs[K]^, N);
+        K := 1 - K;
         Inc(Done, N);
         if Assigned(AProgress) then
         begin
@@ -399,12 +685,42 @@ begin
         end;
       end;
     until N = 0;
+    Pipe.Wait;
     AHasher.Finish;
     Result := True;
   finally
-    FreeMem(Buf);
+    Pipe.Free;            // waits for the last block first
+    FreeMem(Bufs[0]);
+    FreeMem(Bufs[1]);
     FileClose(FD);
   end;
 end;
 
+{ Uses the library only if it gives the known answers ("abc", FIPS 180-2). }
+procedure InitFast;
+var
+  H: Pointer;
+  S: AnsiString;
+begin
+  if GetEnvironmentVariable('MYFI_BUILTIN_HASH') = '1' then Exit;
+  if not LoadFast then
+  begin
+    Exit;
+  end;
+  S := 'abc';
+  H := FastNew(haSHA256);
+  if H = nil then Exit;
+  FastUpdate(H, S[1], 3);
+  if FastFinalHex(H, haSHA256) <> 'ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad' then Exit;
+  H := FastNew(haSHA512);
+  if H = nil then Exit;
+  FastUpdate(H, S[1], 3);
+  if FastFinalHex(H, haSHA512) <> 'ddaf35a193617abacc417349ae20413112e6fa4e89a97ea20a9eeee64b55d39a' +
+    '2192992a274fc1a836ba3c23a3feebbd454d4423643ce80e2a9ac94fa54ca49f' then Exit;
+  FastOK := True;
+end;
+
+initialization
+  InitFast;
+  if not FastOK then FastName := 'built-in';
 end.

@@ -216,6 +216,7 @@ type
     procedure SetClipboardPaths(APaths: TStrings; ACut: Boolean);
     procedure ShowMenuAtCursor;
     procedure SidebarDrawItem(Control: TWinControl; Index: Integer; ARect: TRect; State: TOwnerDrawState);
+    procedure JobsDrawItem(Control: TWinControl; Index: Integer; ARect: TRect; State: TOwnerDrawState);
     procedure SidebarMouseUp(Sender: TObject; Button: TMouseButton; Shift: TShiftState; X, Y: Integer);
     procedure SideMoveDown(Sender: TObject);
     procedure SideMoveUp(Sender: TObject);
@@ -1916,6 +1917,8 @@ begin
   FJobsList := TListBox.Create(FJobsPanel);
   FJobsList.Parent := FJobsPanel;
   FJobsList.OnDblClick := @JobsDblClick;
+  FJobsList.Style := lbOwnerDrawFixed;
+  FJobsList.OnDrawItem := @JobsDrawItem;
   FJobsList.TabStop := False;
   FPauseBtn := TButton.Create(FJobsPanel);
   FPauseBtn.Parent := FJobsPanel;
@@ -2552,7 +2555,9 @@ procedure TMainForm.JobFinished(AJob: TJob);
 var
   Msg: string;
   I: Integer;
+  ShownVerify: Boolean;
 begin
+  ShownVerify := False;
   if AJob.ResultDir <> '' then
   begin
     RefreshPanesFor(AJob.ResultDir);
@@ -2585,11 +2590,18 @@ begin
             FStatusLabel.Caption := 'Saved ' + SumFile;
           end;
         cmVerify:
-          if State = jsDone then
-            MessageDlg('Verify ' + ExtractFileName(SumFile),
-              Format('All %d file(s) match their SHA-256.', [Matched]), mtInformation, [mbOK], 0)
-          else if State = jsFailed then
-            Errors.Insert(0, Format('%d of %d file(s) match.', [Matched, Checked]) + LineEnding);
+          if (State in [jsDone, jsFailed]) and (Results.Count > 0) then
+          begin
+            if State = jsFailed then
+              Errors.Insert(0, Format('%d of %d file(s) match.', [Matched, Checked]) + LineEnding);
+            if Matched = Results.Count then
+              Msg := Format('All %d file(s) match their SHA-256.', [Matched])
+            else
+              Msg := Format('%d of %d file(s) do not match.', [Results.Count - Matched, Results.Count]);
+            VerifyResultsDialog('Verify ' + ExtractFileName(SumFile), Msg, Results,
+              ['Matches', 'DIFFERENT', 'Missing', 'Unreadable']);
+            ShownVerify := True;
+          end;
       end;
   // Items that left the Trash take their .trashinfo with them.
   if AJob is TDeleteJob then
@@ -2599,7 +2611,7 @@ begin
     for I := 0 to TCopyJob(AJob).Sources.Count - 1 do
       ForgetTrashed(TCopyJob(AJob).Sources[I]);
   RefreshPanesFor('');
-  if AJob.State = jsFailed then
+  if (AJob.State = jsFailed) and not ShownVerify then
   begin
     Msg := AJob.Title + ' finished with problems:' + LineEnding + LineEnding;
     for I := 0 to Min(AJob.Errors.Count, 12) - 1 do
@@ -3269,6 +3281,62 @@ begin
   end;
 end;
 
+procedure TMainForm.JobsDrawItem(Control: TWinControl; Index: Integer; ARect: TRect;
+  State: TOwnerDrawState);
+var
+  C: TCanvas;
+  TS: TTextStyle;
+  Fill: PtrInt;
+  BarW, BarH: Integer;
+  TextR, Bar: TRect;
+begin
+  C := FJobsList.Canvas;
+  if odSelected in State then
+  begin
+    C.Brush.Color := clHighlight;
+    C.Font.Color := clHighlightText;
+  end
+  else
+  begin
+    C.Brush.Color := clWindow;
+    C.Font.Color := clWindowText;
+  end;
+  C.FillRect(ARect);
+  TextR := ARect;
+  TextR.Left := TextR.Left + FEm div 2;
+  Fill := PtrInt(FJobsList.Items.Objects[Index]);
+  if Fill > 0 then
+  begin
+    // A progress bar at the right end of the row; the text stops short of it.
+    BarW := Min(12 * FEm, (ARect.Right - ARect.Left) div 3);
+    BarH := Max(6, Round(FEm * 0.6));
+    Bar := Rect(ARect.Right - FEm div 2 - BarW, (ARect.Top + ARect.Bottom - BarH) div 2,
+      ARect.Right - FEm div 2, (ARect.Top + ARect.Bottom - BarH) div 2 + BarH);
+    TextR.Right := Bar.Left - FEm div 2;
+    C.Brush.Color := TColor(BlendColorRGB(ColorToRGB(clWindow), ColorToRGB(clWindowText), 0.12));
+    C.Pen.Color := TColor(BlendColorRGB(ColorToRGB(clWindow), ColorToRGB(clWindowText), 0.35));
+    C.Pen.Width := 1;
+    C.Rectangle(Bar);
+    if Fill > 1 then
+    begin
+      if odSelected in State then
+        C.Brush.Color := clHighlightText
+      else
+        C.Brush.Color := clHighlight;
+      C.FillRect(Rect(Bar.Left + 1, Bar.Top + 1,
+        Bar.Left + 1 + (Bar.Right - Bar.Left - 2) * (Fill - 1) div 1000, Bar.Bottom - 1));
+    end;
+    if odSelected in State then C.Brush.Color := clHighlight else C.Brush.Color := clWindow;
+  end;
+  TS := C.TextStyle;
+  TS.Layout := tlCenter;
+  TS.SingleLine := True;
+  TS.EndEllipsis := True;
+  TS.Clipping := True;
+  TS.Opaque := False;
+  C.TextRect(TextR, TextR.Left, TextR.Top, FJobsList.Items[Index], TS);
+end;
+
 procedure TMainForm.SidebarDrawItem(Control: TWinControl; Index: Integer; ARect: TRect;
   State: TOwnerDrawState);
 var
@@ -3476,7 +3544,11 @@ begin
         S := S + Format('  —  %d problem(s); double-click for details', [J.Errors.Count])
       else if J.State = jsQueued then
         S := S + '  —  waiting for the drive';
-      Lines.Add(S);
+      // The object carries the bar's fill in thousandths, plus one; 0 = no bar.
+      if (J.State = jsRunning) and (J.Total > 0) then
+        Lines.AddObject(S, TObject(PtrInt(1 + Min(1000, Max(0, Round(J.Done * 1000 / J.Total))))))
+      else
+        Lines.Add(S);
     end;
     Sel := FJobsList.ItemIndex;
     if FJobsList.Items.Text <> Lines.Text then

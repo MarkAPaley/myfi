@@ -26,6 +26,12 @@ function ConfirmListDialog(const ATitle, AIntro: string; AItems: TStrings;
 procedure PairsDialog(const ATitle: string; APairs: TStrings;
   const AKeyTitle, AValueTitle: string);
 
+{ The outcome of a checksum verify: a summary line beside one large mark,
+  then one row per file with a green tick or a red cross. Each item's object
+  is 0 for a match and otherwise a problem; AStatus[n] is the word for kind n. }
+procedure VerifyResultsDialog(const ATitle, ASummary: string; AItems: TStrings;
+  const AStatus: array of string);
+
 function DialogEm(AForm: TForm): Integer;
 
 { A dialog button with the usual icon for its result (a tick for OK, a cross
@@ -426,6 +432,173 @@ begin
     Result := F.ShowModal = mrOK;
   finally
     F.Free;
+  end;
+end;
+
+{ ---------- verify results ---------- }
+
+type
+  TVerifyDrawer = class
+    List: TListBox;
+    Em: Integer;
+    Status: array of string;
+    procedure DrawItem(Control: TWinControl; Index: Integer; ARect: TRect;
+      State: TOwnerDrawState);
+    procedure PaintHead(Sender: TObject);
+  end;
+
+{ A tick or a cross in thick strokes, so no font needs the glyph. }
+procedure DrawMark(C: TCanvas; const R: TRect; AGood: Boolean);
+var
+  S, X, Y: Integer;
+begin
+  S := Min(R.Right - R.Left, R.Bottom - R.Top);
+  X := R.Left;
+  Y := R.Top;
+  C.Pen.Style := psSolid;
+  C.Pen.Width := Max(3, S div 7);
+  C.Pen.EndCap := pecRound;
+  C.Pen.JoinStyle := pjsRound;
+  if AGood then
+  begin
+    C.Pen.Color := TColor($28A028);   // green
+    C.Polyline([Point(X + S * 15 div 100, Y + S * 55 div 100),
+      Point(X + S * 40 div 100, Y + S * 80 div 100),
+      Point(X + S * 85 div 100, Y + S * 20 div 100)]);
+  end
+  else
+  begin
+    C.Pen.Color := TColor($2020D8);   // red
+    C.Line(X + S * 20 div 100, Y + S * 20 div 100, X + S * 80 div 100, Y + S * 80 div 100);
+    C.Line(X + S * 80 div 100, Y + S * 20 div 100, X + S * 20 div 100, Y + S * 80 div 100);
+  end;
+  C.Pen.Width := 1;
+end;
+
+procedure TVerifyDrawer.DrawItem(Control: TWinControl; Index: Integer; ARect: TRect;
+  State: TOwnerDrawState);
+var
+  C: TCanvas;
+  Kind: PtrInt;
+  M: Integer;
+  TS: TTextStyle;
+  R: TRect;
+  Note: string;
+begin
+  C := List.Canvas;
+  if odSelected in State then
+  begin
+    C.Brush.Color := clHighlight;
+    C.Font.Color := clHighlightText;
+  end
+  else
+  begin
+    C.Brush.Color := clWindow;
+    C.Font.Color := clWindowText;
+  end;
+  C.FillRect(ARect);
+  Kind := PtrInt(List.Items.Objects[Index]);
+  M := ARect.Bottom - ARect.Top - Em div 2;
+  DrawMark(C, Rect(ARect.Left + Em div 2, ARect.Top + Em div 4,
+    ARect.Left + Em div 2 + M, ARect.Top + Em div 4 + M), Kind = 0);
+  TS := C.TextStyle;
+  TS.Layout := tlCenter;
+  TS.SingleLine := True;
+  TS.EndEllipsis := True;
+  TS.Clipping := True;
+  TS.Opaque := False;
+  R := ARect;
+  R.Left := ARect.Left + Em + M;
+  if (Kind >= 0) and (Kind <= High(Status)) then Note := Status[Kind] else Note := '';
+  if Note <> '' then
+  begin
+    // The status sits at the right; the name has the room left of it.
+    C.Font.Style := [fsBold];
+    R.Right := ARect.Right - Em div 2;
+    TS.Alignment := taRightJustify;
+    C.TextRect(R, R.Left, R.Top, Note, TS);
+    R.Right := R.Right - C.TextWidth(Note) - Em;
+    C.Font.Style := [];
+    TS.Alignment := taLeftJustify;
+  end;
+  C.TextRect(R, R.Left, R.Top, List.Items[Index], TS);
+end;
+
+procedure TVerifyDrawer.PaintHead(Sender: TObject);
+var
+  P: TPaintBox;
+begin
+  P := TPaintBox(Sender);
+  DrawMark(P.Canvas, Rect(0, 0, P.Width, P.Height), P.Tag = 1);
+end;
+
+procedure VerifyResultsDialog(const ATitle, ASummary: string; AItems: TStrings;
+  const AStatus: array of string);
+var
+  F: TForm;
+  Em, W, H, BH, I, Bad, Rows, HeadH: Integer;
+  Head: TPaintBox;
+  Lbl: TLabel;
+  List: TListBox;
+  CloseBtn: TBitBtn;
+  D: TVerifyDrawer;
+begin
+  F := TForm.CreateNew(Application);
+  D := TVerifyDrawer.Create;
+  try
+    F.Caption := ATitle;
+    F.BorderStyle := bsSizeable;
+    F.Position := poOwnerFormCenter;
+    Em := DialogEm(F);
+    D.Em := Em;
+    SetLength(D.Status, Length(AStatus));
+    for I := 0 to High(AStatus) do D.Status[I] := AStatus[I];
+    Bad := 0;
+    for I := 0 to AItems.Count - 1 do
+      if PtrInt(AItems.Objects[I]) <> 0 then Inc(Bad);
+    W := 48 * Em;
+    HeadH := 3 * Em;
+    // The whole check's outcome: one big mark and the summary beside it.
+    Head := TPaintBox.Create(F);
+    Head.Parent := F;
+    Head.SetBounds(Em, Em, HeadH, HeadH);
+    Head.Tag := Ord(Bad = 0);
+    Head.OnPaint := @D.PaintHead;
+    Lbl := TLabel.Create(F);
+    Lbl.Parent := F;
+    Lbl.Font.Style := [fsBold];
+    Lbl.Font.Height := -Round(Em * 1.2);
+    Lbl.Caption := ASummary;
+    Lbl.AutoSize := True;
+    Lbl.Left := 2 * Em + HeadH;
+    Lbl.Top := Em + (HeadH - Lbl.Height) div 2;
+    List := TListBox.Create(F);
+    List.Parent := F;
+    List.Style := lbOwnerDrawFixed;
+    List.ItemHeight := Round(Em * 2.2);
+    List.Items.Assign(AItems);
+    D.List := List;
+    List.OnDrawItem := @D.DrawItem;
+    CloseBtn := MakeButton(F, 'Close', mrClose);
+    CloseBtn.Cancel := True;
+    CloseBtn.Default := True;
+    BH := ButtonHeight([CloseBtn], Em);
+    Rows := Max(3, Min(AItems.Count, 12));
+    H := 2 * Em + HeadH + Rows * List.ItemHeight + 4 + Em + BH + Em;
+    PlaceButtonsRight([CloseBtn], W - Em, H - Em - BH, 8 * Em, Em);
+    List.SetBounds(Em, 2 * Em + HeadH, W - 2 * Em, H - 4 * Em - HeadH - BH);
+    F.ClientWidth := W;
+    F.ClientHeight := H;
+    // Anchored once the window has its size (see ConfirmListDialog).
+    List.Anchors := [akLeft, akTop, akRight, akBottom];
+    CloseBtn.Anchors := [akRight, akBottom];
+    F.Constraints.MinWidth := 30 * Em;
+    F.Constraints.MinHeight := 14 * Em;
+    F.ActiveControl := CloseBtn;
+    F.ShowModal;
+  finally
+    F.Free;
+    D.Free;
   end;
 end;
 
