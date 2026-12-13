@@ -109,6 +109,10 @@ function VolumeSignature: string;
 { Mounts a device as the user (udisks, or gio), and says where it landed. }
 function MountVolume(const ADevice: string; out AMountPoint, AError: string): Boolean;
 
+{ What the system calls the place deleted files go: for menus and messages. }
+const
+  TrashName = {$IFDEF WINDOWS}'Recycle Bin'{$ELSE}'Trash'{$ENDIF};
+
 function TrashPaths(APaths: TStrings; out AError: string): Boolean;
 function TrashAvailable: Boolean;
 { The folder the Trash shows its files in, or '' where it is no folder. }

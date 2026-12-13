@@ -836,7 +836,9 @@ begin
   SizeW := C.TextWidth(ColTitles[2]);
   DateW := C.TextWidth(ColTitles[3]);
   C.Font.Style := [];
-  SizeW := Max(SizeW, C.TextWidth(FormatSize(Int64(1000) * 1024 * 1024 * 1024 - 1))) + 2 * Pad;
+  // The widest sizes FormatSize writes (a measured "1.1 TB" was narrower
+  // than "6.2 MB").
+  SizeW := Max(SizeW, Max(C.TextWidth('999.9 MB'), C.TextWidth('999 bytes'))) + 2 * Pad;
   DateW := Max(DateW, C.TextWidth(FormatDateTime(DateFmt, EncodeDate(2026, 12, 28) + EncodeTime(23, 58, 0, 0)))) + 2 * Pad;
   if FNameDragW > 0 then
     NameW := FNameDragW
@@ -948,7 +950,7 @@ begin
   else
     Add(FMenu.Items, 'Copy path', @MenuCopyPath);
   Add(FMenu.Items, '-', nil);
-  Add(FMenu.Items, 'Move to Trash', @MenuTrash, 0, 'Del');
+  Add(FMenu.Items, 'Move to ' + TrashName, @MenuTrash, 0, 'Del');
   Add(FMenu.Items, 'Delete permanently…', @MenuDelete, 0, 'Shift+Del');
   FMenu.PopUp(AScreenPt.X, AScreenPt.Y);
 end;

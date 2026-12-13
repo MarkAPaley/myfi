@@ -80,6 +80,10 @@ type
     procedure Run; override;
 
   public
+    { The answer for every name that already exists, given up front (the
+      Copy and Move dialogs); without it each clash asks. }
+    ConflictPreset: Boolean;
+    ConflictPresetChoice: TConflictChoice;
     DestDir: string;
     IsMove: Boolean;
     MovedFrom: TStringList;          // parent folders of moved items
@@ -94,10 +98,6 @@ type
     TargetNames: TStringList;
     UndoJob: Boolean;                // run by Undo: not itself recorded
     Verify: Boolean;
-    { The answer for every name that already exists, given up front (the
-      Copy and Move dialogs); without it each clash asks. }
-    ConflictPreset: Boolean;
-    ConflictPresetChoice: TConflictChoice;
     constructor Create;
     destructor Destroy; override;
   end;

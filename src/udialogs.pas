@@ -714,7 +714,8 @@ begin
     F.Position := poOwnerFormCenter;
     Em := DialogEm(F);
     W := 52 * Em;
-    H := 34 * Em;
+    // Never taller than the screen above the taskbar, title bar included.
+    H := Min(34 * Em, Screen.WorkAreaHeight - 4 * Em);
     List := TListView.Create(F);
     List.Parent := F;
     List.ViewStyle := vsReport;

@@ -257,8 +257,8 @@ type
     procedure SideMoveDown(Sender: TObject);
     procedure SideMoveUp(Sender: TObject);
     procedure SideOpen(Sender: TObject);
-    procedure SideProperties(Sender: TObject);
     function SidePlaceAt(X, Y: Integer): TPlace;
+    procedure SideProperties(Sender: TObject);
     procedure SideRemove(Sender: TObject);
     procedure SideRename(Sender: TObject);
     procedure SideSplitDblClick(Sender: TObject);
@@ -1505,9 +1505,9 @@ begin
     SL.Add('Num + / Num -'#9'select / deselect by pattern (*.jpg;*.png)');
     SL.Add('Num *'#9'invert selection');
     SL.Add('Ctrl+F'#9'filter this folder (Esc clears it)');
-    SL.Add('Ctrl+Shift+F, Alt+F7'#9'find files here and below');
+    SL.Add('Shift+Ctrl+F, Alt+F7'#9'find files here and below');
     SL.Add('Ctrl+Z'#9'undo the last rename, move, copy, trash or new item');
-    SL.Add('Ctrl+Shift+D'#9'duplicate (name (copy).ext beside it)');
+    SL.Add('Shift+Ctrl+D'#9'duplicate (name (copy).ext beside it)');
     SL.Add('Space'#9'folder size');
     SL.Add('type letters'#9'jump to matching name');
     SL.Add('F2'#9'rename (again: whole name); several selected: batch rename');
@@ -1517,20 +1517,20 @@ begin
     SL.Add('F5, Ctrl+R'#9'refresh');
     SL.Add('Shift+F5 / F6'#9'copy / move to other pane (verified)');
     SL.Add('drag and drop'#9'move (same drive) or copy; Ctrl copies, Shift moves');
-    SL.Add('F7, Ctrl+Shift+N'#9'new folder');
+    SL.Add('F7, Shift+Ctrl+N'#9'new folder');
     SL.Add('F9'#9'show / hide sidebar');
     SL.Add('Ctrl+B'#9'go to the sidebar (arrows, Enter; Tab or Esc back)');
-    SL.Add('Del / Shift+Del'#9'Trash / delete permanently');
+    SL.Add('Del / Shift+Del'#9'move to the ' + TrashName + ' / delete permanently');
     SL.Add('Alt+Enter'#9'properties');
-    SL.Add('Ctrl+C / X / V'#9'copy / cut / paste (works with Nautilus)');
-    SL.Add('Ctrl+Shift+C'#9'copy path');
+    SL.Add('Ctrl+C / X / V'#9'copy / cut / paste (works with ' + {$IFDEF WINDOWS}'Explorer'{$ELSE}'Nautilus'{$ENDIF} + ')');
+    SL.Add('Shift+Ctrl+C'#9'copy path');
     SL.Add('Ctrl+;'#9'type date and time (in a text field)');
     SL.Add('Ctrl+D'#9'bookmark folder');
     SL.Add('Ctrl+T / Ctrl+W'#9'new tab / close tab');
     SL.Add('Ctrl+Tab'#9'next tab');
-    SL.Add('Ctrl+Shift+T'#9'reopen closed tab');
+    SL.Add('Shift+Ctrl+T'#9'reopen closed tab');
     SL.Add('Ctrl+U'#9'swap the panes'' folders');
-    SL.Add('Ctrl+Shift+U'#9'same folder in other pane');
+    SL.Add('Shift+Ctrl+U'#9'same folder in other pane');
     SL.Add('Ctrl+wheel, Ctrl+Num+/-, Ctrl+0'#9'zoom');
     PairsDialog('Keyboard shortcuts', SL, 'Keys', 'Does', True);
   finally
@@ -1878,7 +1878,7 @@ var
 begin
   Step := TUndoStep.Create(ukTrash, '');
   if not TrashPaths(APaths, Err) then
-    MessageDlg('Could not move to ' + {$IFDEF WINDOWS}'the Recycle Bin'{$ELSE}'Trash'{$ENDIF} + ': ' + Err + LineEnding +
+    MessageDlg('Could not move to the ' + TrashName + ': ' + Err + LineEnding +
       'Use Shift+Del to delete permanently.', mtError, [mbOK], 0);
   {$IFDEF UNIX}
   // What did go to the Trash can come back (even if some did not).
@@ -3077,7 +3077,7 @@ begin
   begin
     UpdateStatus;
     FSidebar.Invalidate;
-    Caption := ExtractFileName(ActivePane.Dir) + ' — ' + AppTitle;
+    Caption := PathDisplayName(ActivePane.Dir) + ' — ' + AppTitle;
     // New names may need more or less room: the sidebar may come or go.
     if ActivePane.ContentWidth <> FSideContentW then DoLayout;
   end;
@@ -3199,7 +3199,7 @@ begin
     else if not APane.InTrash then
       AddItem(FCtxMenu.Items, Format('Rename %d items…', [Items.Count]), @ActBatchRename, 'F2');
     if not APane.InTrash then
-      AddItem(FCtxMenu.Items, 'Move to Trash', @ActTrash, 'Del');
+      AddItem(FCtxMenu.Items, 'Move to ' + TrashName, @ActTrash, 'Del');
     AddItem(FCtxMenu.Items, 'Delete permanently…', @ActDelete, 'Shift+Del');
     AddSeparator(FCtxMenu.Items);
     if AllArchives then
@@ -3347,10 +3347,10 @@ begin
     for I := 0 to AllDirs.Count - 1 do
       Preview.Add('folder  ' + AllDirs[I]);
     for I := 0 to AllJunk.Count - 1 do
-      Preview.Add('junk → Trash  ' + AllJunk[I]);
+      Preview.Add('junk → ' + TrashName + '  ' + AllJunk[I]);
     if not ConfirmListDialog('Remove empty folders',
       Format('%s %d empty folder(s) will be removed%s.', [AWhy, AllDirs.Count,
-        IfThen(AllJunk.Count > 0, Format(', and %d junk file(s) moved to Trash', [AllJunk.Count]), '')]),
+        IfThen(AllJunk.Count > 0, Format(', and %d junk file(s) moved to the %s', [AllJunk.Count, TrashName]), '')]),
       Preview, 'Remove') then Exit;
     Screen.Cursor := crHourGlass;
     try
@@ -3682,6 +3682,10 @@ var
   Fill: PtrInt;
   BarW, BarH: Integer;
   TextR, Bar: TRect;
+  Line: string;
+  {$IFDEF WINDOWS}
+  MarkW, Y, U: Integer;
+  {$ENDIF}
 begin
   C := FJobsList.Canvas;
   if odSelected in State then
@@ -3727,7 +3731,25 @@ begin
   TS.EndEllipsis := True;
   TS.Clipping := True;
   TS.Opaque := False;
-  C.TextRect(TextR, TextR.Left, TextR.Top, FJobsList.Items[Index], TS);
+  Line := FJobsList.Items[Index];
+  {$IFDEF WINDOWS}
+  // The fonts Windows is sure to have lack a tick, so the "done" mark, a
+  // square-root sign standing in for one, is drawn as a tick in its place.
+  if Copy(Line, 1, Length('√')) = '√' then
+  begin
+    MarkW := C.TextWidth('√');
+    Delete(Line, 1, Length('√'));
+    Y := (TextR.Top + TextR.Bottom) div 2;
+    U := Max(2, MarkW div 4);
+    C.Pen.Color := C.Font.Color;
+    C.Pen.Width := Max(1, FEm div 8);
+    C.Polyline([Point(TextR.Left, Y), Point(TextR.Left + U + U div 2, Y + U + U div 2),
+      Point(TextR.Left + MarkW, Y - 2 * U)]);
+    C.Pen.Width := 1;
+    TextR.Left := TextR.Left + MarkW;
+  end;
+  {$ENDIF}
+  C.TextRect(TextR, TextR.Left, TextR.Top, Line, TS);
 end;
 
 procedure TMainForm.SidebarDrawItem(Control: TWinControl; Index: Integer; ARect: TRect;

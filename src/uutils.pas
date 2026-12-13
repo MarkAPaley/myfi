@@ -20,6 +20,9 @@ type
 
 function CombinePath(const ADir, AName: string): string;
 function ParentDir(const APath: string): string;
+{ A path's last part, for titles and Name fields; a root, which has none,
+  is shown whole (Z:\, /). }
+function PathDisplayName(const APath: string): string;
 { Drops trailing separators (a root keeps its own: "/", "C:\"); on Windows
   also turns "/" into "\". }
 function NormalizeDir(const APath: string): string;
@@ -419,6 +422,12 @@ end;
 function FormatCount(N: Int64): string;
 begin
   Result := Format('%.0n', [N * 1.0]);
+end;
+
+function PathDisplayName(const APath: string): string;
+begin
+  Result := ExtractFileName(ExcludeTrailingPathDelimiter(APath));
+  if Result = '' then Result := APath;
 end;
 
 function FormatSize(ABytes: Int64): string;

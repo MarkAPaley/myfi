@@ -285,7 +285,7 @@ begin
   finally
     Item.Free;
   end;
-  Row('Name', ExtractFileName(FPath));
+  Row('Name', PathDisplayName(FPath));
   Row('Location', ExtractFileDir(FPath));
   if LSt.IsLink then
     Row('Link to', ReadLinkTarget(FPath));
@@ -1403,7 +1403,7 @@ begin
   F := TPropForm.CreateNew(Application);
   F.Tabs := TList.Create;
   try
-    F.Caption := ExtractFileName(APath) + ' — Properties';
+    F.Caption := PathDisplayName(APath) + ' — Properties';
     F.BorderStyle := bsDialog;
     F.Position := poOwnerFormCenter;
     Em := DialogEm(F);

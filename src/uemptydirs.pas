@@ -214,7 +214,7 @@ begin
         Log.Add(FormatDateTime('yyyy-mm-dd hh:nn:ss', Now) + #9'TRASH FAILED'#9 + Err);
         Result.Failed := ADirs.Count;
         if AKept <> nil then
-          AKept.Add('(nothing removed)'#9'the junk files could not go to the Trash: ' + Err);
+          AKept.Add('(nothing removed)'#9'the junk files could not go to the ' + TrashName + ': ' + Err);
         Exit;
       end;
     end;
