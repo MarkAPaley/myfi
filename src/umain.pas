@@ -41,11 +41,12 @@ type
   TDriveThread = class(TThread)
   protected
     procedure Execute; override;
+
   public
     Action: TDriveAction;
-    Target: string;              // the device to mount, or the folder to unmount
     OK: Boolean;
     Output, Note, MountPoint: string;
+    Target: string;              // the device to mount, or the folder to unmount
     constructor Create(AAction: TDriveAction; const ATarget: string);
   end;
 
@@ -67,6 +68,7 @@ type
     FDragging: Boolean;
     FDragOutTimer: TTimer;          // hands a drag leaving the window to the desktop
     FDragPaths: TStringList;        // what an in-app drag carries, or nil
+    FDriveBusy: Boolean;       // a TDriveThread is running
     FDriveSig: string;         // the drive list last shown, to notice changes
     FDualEffective: Boolean;
     FEm: Integer;
@@ -82,14 +84,13 @@ type
     FSelectPattern: string;    // last pattern of Select by pattern
     FShown: Boolean;
     FSidebar: TListBox;
-    FDriveBusy: Boolean;       // a TDriveThread is running
     FSideCursor: Integer;      // sidebar row under the keyboard, or -1
     FSideDragging: Boolean;    // the sidebar's edge is being dragged
-    FSideSplit: TPanel;        // the sidebar's draggable right edge
     FSideDrop: Integer;             // sidebar row under a drag, or -1
     FSideIndex: Integer;
     FSideMenuClosed: QWord;    // when it closed (its command runs just after)
     FSideMenuOpen: Boolean;    // the sidebar menu is up: keep the list still
+    FSideSplit: TPanel;        // the sidebar's draggable right edge
     FStatusBar: TPanel;
     FStatusLabel, FFreeLabel: TLabel;
     FTopBar: TPanel;
@@ -133,9 +134,6 @@ type
     procedure ActOpenConfig(Sender: TObject);
     procedure ActOpenNewTab(Sender: TObject);
     procedure ActOpenOtherPane(Sender: TObject);
-    procedure ActReopenTab(Sender: TObject);
-    procedure ActSameFolder(Sender: TObject);
-    procedure ActSwapPanes(Sender: TObject);
     procedure ActOpenWithApp(Sender: TObject);
     procedure ActOpenWithOther(Sender: TObject);
     procedure ActPaste(Sender: TObject);
@@ -146,10 +144,13 @@ type
     procedure ActRemoveEmpty(Sender: TObject);
     procedure ActRemoveEmptyHere(Sender: TObject);
     procedure ActRename(Sender: TObject);
+    procedure ActReopenTab(Sender: TObject);
     procedure ActRestore(Sender: TObject);
+    procedure ActSameFolder(Sender: TObject);
     procedure ActSelectPattern(Sender: TObject);
     procedure ActShortcuts(Sender: TObject);
     procedure ActShowCopyLog(Sender: TObject);
+    procedure ActSwapPanes(Sender: TObject);
     procedure ActTerminal(Sender: TObject);
     procedure ActTestArchive(Sender: TObject);
     procedure ActToggleLaunch(Sender: TObject);
@@ -167,6 +168,7 @@ type
     procedure AppKeyDownBefore(Sender: TObject; var Key: Word; Shift: TShiftState);
     procedure ApplyZoom;
     procedure BackClick(Sender: TObject);
+    procedure BeginBusy(const AMessage: string);
     procedure BuildAppMenu;
     procedure BuildUI;
     procedure CancelClick(Sender: TObject);
@@ -177,11 +179,6 @@ type
     procedure DividerMouseMove(Sender: TObject; Shift: TShiftState; X, Y: Integer);
     procedure DividerMouseUp(Sender: TObject; Button: TMouseButton; Shift: TShiftState; X, Y: Integer);
     procedure DoLayout;
-    procedure SideSplitDblClick(Sender: TObject);
-    procedure SideSplitMouseDown(Sender: TObject; Button: TMouseButton; Shift: TShiftState; X, Y: Integer);
-    procedure SideSplitMouseMove(Sender: TObject; Shift: TShiftState; X, Y: Integer);
-    procedure SideSplitMouseUp(Sender: TObject; Button: TMouseButton; Shift: TShiftState; X, Y: Integer);
-    function SidebarFitWidth: Integer;
     procedure DragOutTimerTick(Sender: TObject);
     // drag and drop
     procedure DropInto(APaths: TStrings; const ADest: string);
@@ -232,6 +229,7 @@ type
     procedure RebuildPlaces;
     procedure RefreshPanesFor(const ADir: string);
     procedure RunCustom(AAction: TCustomAction);
+    procedure RunDriveThread(T: TDriveThread; const AMessage: string);
     procedure SelectPatternPrompt(ASelect: Boolean);
     procedure SetActivePane(AIndex: Integer);
     procedure SetClipboardPaths(APaths: TStrings; ACut: Boolean);
@@ -241,22 +239,25 @@ type
     procedure SidebarDragOver(Sender, Source: TObject; X, Y: Integer; State: TDragState;
       var Accept: Boolean);
     procedure SidebarDrawItem(Control: TWinControl; Index: Integer; ARect: TRect; State: TOwnerDrawState);
-    procedure SidebarMouseUp(Sender: TObject; Button: TMouseButton; Shift: TShiftState; X, Y: Integer);
-    procedure SideMenuClose(Sender: TObject);
-    procedure SideMoveDown(Sender: TObject);
-    procedure SideMoveUp(Sender: TObject);
-    procedure BeginBusy(const AMessage: string);
-    procedure RunDriveThread(T: TDriveThread; const AMessage: string);
-    procedure SideMount(Sender: TObject);
     procedure SidebarEnterExit(Sender: TObject);
+    function SidebarFitWidth: Integer;
     function SidebarKey(var Key: Word; Shift: TShiftState): Boolean;
+    procedure SidebarMouseUp(Sender: TObject; Button: TMouseButton; Shift: TShiftState; X, Y: Integer);
     procedure SidebarMouseWheel(Sender: TObject; Shift: TShiftState; WheelDelta: Integer;
       MousePos: TPoint; var Handled: Boolean);
+    procedure SideMenuClose(Sender: TObject);
+    procedure SideMount(Sender: TObject);
     procedure SideMoveCursor(AIndex, ADir: Integer);
+    procedure SideMoveDown(Sender: TObject);
+    procedure SideMoveUp(Sender: TObject);
     procedure SideOpen(Sender: TObject);
     function SidePlaceAt(X, Y: Integer): TPlace;
     procedure SideRemove(Sender: TObject);
     procedure SideRename(Sender: TObject);
+    procedure SideSplitDblClick(Sender: TObject);
+    procedure SideSplitMouseDown(Sender: TObject; Button: TMouseButton; Shift: TShiftState; X, Y: Integer);
+    procedure SideSplitMouseMove(Sender: TObject; Shift: TShiftState; X, Y: Integer);
+    procedure SideSplitMouseUp(Sender: TObject; Button: TMouseButton; Shift: TShiftState; X, Y: Integer);
     procedure SideUnmount(Sender: TObject);
     function TargetItems: TList;
     // helpers

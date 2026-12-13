@@ -40,6 +40,7 @@ type
   private
     FActive: Boolean;
     FAnchorRow: Integer;
+    FClosedTabs: TList;        // closed tabs, newest last, for ReopenTab
     FCols: array of TColId;
     FCurTab: Integer;
     FDeferRow: Integer;       // click on a selected row: narrow to it on release
@@ -66,7 +67,6 @@ type
     FOnZoom: TPaneZoomEvent;
     FPathEdit: TEdit;
     FSizeGen: Integer;
-    FClosedTabs: TList;        // closed tabs, newest last, for ReopenTab
     FTabs: TList;
     FTabsCtl: TTabControl;
     FTypeAhead: string;
@@ -142,12 +142,12 @@ type
     procedure Navigate(const ADir: string; AAddHistory: Boolean = True; const ASelectName: string = '');
     procedure NewTab;
     procedure NextTab;
-    { Brings back the most recently closed tab, with its history; False when
-      there is none. }
-    function ReopenTab: Boolean;
     function PathOf(AItem: TFileItem): string;
     { Reads the folder again. }
     procedure Reload;
+    { Brings back the most recently closed tab, with its history; False when
+      there is none. }
+    function ReopenTab: Boolean;
     procedure SaveTabs(ATabs: TStrings; out AActive: Integer);
     procedure SelectAll(AValue: Boolean);
     { Selects (or deselects) the names matching masks such as "*.jpg;*.png";
@@ -1294,30 +1294,6 @@ begin
   Navigate(CurTab.Dir, False, CurTab.CursorName);
 end;
 
-function TFilePane.ReopenTab: Boolean;
-var
-  T: TPaneTab;
-  D: string;
-begin
-  Result := FClosedTabs.Count > 0;
-  if not Result then Exit;
-  T := TPaneTab(FClosedTabs[FClosedTabs.Count - 1]);
-  FClosedTabs.Delete(FClosedTabs.Count - 1);
-  if CursorItem <> nil then
-    CurTab.CursorName := CursorItem.Name;
-  // Its folder may be gone since: the nearest one that is left.
-  D := T.Dir;
-  while not IsRootDir(D) and not DirectoryExists(D) do
-    D := ParentDir(D);
-  if not DirectoryExists(D) then D := HomeDir;
-  FTabs.Insert(FCurTab + 1, T);
-  FCurTab := FCurTab + 1;
-  if D = T.Dir then
-    Navigate(D, False, T.CursorName)
-  else
-    Navigate(D, False);
-end;
-
 { The folder an item was deleted from, with the home folder shown as ~. }
 function TFilePane.OriginText(AItem: TFileItem): string;
 var
@@ -1429,6 +1405,30 @@ begin
   end;
   FGrid.Invalidate;
   Changed;
+end;
+
+function TFilePane.ReopenTab: Boolean;
+var
+  T: TPaneTab;
+  D: string;
+begin
+  Result := FClosedTabs.Count > 0;
+  if not Result then Exit;
+  T := TPaneTab(FClosedTabs[FClosedTabs.Count - 1]);
+  FClosedTabs.Delete(FClosedTabs.Count - 1);
+  if CursorItem <> nil then
+    CurTab.CursorName := CursorItem.Name;
+  // Its folder may be gone since: the nearest one that is left.
+  D := T.Dir;
+  while not IsRootDir(D) and not DirectoryExists(D) do
+    D := ParentDir(D);
+  if not DirectoryExists(D) then D := HomeDir;
+  FTabs.Insert(FCurTab + 1, T);
+  FCurTab := FCurTab + 1;
+  if D = T.Dir then
+    Navigate(D, False, T.CursorName)
+  else
+    Navigate(D, False);
 end;
 
 function TFilePane.RowOfIdx(AIdx: Integer): Integer;
