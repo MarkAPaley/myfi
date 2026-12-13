@@ -55,6 +55,7 @@ type
     FAnchorRow: Integer;
     FClosedTabs: TList;        // closed tabs, newest last, for ReopenTab
     FCols: array of TColId;
+    FContentW: Integer;       // width the Name and Type columns need, scroll bar included
     FCurTab: Integer;
     FDeferRow: Integer;       // click on a selected row: narrow to it on release
     FDir: string;
@@ -69,14 +70,13 @@ type
     FGrid: TPaneGrid;
     FGridH, FGridW: Integer;  // size LayoutColumns last saw: a drag survives until it changes
     FHeaderMenu: TPopupMenu;
-    FContentW: Integer;       // width the Name and Type columns need, scroll bar included
-    FNameDragW: Integer;      // Name width the user dragged; 0: fit the names on screen
-    FNameDragDir: string;     // the folder FNameDragW was dragged in
     FHoverRow: Integer;
     FIndex: Integer;
     FInTrash: Boolean;        // the folder is a Trash's files folder
     FItems: TFileList;
     FLineColor, FHoverColor, FDimColor, FSelInactive, FFolderColor: TColor;
+    FNameDragDir: string;     // the folder FNameDragW was dragged in
+    FNameDragW: Integer;      // Name width the user dragged; 0: fit the names on screen
     FOnActivate: TNotifyEvent;
     FOnChange: TNotifyEvent;
     FOnMenu: TPaneMenuEvent;
@@ -105,6 +105,7 @@ type
     procedure GridDblClick(Sender: TObject);
     procedure GridDrawCell(Sender: TObject; ACol, ARow: Integer; ARect: TRect; AState: TGridDrawState);
     procedure GridEnter(Sender: TObject);
+    procedure GridHeaderSized(Sender: TObject; IsColumn: Boolean; Index: Integer);
     procedure GridKeyDown(Sender: TObject; var Key: Word; Shift: TShiftState);
     procedure GridMouseDown(Sender: TObject; Button: TMouseButton; Shift: TShiftState; X, Y: Integer);
     procedure GridMouseLeave(Sender: TObject);
@@ -113,7 +114,6 @@ type
     procedure GridMouseWheel(Sender: TObject; Shift: TShiftState; WheelDelta: Integer;
       MousePos: TPoint; var Handled: Boolean);
     procedure GridResize(Sender: TObject);
-    procedure GridHeaderSized(Sender: TObject; IsColumn: Boolean; Index: Integer);
     procedure GridSelectCell(Sender: TObject; ACol, ARow: Integer; var CanSelect: Boolean);
     procedure GridUTF8KeyPress(Sender: TObject; var UTF8Key: TUTF8Char);
     procedure HeaderClick(ACol: Integer);
@@ -202,23 +202,6 @@ const
 
 implementation
 
-{ ---------- TPaneGrid ---------- }
-
-function TPaneGrid.NearSizableBorder(X: Integer): Boolean;
-var
-  R: TRect;
-begin
-  Result := False;
-  if (SizableCol < 0) or (SizableCol >= ColCount) or not IsFixedCellVisible(SizableCol, 0) then Exit;
-  R := CellRect(SizableCol, 0);
-  Result := Abs(X - R.Right) <= varColRowBorderTolerance;
-end;
-
-function TPaneGrid.OnSizableBorder(X: Integer): Boolean;
-begin
-  Result := (CursorState = gcsColWidthChanging) and NearSizableBorder(X);
-end;
-
 procedure TPaneGrid.MouseDown(Button: TMouseButton; Shift: TShiftState; X, Y: Integer);
 begin
   // On another column's border: take the click without starting a resize.
@@ -243,6 +226,23 @@ begin
   else
     ColSizingCursor := crDefault;
   inherited MouseMove(Shift, X, Y);
+end;
+
+{ ---------- TPaneGrid ---------- }
+
+function TPaneGrid.NearSizableBorder(X: Integer): Boolean;
+var
+  R: TRect;
+begin
+  Result := False;
+  if (SizableCol < 0) or (SizableCol >= ColCount) or not IsFixedCellVisible(SizableCol, 0) then Exit;
+  R := CellRect(SizableCol, 0);
+  Result := Abs(X - R.Right) <= varColRowBorderTolerance;
+end;
+
+function TPaneGrid.OnSizableBorder(X: Integer): Boolean;
+begin
+  Result := (CursorState = gcsColWidthChanging) and NearSizableBorder(X);
 end;
 
 const
@@ -861,6 +861,14 @@ begin
   if Assigned(FOnActivate) then FOnActivate(Self);
 end;
 
+procedure TFilePane.GridHeaderSized(Sender: TObject; IsColumn: Boolean; Index: Integer);
+begin
+  if not IsColumn or (Index <> FGrid.SizableCol) then Exit;
+  FNameDragW := FGrid.ColWidths[Index];
+  FNameDragDir := FDir;
+  LayoutColumns;   // the other columns take up the room again
+end;
+
 { ---------- keyboard ---------- }
 
 procedure TFilePane.GridKeyDown(Sender: TObject; var Key: Word; Shift: TShiftState);
@@ -1075,14 +1083,6 @@ begin
     Handled := True;
     if Assigned(FOnZoom) then FOnZoom(Self, Sign(WheelDelta));
   end;
-end;
-
-procedure TFilePane.GridHeaderSized(Sender: TObject; IsColumn: Boolean; Index: Integer);
-begin
-  if not IsColumn or (Index <> FGrid.SizableCol) then Exit;
-  FNameDragW := FGrid.ColWidths[Index];
-  FNameDragDir := FDir;
-  LayoutColumns;   // the other columns take up the room again
 end;
 
 procedure TFilePane.GridResize(Sender: TObject);

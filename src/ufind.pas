@@ -46,9 +46,9 @@ type
     FCurrent: string;
     FFound: TStringList;          // path #1 size #1 mtime, waiting for the UI
     FLock: TCriticalSection;
+    FNameRE, FTextRE: TRegExpr;   // when Regex: the compiled patterns, or nil
     FRootDev: QWord;
     FRules: TFindRules;
-    FNameRE, FTextRE: TRegExpr;   // when Regex: the compiled patterns, or nil
     FTextKey: RawByteString;
     function FileContains(const APath: string): Boolean;
     function NameMatches(const AName: string): Boolean;
@@ -76,7 +76,6 @@ type
   private
     FAnchor: Integer;             // row a Shift selection runs from
     FApps: TStringList;           // desktop files of the Open With submenu
-    FMouseHeld: Boolean;          // a button is down on a row: the mouse selects
     FCase, FRegex, FSameDrive: TCheckBox;
     FCount: Integer;              // hits in FHits
     FDimColor, FHoverColor, FSelInactive: TColor;
@@ -88,12 +87,12 @@ type
     FHits: array of TFindHit;
     FHoverRow: Integer;
     FMenu: TPopupMenu;
+    FMouseHeld: Boolean;          // a button is down on a row: the mouse selects
     FNameDragW: Integer;          // Name width the user dragged; 0: fit the names on screen
     FStart, FStop: TBitBtn;
     FStatus: TLabel;
     FThread: TFindThread;
     FTimer: TTimer;
-    procedure RegexClick(Sender: TObject);
     procedure EditKeyDown(Sender: TObject; var Key: Word; Shift: TShiftState);
     procedure Finish(ACancelled: Boolean);
     procedure FormCloseEvent(Sender: TObject; var CloseAction: TCloseAction);
@@ -110,21 +109,22 @@ type
     procedure GridResize(Sender: TObject);
     procedure GridSelection(Sender: TObject; ACol, ARow: Integer);
     function HitPath(I: Integer): string;
-    procedure MenuDelete(Sender: TObject);
-    procedure MenuTrash(Sender: TObject);
-    procedure SelectOnly(ARow: Integer);
-    procedure SelectRange(AFrom, ATo: Integer);
-    function SelectedCount: Integer;
+    function LastVisibleIdx: Integer;
     procedure Layout;
     procedure LayoutColumns;
-    function LastVisibleIdx: Integer;
     procedure MenuCopyPath(Sender: TObject);
+    procedure MenuDelete(Sender: TObject);
     procedure MenuOpen(Sender: TObject);
     procedure MenuOpenWithApp(Sender: TObject);
     procedure MenuOpenWithOther(Sender: TObject);
     procedure MenuShow(Sender: TObject);
+    procedure MenuTrash(Sender: TObject);
     procedure PopupAt(const AScreenPt: TPoint);
+    procedure RegexClick(Sender: TObject);
+    function SelectedCount: Integer;
     function SelectedPath: string;
+    procedure SelectOnly(ARow: Integer);
+    procedure SelectRange(AFrom, ATo: Integer);
     procedure StartClick(Sender: TObject);
     procedure StopClick(Sender: TObject);
     procedure StopSearch;
@@ -133,11 +133,11 @@ type
   public
     OnShowItem: TFindShowEvent;
     OnTrash, OnDelete: TFindPathsEvent;
+    constructor CreateFind(AOwner: TComponent);
     { Drops the results that are no longer there (after a Trash or Delete). }
     procedure DropMissing;
     { The selected results' paths, else the one under the cursor. }
     function SelectedPaths: TStringList;
-    constructor CreateFind(AOwner: TComponent);
     procedure ShowFor(const ADir: string);
     destructor Destroy; override;
   end;
@@ -440,18 +440,35 @@ begin
   Layout;
 end;
 
-procedure TFindForm.RegexClick(Sender: TObject);
+procedure TFindForm.DropMissing;
+var
+  I, N, Cur: Integer;
 begin
-  if FRegex.Checked then
-  begin
-    FName.TextHint := 'regular expression, e.g. ^IMG_\d+\.(jpe?g|png)$ (empty: everything)';
-    FText.TextHint := 'optional regular expression inside files (slower)';
-  end
-  else
-  begin
-    FName.TextHint := 'part of a name, or *.jpg;*.png (empty: everything)';
-    FText.TextHint := 'optional text inside files (slower)';
+  N := 0;
+  Cur := FGrid.Row;
+  for I := 0 to FCount - 1 do
+    if PathExistsL(HitPath(I)) then
+    begin
+      if N <> I then FHits[N] := FHits[I];
+      Inc(N);
+    end
+    else if I + 1 < FGrid.Row then
+      Dec(Cur);
+  if N = FCount then Exit;
+  FCount := N;
+  FHoverRow := -1;
+  FAnchor := 0;
+  FMouseHeld := True;   // the row moves under it: keep the selection as it is
+  try
+    FGrid.RowCount := 1 + FCount;
+    if FCount > 0 then FGrid.Row := Max(1, Min(Cur, FCount));
+  finally
+    FMouseHeld := False;
   end;
+  LayoutColumns;
+  FGrid.Invalidate;
+  if FThread = nil then
+    FStatus.Caption := Format('%s results.', [FormatCount(FCount)]);
 end;
 
 procedure TFindForm.EditKeyDown(Sender: TObject; var Key: Word; Shift: TShiftState);
@@ -498,89 +515,9 @@ begin
   Layout;
 end;
 
-procedure TFindForm.Layout;
-var
-  I, Y, LW, H, W, BW, BH: Integer;
-  C: TControl;
+procedure TFindForm.GridDblClick(Sender: TObject);
 begin
-  LW := 8 * FEm;
-  H := Round(FEm * 1.9);
-  W := ClientWidth;
-  BW := Max(ButtonWidth(FStart, 9 * FEm), ButtonWidth(FStop, 9 * FEm));
-  BH := ButtonHeight([FStart, FStop], FEm);
-  for I := 0 to ControlCount - 1 do
-  begin
-    C := Controls[I];
-    if (C is TLabel) and (C.Tag in [1..3]) then
-      C.SetBounds(FEm, FEm + (C.Tag - 1) * (H + FEm div 2), LW, H);
-  end;
-  Y := FEm;
-  FFolder.SetBounds(FEm + LW, Y, W - LW - BW - 3 * FEm, H);
-  FStart.SetBounds(W - BW - FEm, Y, BW, BH);
-  // Stop sits under Find, clear of it however tall the buttons measure.
-  FStop.SetBounds(W - BW - FEm, Y + Max(H + FEm div 2, BH + FEm div 3), BW, BH);
-  Inc(Y, H + FEm div 2);
-  FName.SetBounds(FEm + LW, Y, W - LW - BW - 3 * FEm, H);
-  Inc(Y, H + FEm div 2);
-  FText.SetBounds(FEm + LW, Y, W - LW - BW - 3 * FEm, H);
-  Inc(Y, H + FEm div 2);
-  FCase.SetBounds(FEm + LW, Y, 12 * FEm, H);
-  FSameDrive.SetBounds(FEm + LW + 13 * FEm, Y, 16 * FEm, H);
-  FRegex.SetBounds(FEm + LW + 30 * FEm, Y, 18 * FEm, H);
-  Inc(Y, H + FEm div 2);
-  FStatus.SetBounds(FEm, ClientHeight - H - FEm div 2, W - 2 * FEm, H);
-  // A wider target for the Name column's draggable border.
-  varColRowBorderTolerance := Max(3, FEm div 3);
-  FGrid.SetBounds(FEm, Y, W - 2 * FEm, Max(4 * FEm, FStatus.Top - Y - FEm div 2));
-  LayoutColumns;
-end;
-
-{ Index of the last hit on screen (it may be past the last hit). }
-function TFindForm.LastVisibleIdx: Integer;
-begin
-  Result := FGrid.TopRow - 1 + Max(0, (FGrid.ClientHeight - FRowH) div FRowH);
-end;
-
-{ Name is as wide as the longest name on screen (or as dragged); Size and
-  Modified fit their text; Folder takes the rest, so long folders scroll
-  only when Name leaves no room. }
-procedure TFindForm.LayoutColumns;
-var
-  C: TCanvas;
-  Avail, Pad, NameW, FolderW, SizeW, DateW, I, W: Integer;
-begin
-  if FRowH <= 0 then Exit;
-  C := FGrid.Canvas;
-  C.Font := FGrid.Font;
-  Pad := Max(3, FEm div 3);
-  FGridW := FGrid.Width;
-  FGridH := FGrid.Height;
-  Avail := FGrid.ClientWidth;
-  if Avail <= 0 then Exit;
-  C.Font.Style := [fsBold];
-  NameW := C.TextWidth(ColTitles[0]);
-  SizeW := C.TextWidth(ColTitles[2]);
-  DateW := C.TextWidth(ColTitles[3]);
-  C.Font.Style := [];
-  SizeW := Max(SizeW, C.TextWidth(FormatSize(Int64(1000) * 1024 * 1024 * 1024 - 1))) + 2 * Pad;
-  DateW := Max(DateW, C.TextWidth(FormatDateTime(DateFmt, EncodeDate(2026, 12, 28) + EncodeTime(23, 58, 0, 0)))) + 2 * Pad;
-  if FNameDragW > 0 then
-    NameW := FNameDragW
-  else
-  begin
-    for I := Max(0, FGrid.TopRow - 1) to Min(FCount - 1, LastVisibleIdx) do
-    begin
-      W := C.TextWidth(FHits[I].Name);
-      if W > NameW then NameW := W;
-    end;
-    NameW := NameW + 3 * Pad + 1;   // the third pad clears the grip
-  end;
-  NameW := Max(NameW, FEm * 4);
-  FolderW := Max(12 * FEm, Avail - NameW - SizeW - DateW);
-  if FGrid.ColWidths[0] <> NameW then FGrid.ColWidths[0] := NameW;
-  if FGrid.ColWidths[1] <> FolderW then FGrid.ColWidths[1] := FolderW;
-  if FGrid.ColWidths[2] <> SizeW then FGrid.ColWidths[2] := SizeW;
-  if FGrid.ColWidths[3] <> DateW then FGrid.ColWidths[3] := DateW;
+  if FDownRow > 0 then MenuShow(nil);
 end;
 
 procedure TFindForm.GridDrawCell(Sender: TObject; ACol, ARow: Integer; ARect: TRect;
@@ -660,11 +597,6 @@ begin
     if H.Selected then C.Pen.Color := clHighlightText else C.Pen.Color := clHighlight;
     C.Line(ARect.Left, ARect.Bottom - 1, ARect.Right, ARect.Bottom - 1);
   end;
-end;
-
-procedure TFindForm.GridDblClick(Sender: TObject);
-begin
-  if FDownRow > 0 then MenuShow(nil);
 end;
 
 procedure TFindForm.GridFocusChange(Sender: TObject);
@@ -782,130 +714,6 @@ begin
     PopupAt(FGrid.ClientToScreen(Point(X, Y)));
 end;
 
-procedure TFindForm.GridMouseUp(Sender: TObject; Button: TMouseButton; Shift: TShiftState;
-  X, Y: Integer);
-begin
-  FMouseHeld := False;
-end;
-
-{ The cursor moved. By keyboard: it selects that row, Shift extends from the
-  anchor, Ctrl moves without selecting. A mouse press has done its own. }
-procedure TFindForm.GridSelection(Sender: TObject; ACol, ARow: Integer);
-var
-  Shift: TShiftState;
-begin
-  if FMouseHeld or (ARow < 1) or (ARow > FCount) then Exit;
-  Shift := GetKeyShiftState;
-  if ssCtrl in Shift then
-    FGrid.Invalidate
-  else if (ssShift in Shift) and (FAnchor >= 1) then
-    SelectRange(FAnchor, ARow)
-  else
-    SelectOnly(ARow);
-end;
-
-procedure TFindForm.SelectOnly(ARow: Integer);
-var
-  I: Integer;
-begin
-  for I := 0 to FCount - 1 do FHits[I].Selected := (I = ARow - 1);
-  FAnchor := ARow;
-  FGrid.Invalidate;
-end;
-
-{ Selects rows AFrom..ATo (either order) and nothing else; the anchor stays. }
-procedure TFindForm.SelectRange(AFrom, ATo: Integer);
-var
-  I: Integer;
-begin
-  for I := 0 to FCount - 1 do
-    FHits[I].Selected := (I + 1 >= Min(AFrom, ATo)) and (I + 1 <= Max(AFrom, ATo));
-  FGrid.Invalidate;
-end;
-
-function TFindForm.SelectedCount: Integer;
-var
-  I: Integer;
-begin
-  Result := 0;
-  for I := 0 to FCount - 1 do
-    if FHits[I].Selected then Inc(Result);
-end;
-
-function TFindForm.HitPath(I: Integer): string;
-begin
-  Result := CombinePath(FHits[I].Folder, FHits[I].Name);
-end;
-
-function TFindForm.SelectedPaths: TStringList;
-var
-  I: Integer;
-begin
-  Result := TStringList.Create;
-  for I := 0 to FCount - 1 do
-    if FHits[I].Selected then Result.Add(HitPath(I));
-  if (Result.Count = 0) and (SelectedPath <> '') then Result.Add(SelectedPath);
-end;
-
-procedure TFindForm.DropMissing;
-var
-  I, N, Cur: Integer;
-begin
-  N := 0;
-  Cur := FGrid.Row;
-  for I := 0 to FCount - 1 do
-    if PathExistsL(HitPath(I)) then
-    begin
-      if N <> I then FHits[N] := FHits[I];
-      Inc(N);
-    end
-    else if I + 1 < FGrid.Row then
-      Dec(Cur);
-  if N = FCount then Exit;
-  FCount := N;
-  FHoverRow := -1;
-  FAnchor := 0;
-  FMouseHeld := True;   // the row moves under it: keep the selection as it is
-  try
-    FGrid.RowCount := 1 + FCount;
-    if FCount > 0 then FGrid.Row := Max(1, Min(Cur, FCount));
-  finally
-    FMouseHeld := False;
-  end;
-  LayoutColumns;
-  FGrid.Invalidate;
-  if FThread = nil then
-    FStatus.Caption := Format('%s results.', [FormatCount(FCount)]);
-end;
-
-procedure TFindForm.MenuTrash(Sender: TObject);
-var
-  L: TStringList;
-begin
-  if not Assigned(OnTrash) then Exit;
-  L := SelectedPaths;
-  try
-    if L.Count = 0 then Exit;
-    OnTrash(L);
-  finally
-    L.Free;
-  end;
-  DropMissing;
-end;
-
-procedure TFindForm.MenuDelete(Sender: TObject);
-var
-  L: TStringList;
-begin
-  if not Assigned(OnDelete) then Exit;
-  L := SelectedPaths;
-  try
-    if L.Count > 0 then OnDelete(L);   // runs as a job: DropMissing follows it
-  finally
-    L.Free;
-  end;
-end;
-
 procedure TFindForm.GridMouseLeave(Sender: TObject);
 begin
   if FHoverRow >= 0 then
@@ -929,12 +737,152 @@ begin
   end;
 end;
 
+procedure TFindForm.GridMouseUp(Sender: TObject; Button: TMouseButton; Shift: TShiftState;
+  X, Y: Integer);
+begin
+  FMouseHeld := False;
+end;
+
 procedure TFindForm.GridResize(Sender: TObject);
 begin
   // Scroll bars coming and going change only the client area: keep a
   // dragged Name width until the list itself changes size.
   if (FGrid.Width = FGridW) and (FGrid.Height = FGridH) then Exit;
   LayoutColumns;
+end;
+
+{ The cursor moved. By keyboard: it selects that row, Shift extends from the
+  anchor, Ctrl moves without selecting. A mouse press has done its own. }
+procedure TFindForm.GridSelection(Sender: TObject; ACol, ARow: Integer);
+var
+  Shift: TShiftState;
+begin
+  if FMouseHeld or (ARow < 1) or (ARow > FCount) then Exit;
+  Shift := GetKeyShiftState;
+  if ssCtrl in Shift then
+    FGrid.Invalidate
+  else if (ssShift in Shift) and (FAnchor >= 1) then
+    SelectRange(FAnchor, ARow)
+  else
+    SelectOnly(ARow);
+end;
+
+function TFindForm.HitPath(I: Integer): string;
+begin
+  Result := CombinePath(FHits[I].Folder, FHits[I].Name);
+end;
+
+{ Index of the last hit on screen (it may be past the last hit). }
+function TFindForm.LastVisibleIdx: Integer;
+begin
+  Result := FGrid.TopRow - 1 + Max(0, (FGrid.ClientHeight - FRowH) div FRowH);
+end;
+
+procedure TFindForm.Layout;
+var
+  I, Y, LW, H, W, BW, BH: Integer;
+  C: TControl;
+begin
+  LW := 8 * FEm;
+  H := Round(FEm * 1.9);
+  W := ClientWidth;
+  BW := Max(ButtonWidth(FStart, 9 * FEm), ButtonWidth(FStop, 9 * FEm));
+  BH := ButtonHeight([FStart, FStop], FEm);
+  for I := 0 to ControlCount - 1 do
+  begin
+    C := Controls[I];
+    if (C is TLabel) and (C.Tag in [1..3]) then
+      C.SetBounds(FEm, FEm + (C.Tag - 1) * (H + FEm div 2), LW, H);
+  end;
+  Y := FEm;
+  FFolder.SetBounds(FEm + LW, Y, W - LW - BW - 3 * FEm, H);
+  FStart.SetBounds(W - BW - FEm, Y, BW, BH);
+  // Stop sits under Find, clear of it however tall the buttons measure.
+  FStop.SetBounds(W - BW - FEm, Y + Max(H + FEm div 2, BH + FEm div 3), BW, BH);
+  Inc(Y, H + FEm div 2);
+  FName.SetBounds(FEm + LW, Y, W - LW - BW - 3 * FEm, H);
+  Inc(Y, H + FEm div 2);
+  FText.SetBounds(FEm + LW, Y, W - LW - BW - 3 * FEm, H);
+  Inc(Y, H + FEm div 2);
+  FCase.SetBounds(FEm + LW, Y, 12 * FEm, H);
+  FSameDrive.SetBounds(FEm + LW + 13 * FEm, Y, 16 * FEm, H);
+  FRegex.SetBounds(FEm + LW + 30 * FEm, Y, 18 * FEm, H);
+  Inc(Y, H + FEm div 2);
+  FStatus.SetBounds(FEm, ClientHeight - H - FEm div 2, W - 2 * FEm, H);
+  // A wider target for the Name column's draggable border.
+  varColRowBorderTolerance := Max(3, FEm div 3);
+  FGrid.SetBounds(FEm, Y, W - 2 * FEm, Max(4 * FEm, FStatus.Top - Y - FEm div 2));
+  LayoutColumns;
+end;
+
+{ Name is as wide as the longest name on screen (or as dragged); Size and
+  Modified fit their text; Folder takes the rest, so long folders scroll
+  only when Name leaves no room. }
+procedure TFindForm.LayoutColumns;
+var
+  C: TCanvas;
+  Avail, Pad, NameW, FolderW, SizeW, DateW, I, W: Integer;
+begin
+  if FRowH <= 0 then Exit;
+  C := FGrid.Canvas;
+  C.Font := FGrid.Font;
+  Pad := Max(3, FEm div 3);
+  FGridW := FGrid.Width;
+  FGridH := FGrid.Height;
+  Avail := FGrid.ClientWidth;
+  if Avail <= 0 then Exit;
+  C.Font.Style := [fsBold];
+  NameW := C.TextWidth(ColTitles[0]);
+  SizeW := C.TextWidth(ColTitles[2]);
+  DateW := C.TextWidth(ColTitles[3]);
+  C.Font.Style := [];
+  SizeW := Max(SizeW, C.TextWidth(FormatSize(Int64(1000) * 1024 * 1024 * 1024 - 1))) + 2 * Pad;
+  DateW := Max(DateW, C.TextWidth(FormatDateTime(DateFmt, EncodeDate(2026, 12, 28) + EncodeTime(23, 58, 0, 0)))) + 2 * Pad;
+  if FNameDragW > 0 then
+    NameW := FNameDragW
+  else
+  begin
+    for I := Max(0, FGrid.TopRow - 1) to Min(FCount - 1, LastVisibleIdx) do
+    begin
+      W := C.TextWidth(FHits[I].Name);
+      if W > NameW then NameW := W;
+    end;
+    NameW := NameW + 3 * Pad + 1;   // the third pad clears the grip
+  end;
+  NameW := Max(NameW, FEm * 4);
+  FolderW := Max(12 * FEm, Avail - NameW - SizeW - DateW);
+  if FGrid.ColWidths[0] <> NameW then FGrid.ColWidths[0] := NameW;
+  if FGrid.ColWidths[1] <> FolderW then FGrid.ColWidths[1] := FolderW;
+  if FGrid.ColWidths[2] <> SizeW then FGrid.ColWidths[2] := SizeW;
+  if FGrid.ColWidths[3] <> DateW then FGrid.ColWidths[3] := DateW;
+end;
+
+procedure TFindForm.MenuDelete(Sender: TObject);
+var
+  L: TStringList;
+begin
+  if not Assigned(OnDelete) then Exit;
+  L := SelectedPaths;
+  try
+    if L.Count > 0 then OnDelete(L);   // runs as a job: DropMissing follows it
+  finally
+    L.Free;
+  end;
+end;
+
+procedure TFindForm.MenuTrash(Sender: TObject);
+var
+  L: TStringList;
+begin
+  if not Assigned(OnTrash) then Exit;
+  L := SelectedPaths;
+  try
+    if L.Count = 0 then Exit;
+    OnTrash(L);
+  finally
+    L.Free;
+  end;
+  DropMissing;
 end;
 
 { The menu for the selected row: Open With lists the file's applications,
@@ -1005,6 +953,58 @@ begin
   FMenu.PopUp(AScreenPt.X, AScreenPt.Y);
 end;
 
+procedure TFindForm.RegexClick(Sender: TObject);
+begin
+  if FRegex.Checked then
+  begin
+    FName.TextHint := 'regular expression, e.g. ^IMG_\d+\.(jpe?g|png)$ (empty: everything)';
+    FText.TextHint := 'optional regular expression inside files (slower)';
+  end
+  else
+  begin
+    FName.TextHint := 'part of a name, or *.jpg;*.png (empty: everything)';
+    FText.TextHint := 'optional text inside files (slower)';
+  end;
+end;
+
+function TFindForm.SelectedCount: Integer;
+var
+  I: Integer;
+begin
+  Result := 0;
+  for I := 0 to FCount - 1 do
+    if FHits[I].Selected then Inc(Result);
+end;
+
+function TFindForm.SelectedPaths: TStringList;
+var
+  I: Integer;
+begin
+  Result := TStringList.Create;
+  for I := 0 to FCount - 1 do
+    if FHits[I].Selected then Result.Add(HitPath(I));
+  if (Result.Count = 0) and (SelectedPath <> '') then Result.Add(SelectedPath);
+end;
+
+procedure TFindForm.SelectOnly(ARow: Integer);
+var
+  I: Integer;
+begin
+  for I := 0 to FCount - 1 do FHits[I].Selected := (I = ARow - 1);
+  FAnchor := ARow;
+  FGrid.Invalidate;
+end;
+
+{ Selects rows AFrom..ATo (either order) and nothing else; the anchor stays. }
+procedure TFindForm.SelectRange(AFrom, ATo: Integer);
+var
+  I: Integer;
+begin
+  for I := 0 to FCount - 1 do
+    FHits[I].Selected := (I + 1 >= Min(AFrom, ATo)) and (I + 1 <= Max(AFrom, ATo));
+  FGrid.Invalidate;
+end;
+
 procedure TFindForm.MenuOpenWithApp(Sender: TObject);
 {$IFDEF UNIX}
 var
@@ -1018,11 +1018,6 @@ end;
 begin
 end;
 {$ENDIF}
-
-procedure TFindForm.MenuOpenWithOther(Sender: TObject);
-begin
-  if SelectedPath <> '' then ShowProperties(SelectedPath, 'Open With');
-end;
 
 procedure TFindForm.MenuCopyPath(Sender: TObject);
 var
@@ -1040,6 +1035,11 @@ end;
 procedure TFindForm.MenuOpen(Sender: TObject);
 begin
   if SelectedPath <> '' then OpenWithDefault(SelectedPath, ExtractFileDir(SelectedPath));
+end;
+
+procedure TFindForm.MenuOpenWithOther(Sender: TObject);
+begin
+  if SelectedPath <> '' then ShowProperties(SelectedPath, 'Open With');
 end;
 
 procedure TFindForm.MenuShow(Sender: TObject);
