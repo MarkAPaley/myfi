@@ -84,6 +84,7 @@ type
     FSelectPattern: string;    // last pattern of Select by pattern
     FShown: Boolean;
     FSidebar: TListBox;
+    FSideContentW: Integer;    // pane content width the sidebar decision used
     FSideCursor: Integer;      // sidebar row under the keyboard, or -1
     FSideDragging: Boolean;    // the sidebar's edge is being dragged
     FSideDrop: Integer;             // sidebar row under a drag, or -1
@@ -2188,7 +2189,6 @@ end;
 procedure TMainForm.DoLayout;
 var
   W, H, Y, TopH, StatusH, JobsH, SideW, PaneX, PaneW, PaneH, DivW, LeftW, BtnW, BtnH, I, Pad: Integer;
-  Wide: Boolean;
 begin
   if FEm <= 0 then Exit;
   W := ClientWidth;
@@ -2212,18 +2212,21 @@ begin
   FUpBtn.SetBounds(Pad + 3 * BtnW + Pad * 2, 0, BtnW, TopH);
   FDualBtn.SetBounds(W - Pad - BtnW, 0, BtnW, TopH);
 
-  // Sidebar collapses on narrow windows (quarter-screen and below).
-  Wide := W >= 50 * FEm;
-  // Its width is the user's, else that of its widest item; the panes always
-  // keep at least 26 em.
+  // Sidebar width is the user's, else that of its widest item. It collapses
+  // only when the pane would no longer fit its Name and Type columns (and
+  // never below 26 em).
   DivW := Max(4, FEm div 3);
-  if Settings.ShowSidebar and Wide then
+  if Settings.ShowSidebar then
   begin
     if Settings.SidebarWidth > 0 then
       SideW := Round(Settings.SidebarWidth * FEm)
     else
       SideW := SidebarFitWidth;
     SideW := Max(6 * FEm, Min(SideW, W - DivW - 26 * FEm));
+    if Assigned(FPanes[FActive]) then
+      FSideContentW := FPanes[FActive].ContentWidth;
+    if W - SideW - DivW < Max(26 * FEm, FSideContentW) then
+      SideW := 0;
   end
   else
     SideW := 0;
@@ -2957,6 +2960,8 @@ begin
     UpdateStatus;
     FSidebar.Invalidate;
     Caption := ExtractFileName(ActivePane.Dir) + ' — ' + AppTitle;
+    // New names may need more or less room: the sidebar may come or go.
+    if ActivePane.ContentWidth <> FSideContentW then DoLayout;
   end;
 end;
 

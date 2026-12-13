@@ -69,11 +69,13 @@ type
     FGrid: TPaneGrid;
     FGridH, FGridW: Integer;  // size LayoutColumns last saw: a drag survives until it changes
     FHeaderMenu: TPopupMenu;
+    FContentW: Integer;       // width the Name and Type columns need, scroll bar included
+    FNameDragW: Integer;      // Name width the user dragged; 0: fit the names on screen
+    FNameDragDir: string;     // the folder FNameDragW was dragged in
     FHoverRow: Integer;
     FIndex: Integer;
     FInTrash: Boolean;        // the folder is a Trash's files folder
     FItems: TFileList;
-    FNameTextW: Integer;      // widest name in FItems at the grid font; -1: measure again
     FLineColor, FHoverColor, FDimColor, FSelInactive, FFolderColor: TColor;
     FOnActivate: TNotifyEvent;
     FOnChange: TNotifyEvent;
@@ -111,6 +113,7 @@ type
     procedure GridMouseWheel(Sender: TObject; Shift: TShiftState; WheelDelta: Integer;
       MousePos: TPoint; var Handled: Boolean);
     procedure GridResize(Sender: TObject);
+    procedure GridHeaderSized(Sender: TObject; IsColumn: Boolean; Index: Integer);
     procedure GridSelectCell(Sender: TObject; ACol, ARow: Integer; var CanSelect: Boolean);
     procedure GridUTF8KeyPress(Sender: TObject; var UTF8Key: TUTF8Char);
     procedure HeaderClick(ACol: Integer);
@@ -178,6 +181,7 @@ type
     function StatusText: string;
     destructor Destroy; override;
     property Active: Boolean read FActive;
+    property ContentWidth: Integer read FContentW;
     property Dir: string read FDir;
     property ErrorText: string read FError;
     property Filter: string read FFilter;
@@ -320,7 +324,6 @@ begin
   FFilterEdit.OnChange := @FilterChange;
   FFilterEdit.OnKeyDown := @FilterKeyDown;
 
-  FNameTextW := -1;
   FGrid := TPaneGrid.Create(Self);
   FGrid.SizableCol := 0;
   FGrid.Parent := Self;
@@ -339,6 +342,7 @@ begin
   FGrid.OnDrawCell := @GridDrawCell;
   FGrid.OnMouseDown := @GridMouseDown;
   FGrid.OnMouseMove := @GridMouseMove;
+  FGrid.OnHeaderSized := @GridHeaderSized;
   FGrid.OnMouseUp := @GridMouseUp;
   FGrid.OnMouseLeave := @GridMouseLeave;
   FGrid.OnDblClick := @GridDblClick;
@@ -733,6 +737,13 @@ begin
     C.Font.Style := [];
     C.Pen.Color := FDimColor;
     C.Line(ARect.Left, ARect.Bottom - 1, ARect.Right, ARect.Bottom - 1);
+    if ACol = FGrid.SizableCol then
+    begin
+      // Grip on the draggable border: two short bars.
+      G := Max(3, (ARect.Bottom - ARect.Top) div 4);
+      C.Line(ARect.Right - 2, ARect.Top + G, ARect.Right - 2, ARect.Bottom - G);
+      C.Line(ARect.Right - 5, ARect.Top + G, ARect.Right - 5, ARect.Bottom - G);
+    end;
     Exit;
   end;
 
@@ -1066,6 +1077,14 @@ begin
   end;
 end;
 
+procedure TFilePane.GridHeaderSized(Sender: TObject; IsColumn: Boolean; Index: Integer);
+begin
+  if not IsColumn or (Index <> FGrid.SizableCol) then Exit;
+  FNameDragW := FGrid.ColWidths[Index];
+  FNameDragDir := FDir;
+  LayoutColumns;   // the other columns take up the room again
+end;
+
 procedure TFilePane.GridResize(Sender: TObject);
 begin
   // Scroll bars coming and going change only the client area: keep a
@@ -1137,6 +1156,7 @@ begin
   end;
   Settings.Panes[FIndex].SortCol := SortCol;
   Settings.Panes[FIndex].SortDesc := SortDesc;
+  if FCols[ACol] = ciName then FNameDragW := 0;   // re-fit to the names on screen
   Reload;
 end;
 
@@ -1172,7 +1192,8 @@ end;
 procedure TFilePane.LayoutColumns;
 var
   C: TCanvas;
-  Avail, Pad, TypeW, SizeW, DateW, MinName, NameW, NameNeed, I, W, DPad, G: Integer;
+  Avail, Pad, TypeW, SizeW, DateW, MinName, NameW, NameNeed, NameTextW, I, W, DPad, G,
+    First, Last, Spare: Integer;
   ShowSize, ShowDate: Boolean;
   Cols: array of TColId;
 begin
@@ -1201,22 +1222,31 @@ begin
   DateW := Max(C.TextWidth(FormatDateTime(DateFmt, EncodeDate(2026, 12, 28) + EncodeTime(23, 58, 0, 0))),
     C.TextWidth(ColTitle(ciDate) + ' ▲')) + Pad;
   MinName := 12 * FEm;
-  // Name fits its longest entry: glyph and text as GridDrawCell lays them out.
-  if FNameTextW < 0 then
+  // Name fits its longest entry on screen: glyph and text as GridDrawCell
+  // lays them out. Scrolling keeps the width; a Name header click re-fits.
+  C.Font.Style := [fsBold];
+  NameTextW := C.TextWidth(ColTitle(ciName) + ' ▲');
+  C.Font.Style := [];
+  if FRowH > 0 then
   begin
-    C.Font.Style := [fsBold];
-    FNameTextW := C.TextWidth(ColTitle(ciName) + ' ▲');
-    C.Font.Style := [];
-    for I := 0 to FItems.Count - 1 do
+    First := Max(0, IdxOfRow(FGrid.TopRow));
+    Last := Min(FItems.Count - 1,
+      IdxOfRow(FGrid.TopRow + (FGrid.ClientHeight - FRowH) div FRowH));
+    for I := First to Last do
     begin
       W := C.TextWidth(FItems[I].Name);
-      if W > FNameTextW then FNameTextW := W;
+      if W > NameTextW then NameTextW := W;
     end;
   end;
   DPad := Max(3, FEm div 3);
   G := FRowH - 2 * Max(2, FRowH div 5);
-  NameNeed := FNameTextW + 3 * DPad + G + 1;
+  NameNeed := NameTextW + 3 * DPad + G + 1;
+  // Name is as wide as it needs (or as dragged).
+  if FNameDragW > 0 then NameW := FNameDragW else NameW := NameNeed;
+  NameW := Max(NameW, FEm * 4);
   // Breakpoints: Date drops first, then Size. Name and Type always stay.
+  // Name's real width counts, up to MinName: long names scroll instead.
+  MinName := Min(MinName, NameW);
   ShowDate := Avail - TypeW - SizeW - DateW >= MinName;
   ShowSize := Avail - TypeW - SizeW - IfThen(ShowDate, DateW, 0) >= MinName;
   SetLength(Cols, 2);
@@ -1234,17 +1264,20 @@ begin
   FCols := Cols;
   if FGrid.ColCount <> Length(FCols) then
     FGrid.ColCount := Length(FCols);
-  NameW := Avail - TypeW - IfThen(ShowSize, SizeW, 0) - IfThen(ShowDate, DateW, 0);
+  // Spare room goes to the last column, so the header runs the full width.
+  FContentW := NameW + TypeW + GetSystemMetrics(SM_CXVSCROLL);
+  Spare := Max(0, Avail - NameW - TypeW - IfThen(ShowSize, SizeW, 0) - IfThen(ShowDate, DateW, 0));
   for I := 0 to High(FCols) do
   begin
     case FCols[I] of
-      ciName: W := Max(Max(NameW, NameNeed), FEm * 4);   // spare room still goes to Name
+      ciName: W := NameW;
       ciType: W := TypeW;
       ciSize: W := SizeW;
       ciDate: W := DateW;
     else
       W := 0;
     end;
+    if (I = High(FCols)) and (I > 0) then Inc(W, Spare);
     if FGrid.ColWidths[I] <> W then
       FGrid.ColWidths[I] := W;
   end;
@@ -1259,7 +1292,6 @@ begin
   if AEm <= 0 then Exit;
   FEm := AEm;
   FRowH := Round(AEm * 1.55);
-  FNameTextW := -1;   // the font may have changed
   Pad := Max(2, AEm div 4);
   W := ClientWidth;
   Y := 3;  // room for the active-pane accent line
@@ -1279,6 +1311,8 @@ begin
   end;
   FGrid.SetBounds(0, Y, W, Max(0, ClientHeight - Y));
   FGrid.DefaultRowHeight := FRowH;
+  // A wider target for the Name column's draggable border.
+  varColRowBorderTolerance := Max(3, AEm div 3);
   if FGrid.RowCount > 0 then
     FGrid.RowHeights[0] := FRowH;
   LayoutColumns;
@@ -1475,7 +1509,7 @@ begin
   FUp := (FDir <> '') and not IsRootDir(FDir);
   FGrid.RowCount := 1 + Ord(FUp) + FItems.Count;
   FHoverRow := -1;
-  FNameTextW := -1;
+  if FDir <> FNameDragDir then FNameDragW := 0;   // a new folder fits its names
   LayoutColumns;
   if CurName <> '' then
   begin
@@ -1487,6 +1521,7 @@ begin
       FGrid.Row := RowOfIdx(I);
     end;
   end;
+  LayoutColumns;   // fit Name to the rows now on screen
   FGrid.Invalidate;
   Changed;
 end;
