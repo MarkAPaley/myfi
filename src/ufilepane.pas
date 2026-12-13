@@ -209,7 +209,7 @@ var
   R: TRect;
 begin
   Result := False;
-  if (SizableCol < 0) or (SizableCol >= ColCount) or not IsCellVisible(SizableCol, 0) then Exit;
+  if (SizableCol < 0) or (SizableCol >= ColCount) or not IsFixedCellVisible(SizableCol, 0) then Exit;
   R := CellRect(SizableCol, 0);
   Result := Abs(X - R.Right) <= varColRowBorderTolerance;
 end;
