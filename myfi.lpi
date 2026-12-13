@@ -11,8 +11,8 @@
       <SessionStorage Value="InProjectDir"/>
       <Title Value="myfi"/>
       <ResourceType Value="res"/>
-      <Icon Value="0"/>
       <UseXPManifest Value="True"/>
+      <Icon Value="0"/>
     </General>
     <BuildModes>
       <Item Name="Linux Debug" Default="True"/>
@@ -185,6 +185,9 @@
         -XX
         -Xs
         -dWPO"/>
+            <ExecuteAfter>
+              <Command Value="/bin/sh $(ProjPath)postbuild.sh $(TargetFile)"/>
+            </ExecuteAfter>
           </Other>
         </CompilerOptions>
       </Item>
@@ -514,6 +517,9 @@
     </Linking>
     <Other>
       <CustomOptions Value="-dDEBUG"/>
+      <ExecuteAfter>
+        <Command Value="/bin/sh $(ProjPath)postbuild.sh $(TargetFile)"/>
+      </ExecuteAfter>
     </Other>
   </CompilerOptions>
   <Debugging>

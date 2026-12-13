@@ -3,6 +3,7 @@
 # bundleme.sh -- packages a myfi release into bin/release/:
 #   * myfi-<version>-x86_64.AppImage: the Linux build with the GTK2
 #     libraries it uses, so it also runs where GTK2 is no longer installed;
+#     with its .zsync file, for AppImageUpdate (see UPDATE_INFORMATION);
 #   * myfi-<version>-setup-win64.exe and myfi-<version>-setup-win32.exe,
 #     the Windows installers, built from windows/myfi-setup.iss by Inno
 #     Setup's command-line compiler (ISCC.exe) running under Wine;
@@ -40,6 +41,13 @@
 #                it needs, separated by spaces).
 #   LINUXDEPLOY  linuxdeploy, if it is not on the PATH or in ~/.local/bin
 #                (https://github.com/linuxdeploy/linuxdeploy/releases).
+#   UPDATE_INFORMATION  the update information embedded in the AppImage,
+#                which tells AppImageUpdate where to find the next version
+#                (default: the latest GitHub release of MarkAPaley/myfi,
+#                gh-releases-zsync|MarkAPaley|myfi|latest|myfi-*-x86_64.AppImage.zsync).
+#                With it, linuxdeploy also writes myfi-<version>-x86_64.AppImage.zsync;
+#                upload that to the release with the AppImage. Set it empty
+#                for neither.
 #   WINEPREFIX   the Wine prefix Inno Setup is installed in (default ~/.wine).
 #   ISCC         ISCC.exe itself, as a Linux path, if it is not in
 #                "drive_c/Program Files (x86)/Inno Setup <n>/" (or
@@ -333,13 +341,24 @@ EOF
     [[ -f "$APPDIR/usr/lib/libgdk-x11-2.0.so.0" ]] \
         || die "linuxdeploy did not bundle libgdk-x11-2.0.so.0 (see $LDLOG)."
     ln -sf libgdk-x11-2.0.so.0 "$APPDIR/usr/lib/libgdk-x11-2.0.so"
-    rm -f -- "$OUTDIR/$APPIMAGE"
+    rm -f -- "$OUTDIR/$APPIMAGE" "$OUTDIR/$APPIMAGE.zsync" "$APPIMAGE.zsync"
+    # With update information, the plugin embeds it in the AppImage and
+    # writes $APPIMAGE.zsync beside it (or, in some versions, in the
+    # current folder).
+    UPDATE_INFO="${UPDATE_INFORMATION-gh-releases-zsync|MarkAPaley|myfi|latest|myfi-*-x86_64.AppImage.zsync}"
     ARCH=x86_64 LINUXDEPLOY_OUTPUT_VERSION="$VERSION" LDAI_OUTPUT="$ROOT/$OUTDIR/$APPIMAGE" \
+        LDAI_UPDATE_INFORMATION="$UPDATE_INFO" UPDATE_INFORMATION="$UPDATE_INFO" \
         "$LD" --appdir "$APPDIR" --output appimage >> "$LDLOG" 2>&1 \
         || { tail -30 "$LDLOG" >&2; die "linuxdeploy failed (see $LDLOG)."; }
     [[ -f "$OUTDIR/$APPIMAGE" ]] || die "linuxdeploy finished, but $APPIMAGE is missing (see $LDLOG)."
     chmod +x -- "$OUTDIR/$APPIMAGE"
     OUTPUTS+=("$APPIMAGE")
+    if [[ -n "$UPDATE_INFO" ]]; then
+        [[ -f "$APPIMAGE.zsync" ]] && mv -f -- "$APPIMAGE.zsync" "$OUTDIR/"
+        [[ -f "$OUTDIR/$APPIMAGE.zsync" ]] \
+            || die "linuxdeploy finished, but $APPIMAGE.zsync is missing (see $LDLOG)."
+        OUTPUTS+=("$APPIMAGE.zsync")
+    fi
     echo
 fi
 
