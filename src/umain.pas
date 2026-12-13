@@ -175,6 +175,7 @@ type
     procedure CancelClick(Sender: TObject);
     procedure ClearClick(Sender: TObject);
     procedure Compress(const AFormat: string; AAskOptions: Boolean);
+    function ConfirmDelete(APaths: TStrings): Boolean;
     function CustomApplies(AAction: TCustomAction; AItems: TList; ABackground: Boolean): Boolean;
     procedure DividerMouseDown(Sender: TObject; Button: TMouseButton; Shift: TShiftState; X, Y: Integer);
     procedure DividerMouseMove(Sender: TObject; Shift: TShiftState; X, Y: Integer);
@@ -185,12 +186,10 @@ type
     procedure DropInto(APaths: TStrings; const ADest: string);
     procedure DualClick(Sender: TObject);
     procedure Extract(AMode: TExtractMode);
-    procedure FindShowItem(const APath: string);
-    procedure FindTrash(APaths: TStrings);
     procedure FindDelete(APaths: TStrings);
     procedure FindDeleteFinished(AJob: TJob);
-    function ConfirmDelete(APaths: TStrings): Boolean;
-    procedure TrashList(APaths: TStrings);
+    procedure FindShowItem(const APath: string);
+    procedure FindTrash(APaths: TStrings);
     procedure FormCloseQueryEvent(Sender: TObject; var CanClose: Boolean);
     procedure FormDropFilesEvent(Sender: TObject; const FileNames: array of string);
     procedure FormKeyDownEvent(Sender: TObject; var Key: Word; Shift: TShiftState);
@@ -268,6 +267,7 @@ type
     function TargetItems: TList;
     // helpers
     function TargetPaths: TStringList;
+    procedure TrashList(APaths: TStrings);
     procedure UpClick(Sender: TObject);
     procedure UpdateJobsPanel;
     procedure UpdateStatus;
@@ -284,6 +284,11 @@ var
   MainForm: TMainForm;
 
 implementation
+
+{$IFDEF UNIX}
+uses
+  BaseUnix;
+{$ENDIF}
 
 const
   AppTitle = 'myfi';
@@ -1544,13 +1549,51 @@ end;
 { The line to leave typed at the prompt for a file opened in a terminal,
   or '' for a file with nothing to run. Programs and scripts are told by
   their first bytes (an ELF header or a "#!" line), not the executable bit:
-  on NTFS and FAT mounts every file has that. }
+  on NTFS and FAT mounts every file has that.
+
+  A script (.sh, or any file starting "#!") runs as ./name when it can be
+  run as it is. When it cannot (no execute permission, or a noexec mount),
+  the program its #! line names is typed in front of it: "bash name.sh",
+  "python3 name.py"; with no #! line, bash. }
 function TerminalTypeAhead(const APath: string): string;
 var
   Name, Ext, Head, Laz: string;
   FS: TFileStream;
   I, N: Integer;
   Safe: Boolean;
+
+  { The command that runs the script without its execute bit: from the #!
+    line (env's program, not env itself), its arguments kept. }
+  function Interpreter: string;
+  var
+    Line, Prog: string;
+    Parts: TStringArray;
+    K: Integer;
+  begin
+    Result := 'bash';
+    if Copy(Head, 1, 2) <> '#!' then Exit;
+    Line := Copy(Head, 3, MaxInt);
+    K := Pos(#10, Line);
+    if K > 0 then SetLength(Line, K - 1);
+    Line := Trim(StringReplace(Line, #9, ' ', [rfReplaceAll]));
+    Parts := Line.Split([' '], TStringSplitOptions.ExcludeEmpty);
+    if Length(Parts) = 0 then Exit;
+    K := 0;
+    if ExtractFileName(Parts[0]) = 'env' then
+    begin
+      // #!/usr/bin/env [-S] python3 -u: the program is the first non-option.
+      K := 1;
+      while (K <= High(Parts)) and (Copy(Parts[K], 1, 1) = '-') do Inc(K);
+      if K > High(Parts) then Exit;
+    end;
+    // By its bare name when PATH finds it (/bin/bash: bash), else in full.
+    Prog := ExtractFileName(Parts[K]);
+    if FindExe(Prog) = '' then Prog := ShellQuote(Parts[K]);
+    Result := Prog;
+    for K := K + 1 to High(Parts) do
+      Result := Result + ' ' + Parts[K];
+  end;
+
 begin
   Result := '';
   Name := ExtractFileName(APath);
@@ -1574,14 +1617,14 @@ begin
       Exit(ShellQuote(Laz + '/lazbuild') + ' --lazarusdir=' + ShellQuote(Laz) + ' ' + Name);
     Exit('lazbuild ' + Name);
   end;
-  if (Ext = '.sh') or (Ext = '.appimage') or (Ext = '.run') then
+  if (Ext = '.appimage') or (Ext = '.run') then
     Exit('./' + Name);
   Head := '';
   try
     FS := TFileStream.Create(APath, fmOpenRead or fmShareDenyNone);
     try
-      SetLength(Head, 4);
-      N := FS.Read(Head[1], 4);
+      SetLength(Head, 256);   // room for the #! line
+      N := FS.Read(Head[1], 256);
       SetLength(Head, N);
     finally
       FS.Free;
@@ -1589,7 +1632,15 @@ begin
   except
     Head := '';
   end;
-  if (Copy(Head, 1, 2) = '#!') or (Head = #127'ELF') then
+  if (Ext = '.sh') or (Copy(Head, 1, 2) = '#!') then
+  begin
+    // access() also says no on a noexec mount, where ./ would fail too.
+    if FpAccess(APath, X_OK) = 0 then
+      Result := './' + Name
+    else
+      Result := Interpreter + ' ' + Name;
+  end
+  else if Copy(Head, 1, 4) = #127'ELF' then
     Result := './' + Name;
 end;
 
