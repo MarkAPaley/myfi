@@ -186,6 +186,11 @@ type
     procedure DualClick(Sender: TObject);
     procedure Extract(AMode: TExtractMode);
     procedure FindShowItem(const APath: string);
+    procedure FindTrash(APaths: TStrings);
+    procedure FindDelete(APaths: TStrings);
+    procedure FindDeleteFinished(AJob: TJob);
+    function ConfirmDelete(APaths: TStrings): Boolean;
+    procedure TrashList(APaths: TStrings);
     procedure FormCloseQueryEvent(Sender: TObject; var CanClose: Boolean);
     procedure FormDropFilesEvent(Sender: TObject; const FileNames: array of string);
     procedure FormKeyDownEvent(Sender: TObject; var Key: Word; Shift: TShiftState);
@@ -535,9 +540,7 @@ begin
   Paths := TargetPaths;
   try
     if Paths.Count = 0 then Exit;
-    if not ConfirmListDialog('Delete permanently',
-      Format('Permanently delete %d item(s)? This cannot be undone.', [Paths.Count]),
-      Paths, 'Delete') then Exit;
+    if not ConfirmDelete(Paths) then Exit;
     J := TDeleteJob.Create;
     J.Paths.Assign(Paths);
     J.Title := Format('Delete %d item(s)', [Paths.Count]);
@@ -1188,6 +1191,8 @@ procedure TMainForm.ActFind(Sender: TObject);
 begin
   if FCtxPane = nil then FCtxPane := ActivePane;
   FindWindow.OnShowItem := @FindShowItem;
+  FindWindow.OnTrash := @FindTrash;
+  FindWindow.OnDelete := @FindDelete;
   FindWindow.ShowFor(FCtxPane.Dir);
 end;
 
@@ -1792,9 +1797,6 @@ end;
 procedure TMainForm.ActTrash(Sender: TObject);
 var
   Paths: TStringList;
-  Err: string;
-  Step: TUndoStep;
-  I: Integer;
 begin
   if FCtxPane = nil then FCtxPane := ActivePane;
   if InTrash(FCtxPane.Dir) then
@@ -1805,26 +1807,85 @@ begin
   Paths := TargetPaths;
   try
     if Paths.Count = 0 then Exit;
-    Step := TUndoStep.Create(ukTrash, '');
-    if not TrashPaths(Paths, Err) then
-      MessageDlg('Could not move to ' + {$IFDEF WINDOWS}'the Recycle Bin'{$ELSE}'Trash'{$ENDIF} + ': ' + Err + LineEnding +
-        'Use Shift+Del to delete permanently.', mtError, [mbOK], 0);
-    {$IFDEF UNIX}
-    // What did go to the Trash can come back (even if some did not).
-    for I := 0 to Paths.Count - 1 do
-      if not PathExistsL(Paths[I]) then Step.Pairs.Add(MakePair(Paths[I], ''));
-    if Step.Pairs.Count = 1 then
-      Step.Title := 'Move "' + ExtractFileName(PairFirst(Step.Pairs[0])) + '" to Trash'
-    else
-      Step.Title := Format('Move %d items to Trash', [Step.Pairs.Count]);
-    FUndo.Push(Step);
-    {$ELSE}
-    Step.Free;   // the Recycle Bin is not undone here
-    {$ENDIF}
+    TrashList(Paths);
     FCtxPane.Reload;
   finally
     Paths.Free;
   end;
+end;
+
+{ Moves APaths to the Trash, as one step Undo can take back. }
+procedure TMainForm.TrashList(APaths: TStrings);
+var
+  Err: string;
+  Step: TUndoStep;
+  I: Integer;
+begin
+  Step := TUndoStep.Create(ukTrash, '');
+  if not TrashPaths(APaths, Err) then
+    MessageDlg('Could not move to ' + {$IFDEF WINDOWS}'the Recycle Bin'{$ELSE}'Trash'{$ENDIF} + ': ' + Err + LineEnding +
+      'Use Shift+Del to delete permanently.', mtError, [mbOK], 0);
+  {$IFDEF UNIX}
+  // What did go to the Trash can come back (even if some did not).
+  for I := 0 to APaths.Count - 1 do
+    if not PathExistsL(APaths[I]) then Step.Pairs.Add(MakePair(APaths[I], ''));
+  if Step.Pairs.Count = 1 then
+    Step.Title := 'Move "' + ExtractFileName(PairFirst(Step.Pairs[0])) + '" to Trash'
+  else
+    Step.Title := Format('Move %d items to Trash', [Step.Pairs.Count]);
+  FUndo.Push(Step);
+  {$ELSE}
+  Step.Free;   // the Recycle Bin is not undone here
+  {$ENDIF}
+end;
+
+function TMainForm.ConfirmDelete(APaths: TStrings): Boolean;
+begin
+  Result := ConfirmListDialog('Delete permanently',
+    Format('Permanently delete %d item(s)? This cannot be undone.', [APaths.Count]),
+    APaths, 'Delete');
+end;
+
+{ Find results to the Trash; those already in a Trash are deleted instead
+  (the only way on is out), after the usual confirmation. }
+procedure TMainForm.FindTrash(APaths: TStrings);
+var
+  ToTrash, ToDelete: TStringList;
+  I: Integer;
+begin
+  ToTrash := TStringList.Create;
+  ToDelete := TStringList.Create;
+  try
+    for I := 0 to APaths.Count - 1 do
+      if InTrash(ExtractFileDir(APaths[I])) then ToDelete.Add(APaths[I])
+      else ToTrash.Add(APaths[I]);
+    if ToTrash.Count > 0 then TrashList(ToTrash);
+    if ToDelete.Count > 0 then FindDelete(ToDelete);
+    RefreshPanesFor('');
+  finally
+    ToTrash.Free;
+    ToDelete.Free;
+  end;
+end;
+
+procedure TMainForm.FindDelete(APaths: TStrings);
+var
+  J: TDeleteJob;
+begin
+  if not ConfirmDelete(APaths) then Exit;
+  J := TDeleteJob.Create;
+  J.Paths.Assign(APaths);
+  J.Title := Format('Delete %d item(s)', [APaths.Count]);
+  J.DevKey := StatDev(ExtractFileDir(APaths[0]));
+  J.OnFinished := @FindDeleteFinished;
+  Jobs.Add(J);
+end;
+
+procedure TMainForm.FindDeleteFinished(AJob: TJob);
+begin
+  JobFinished(AJob);
+  RefreshPanesFor('');   // the results may come from any folder
+  FindWindow.DropMissing;
 end;
 
 procedure TMainForm.ActZoomIn(Sender: TObject);
