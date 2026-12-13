@@ -18,7 +18,7 @@ uses
   Buttons, Menus, Dialogs, Grids, LCLType, LCLIntf, LCLProc, Clipbrd, LazUTF8, StrUtils,
   uUtils, uPlatform, uSettings, uFileItems, uFilePane, uJobs, uBookmarks, uEmptyDirs,
   uDialogs, uArchive, uProperties, uFontDialog, uDesktopShortcut, uDragOut, uUndo, uBatchRename, uFind, uChecksum,
-  base64;
+  uMenuItems, base64;
 
 type
   TPlaceKind = (plHeader, plPlace, plBookmark, plDrive, plVolume);  // plVolume: not mounted
@@ -964,7 +964,11 @@ end;
 
 function IsTrashPlace(P: TPlace): Boolean;
 begin
+  {$IFDEF WINDOWS}
+  Result := (P.Kind = plPlace) and (P.Path = RecycleBinPlace);
+  {$ELSE}
   Result := (P.Kind = plPlace) and (P.Path <> '') and (P.Path = TrashFilesFolder);
+  {$ENDIF}
 end;
 
 { Whether the home Trash holds anything; the sidebar shows Trash in bold
@@ -976,6 +980,9 @@ var
   D: string;
 begin
   Full := False;
+  {$IFDEF WINDOWS}
+  Full := RecycleBinHasItems;
+  {$ENDIF}
   D := TrashFilesFolder;
   if (D <> '') and (FindFirst(CombinePath(D, '*'), faAnyFile, SR) = 0) then
   try
@@ -1000,6 +1007,21 @@ procedure TMainForm.ActEmptyTrash(Sender: TObject);
 var
   Output: string;
 begin
+  {$IFDEF WINDOWS}
+  if MessageDlg('Permanently delete everything in the Recycle Bin, on every drive?' +
+    LineEnding + 'This cannot be undone.', mtWarning, [mbYes, mbNo], 0) <> mrYes then Exit;
+  Screen.Cursor := crHourGlass;
+  try
+    if not EmptyRecycleBin(Output) then
+      MessageDlg('Could not empty the Recycle Bin:' + LineEnding + Output, mtError, [mbOK], 0)
+    else
+      FStatusLabel.Caption := 'The Recycle Bin is empty.';
+  finally
+    Screen.Cursor := crDefault;
+  end;
+  UpdateTrashState;
+  Exit;
+  {$ENDIF}
   if MessageDlg('Permanently delete everything in the Trash, on every drive?' +
     LineEnding + 'This cannot be undone.', mtWarning, [mbYes, mbNo], 0) <> mrYes then Exit;
   Screen.Cursor := crHourGlass;
@@ -1959,7 +1981,7 @@ end;
 function TMainForm.AddItem(AParent: TMenuItem; const ACaption: string; AHandler: TNotifyEvent;
   const AShortcut: string; ATag: PtrInt): TMenuItem;
 begin
-  Result := TMenuItem.Create(AParent);
+  Result := NewMenuItem(AParent);
   Result.Caption := ACaption;
   Result.OnClick := AHandler;
   Result.Tag := ATag;
@@ -2167,7 +2189,7 @@ begin
   AddSeparator(FSideMenu.Items);
   AddItem(FSideMenu.Items, 'Unmount', @SideUnmount, '', 0);
   AddItem(FSideMenu.Items, 'Eject (safe to remove)', @SideUnmount, '', 1);
-  AddItem(FSideMenu.Items, 'Empty Trash…', @ActEmptyTrash);
+  AddItem(FSideMenu.Items, {$IFDEF WINDOWS}'Empty Recycle Bin…'{$ELSE}'Empty Trash…'{$ENDIF}, @ActEmptyTrash);
   AddItem(FSideMenu.Items, 'Mount', @SideMount);
 
   FJobTimer := TTimer.Create(Self);
@@ -3444,6 +3466,9 @@ begin
   end;
   D := TrashFilesFolder;
   if (D <> '') and DirectoryExists(D) then Add(plPlace, 'Trash', D);
+  {$IFDEF WINDOWS}
+  Add(plPlace, 'Recycle Bin', RecycleBinPlace);
+  {$ENDIF}
   {$IFDEF UNIX}
   Add(plPlace, 'Computer', PathDelim);
   {$ENDIF}
@@ -3999,6 +4024,14 @@ begin
       'and it will appear under Drives.', mtInformation, [mbOK], 0);
     Exit;
   end;
+  {$IFDEF WINDOWS}
+  if IsTrashPlace(P) then
+  begin
+    if not OpenRecycleBin then
+      FStatusLabel.Caption := 'Could not open the Recycle Bin.';
+    Exit;
+  end;
+  {$ENDIF}
   ActivePane.Navigate(P.Path);
   // A click leaves the focus in the sidebar, for the arrow keys.
   if Sender <> FSidebar then ActivePane.FocusGrid;
@@ -4141,9 +4174,17 @@ begin
 end;
 
 procedure TMainForm.WatchTimerTick(Sender: TObject);
+{$IFDEF WINDOWS}
+const
+  Ticks: Integer = 0;   // asking the Recycle Bin reads every drive's: not every tick
+{$ENDIF}
 var
   I: Integer;
 begin
+  {$IFDEF WINDOWS}
+  Inc(Ticks);
+  if Ticks mod 4 = 0 then
+  {$ENDIF}
   UpdateTrashState;
   // A drive plugged in, ejected or unmounted elsewhere updates the sidebar.
   // Not while a sidebar menu is open: it acts on the entry it opened on.
@@ -4348,6 +4389,9 @@ begin
   I := FSidebar.ItemAtPos(Point(X, Y), True);
   if I < 0 then Exit;
   Result := TPlace(FSidebar.Items.Objects[I]);
+  {$IFDEF WINDOWS}
+  if IsTrashPlace(Result) then Exit;   // a drop there goes to the Recycle Bin
+  {$ENDIF}
   if (Result.Kind = plHeader) or (Result.Path = '') or not DirectoryExists(Result.Path) then
     Result := nil;
 end;
@@ -4358,8 +4402,17 @@ var
 begin
   SetSideDrop(-1);
   P := SidePlaceAt(X, Y);
-  if (P <> nil) and (FDragPaths <> nil) then
-    DropInto(FDragPaths, P.Path);
+  if (P = nil) or (FDragPaths = nil) then Exit;
+  {$IFDEF WINDOWS}
+  if IsTrashPlace(P) then
+  begin
+    TrashList(FDragPaths);
+    RefreshPanesFor('');
+    UpdateTrashState;
+    Exit;
+  end;
+  {$ENDIF}
+  DropInto(FDragPaths, P.Path);
 end;
 
 procedure TMainForm.SidebarDragOver(Sender, Source: TObject; X, Y: Integer; State: TDragState;

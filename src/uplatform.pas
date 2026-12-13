@@ -129,6 +129,17 @@ function GetClipboardFiles(APaths: TStrings; out ACut: Boolean): Boolean;
   window of its own, in ADir, and leaves AText typed at its first prompt
   (not run). False if it could not be started. }
 function StartConsoleTyped(const ACommandLine, ADir, AText: string): Boolean;
+
+{ The Recycle Bin is no folder myfi can show: the sidebar lists it under
+  this path, opens it in Explorer, and empties it from here. }
+const
+  RecycleBinPlace = 'shell:RecycleBinFolder';
+{ Whether the Recycle Bin, on any drive, holds anything. }
+function RecycleBinHasItems: Boolean;
+{ Empties the Recycle Bin on every drive, without asking. }
+function EmptyRecycleBin(out AError: string): Boolean;
+{ Opens the Recycle Bin in Explorer, to look in it or restore from it. }
+function OpenRecycleBin: Boolean;
 {$ENDIF}
 
 implementation
@@ -1384,6 +1395,40 @@ end;
 function TrashFilesFolder: string;
 begin
   Result := '';      // the Recycle Bin is not a folder myfi can show
+end;
+
+type
+  // SHQUERYRBINFO: shellapi.h packs it to 1 byte on 32-bit Windows.
+  TRecycleBinInfo = {$IFDEF CPU64}record{$ELSE}packed record{$ENDIF}
+    cbSize: DWORD;
+    i64Size: Int64;
+    i64NumItems: Int64;
+  end;
+
+function RecycleBinHasItems: Boolean;
+var
+  Info: TRecycleBinInfo;
+begin
+  FillChar(Info, SizeOf(Info), 0);
+  Info.cbSize := SizeOf(Info);
+  Result := Succeeded(SHQueryRecycleBinW(nil, LPSHQUERYRBINFO(@Info))) and (Info.i64NumItems > 0);
+end;
+
+function EmptyRecycleBin(out AError: string): Boolean;
+var
+  R: HRESULT;
+begin
+  AError := '';
+  R := SHEmptyRecycleBinW(0, nil, SHERB_NOCONFIRMATION);
+  // It fails when there was nothing to empty: only what is left counts.
+  Result := Succeeded(R) or not RecycleBinHasItems;
+  if not Result then
+    AError := Format('The Recycle Bin refused (error %x).', [R]);
+end;
+
+function OpenRecycleBin: Boolean;
+begin
+  Result := ShellExecuteW(0, 'open', 'explorer.exe', RecycleBinPlace, nil, SW_SHOWNORMAL) > 32;
 end;
 
 procedure CallNt(const AName: string; AProcess: TProcess);

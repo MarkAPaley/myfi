@@ -10,7 +10,7 @@ uses
   cthreads,
   {$ENDIF}
   Interfaces, Forms, SysUtils,
-  uPlatform, uUtils, uHash, uSettings, uFileItems, uEmptyDirs, uJobs, uBookmarks,
+  uPlatform, uUtils, uMenuItems, uHash, uSettings, uFileItems, uEmptyDirs, uJobs, uBookmarks,
   uDialogs, uArchive, uProperties, uFontDialog, uDesktopShortcut, uDragOut, uUndo, uBatchRename, uFind, uChecksum, uFilePane, uMain;
 
 {$R *.res}

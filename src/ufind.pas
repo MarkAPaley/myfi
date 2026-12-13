@@ -26,7 +26,7 @@ interface
 uses
   Classes, LCLType, SysUtils, Types, Math, SyncObjs, Forms, Controls, StdCtrls, ExtCtrls,
   Grids, Graphics, Buttons, Menus, Clipbrd, Masks, LazUTF8, RegExpr,
-  LCLProc, uUtils, uPlatform, uDialogs, uFilePane, uProperties;
+  LCLProc, uUtils, uPlatform, uDialogs, uFilePane, uProperties, uMenuItems;
 
 type
   TFindShowEvent = procedure(const APath: string) of object;
@@ -895,7 +895,7 @@ var
   function Add(AParent: TMenuItem; const ACaption: string; AHandler: TNotifyEvent;
     ATag: Integer = 0; const AKey: string = ''): TMenuItem;
   begin
-    Result := TMenuItem.Create(FMenu);
+    Result := NewMenuItem(FMenu);
     Result.Caption := ACaption;
     Result.OnClick := AHandler;
     Result.Tag := ATag;

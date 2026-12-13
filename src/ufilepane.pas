@@ -17,7 +17,7 @@ interface
 uses
   Classes, SysUtils, Types, Math, Controls, Graphics, Grids, ExtCtrls, StdCtrls,
   ComCtrls, LCLType, LCLIntf, Menus, Forms, LazUTF8, Masks,
-  uUtils, uPlatform, uSettings, uFileItems, uEmptyDirs;
+  uUtils, uPlatform, uSettings, uFileItems, uEmptyDirs, uMenuItems;
 
 type
   TColId = (ciName, ciType, ciSize, ciDate);
@@ -354,7 +354,7 @@ begin
   FGrid.OnResize := @GridResize;
 
   FHeaderMenu := TPopupMenu.Create(Self);
-  MI := TMenuItem.Create(FHeaderMenu);
+  MI := NewMenuItem(FHeaderMenu);
   MI.Caption := 'Sort Type by Kind';
   MI.OnClick := @HeaderKindClick;
   FHeaderMenu.Items.Add(MI);
