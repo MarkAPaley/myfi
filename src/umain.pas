@@ -3429,7 +3429,14 @@ begin
   Settings.ActivePane := FActive;
   FPanes[FActive].SetActive(True);
   FPanes[1 - FActive].SetActive(False);
-  if not FDualEffective then DoLayout;
+  if FDualEffective then
+  begin
+    // A click re-fits Name to the rows on screen, as in single-pane view.
+    FPanes[FActive].LayoutColumns;
+    if FPanes[FActive].ContentWidth <> FSideContentW then DoLayout;
+  end
+  else
+    DoLayout;
   FSidebar.Invalidate;
   UpdateStatus;
 end;
