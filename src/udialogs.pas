@@ -17,6 +17,15 @@ function RenameDialog(const AOldName: string; out ANewName: string): Boolean;
 function TextDialog(const ATitle, APrompt: string; var AValue: string;
   AMask: Boolean = False): Boolean;
 function ConflictDialog(const ADest: string; out AApplyAll: Boolean): TConflictChoice;
+
+{ Copy or Move to a folder: the destination (ADest, editable), whether to
+  verify the copies (AVerify comes in as the setting, for this job only),
+  and what to do when a name already exists: AAsk, or else AChoice for
+  every one. A move within one drive is a rename and copies nothing, so
+  there the verify box is greyed. }
+function CopyDialog(const ATitle, APrompt: string; ASources: TStrings; AMove: Boolean;
+  var ADest: string; var AVerify: Boolean; out AAsk: Boolean;
+  out AChoice: TConflictChoice): Boolean;
 function CompressDialog(var AOpts: TCompressOptions): Boolean;
 function ConfirmListDialog(const ATitle, AIntro: string; AItems: TStrings;
   const AOkCaption: string): Boolean;
@@ -610,22 +619,15 @@ end;
 type
   TPairsForm = class(TForm)
   public
+    Filter: TEdit;
     Keys, Values: TStringList;
     List: TListView;
-    Filter: TEdit;
     procedure Fill;
     procedure FilterChange(Sender: TObject);
     procedure FilterKeyDown(Sender: TObject; var Key: Word; Shift: TShiftState);
     procedure ListUTF8KeyPress(Sender: TObject; var UTF8Key: TUTF8Char);
     destructor Destroy; override;
   end;
-
-destructor TPairsForm.Destroy;
-begin
-  Keys.Free;
-  Values.Free;
-  inherited Destroy;
-end;
 
 { The rows whose key or meaning holds the filter text. }
 procedure TPairsForm.Fill;
@@ -685,6 +687,13 @@ begin
   Filter.Text := Filter.Text + UTF8Key;
   Filter.SelStart := UTF8Length(Filter.Text);
   UTF8Key := '';
+end;
+
+destructor TPairsForm.Destroy;
+begin
+  Keys.Free;
+  Values.Free;
+  inherited Destroy;
 end;
 
 procedure PairsDialog(const ATitle: string; APairs: TStrings;
@@ -852,6 +861,122 @@ begin
     Result := F.ShowModal = mrOK;
     if Result then
       AValue := F.Edit.Text;
+  finally
+    F.Free;
+  end;
+end;
+
+{ ---------- copy / move ---------- }
+
+type
+  TCopyForm = class(TRenameForm)
+  public
+    IsMove: Boolean;
+    Sources: TStrings;
+    VerifyBox: TCheckBox;
+    procedure DestChange(Sender: TObject);
+  end;
+
+{ For a move, the verify box counts only when something leaves its drive. }
+procedure TCopyForm.DestChange(Sender: TObject);
+var
+  Dev: QWord;
+  I: Integer;
+  Copies: Boolean;
+begin
+  if not IsMove then Exit;
+  Copies := True;
+  if DirectoryExists(Edit.Text) then
+  begin
+    Dev := StatDev(Edit.Text);
+    Copies := False;
+    for I := 0 to Sources.Count - 1 do
+      if StatDev(ExtractFileDir(ExcludeTrailingPathDelimiter(Sources[I]))) <> Dev then
+      begin
+        Copies := True;
+        Break;
+      end;
+  end;
+  VerifyBox.Enabled := Copies;
+end;
+
+function CopyDialog(const ATitle, APrompt: string; ASources: TStrings; AMove: Boolean;
+  var ADest: string; var AVerify: Boolean; out AAsk: Boolean;
+  out AChoice: TConflictChoice): Boolean;
+const
+  Choices: array[1..3] of TConflictChoice = (ccOverwrite, ccSkip, ccKeepBoth);
+var
+  F: TCopyForm;
+  Em, W, Y, LW: Integer;
+  OK, Cancel: TBitBtn;
+  Lbl, ExistsLbl: TLabel;
+  Exists: TComboBox;
+begin
+  AAsk := True;
+  AChoice := ccSkip;
+  F := TCopyForm.CreateNew(Application);
+  try
+    F.Caption := ATitle;
+    F.BorderStyle := bsDialog;
+    F.Position := poOwnerFormCenter;
+    F.IsMove := AMove;
+    F.Sources := ASources;
+    Em := DialogEm(F);
+    W := 46 * Em;
+    Lbl := TLabel.Create(F);
+    Lbl.Parent := F;
+    Lbl.Caption := APrompt;
+    Lbl.SetBounds(Em, Em, W - 2 * Em, Round(Em * 1.4));
+    F.Edit := TEdit.Create(F);
+    F.Edit.Parent := F;
+    F.Edit.Text := ADest;
+    F.Edit.AutoSelect := False;
+    F.Edit.SetBounds(Em, Round(Em * 2.6), W - 2 * Em, Round(Em * 1.9));
+    F.BaseLen := UTF8Length(ADest);
+    Y := F.Edit.Top + F.Edit.Height + Em;
+
+    F.VerifyBox := TCheckBox.Create(F);
+    F.VerifyBox.Parent := F;
+    F.VerifyBox.Caption := 'Verify each copy (read it back)';
+    F.VerifyBox.Checked := AVerify;
+    F.VerifyBox.SetBounds(Em, Y, W - 2 * Em, Round(Em * 1.6));
+    Y := Y + F.VerifyBox.Height + Em;
+
+    ExistsLbl := TLabel.Create(F);
+    ExistsLbl.Parent := F;
+    ExistsLbl.Caption := 'If a file exists:';
+    LW := F.Canvas.TextWidth(ExistsLbl.Caption) + Em;
+    Exists := TComboBox.Create(F);
+    Exists.Parent := F;
+    Exists.Style := csDropDownList;
+    Exists.Items.Add('Ask');
+    Exists.Items.Add('Overwrite');
+    Exists.Items.Add('Skip');
+    Exists.Items.Add('Keep both');
+    Exists.ItemIndex := 0;
+    Exists.SetBounds(Em + LW, Y, 14 * Em, Exists.Height);
+    ExistsLbl.SetBounds(Em, Y + (Exists.Height - Round(Em * 1.4)) div 2, LW, Round(Em * 1.4));
+    ExistsLbl.FocusControl := Exists;
+    Y := Y + Exists.Height + Em;
+
+    OK := MakeButton(F, 'OK', mrOK);
+    OK.Default := True;
+    Cancel := MakeButton(F, 'Cancel', mrCancel);
+    Cancel.Cancel := True;
+    F.ClientWidth := W;
+    F.ClientHeight := Y + PlaceButtonsRight([OK, Cancel], W - Em, Y, 7 * Em, Em) + Em;
+    F.Edit.OnChange := @F.DestChange;
+    F.DestChange(nil);
+    F.OnShow := @F.FormShowEvent;
+    Result := F.ShowModal = mrOK;
+    if Result then
+    begin
+      ADest := F.Edit.Text;
+      // A greyed box (a rename) leaves the setting as it was.
+      if F.VerifyBox.Enabled then AVerify := F.VerifyBox.Checked;
+      AAsk := Exists.ItemIndex <= 0;
+      if not AAsk then AChoice := Choices[Exists.ItemIndex];
+    end;
   finally
     F.Free;
   end;

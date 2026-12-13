@@ -94,6 +94,10 @@ type
     TargetNames: TStringList;
     UndoJob: Boolean;                // run by Undo: not itself recorded
     Verify: Boolean;
+    { The answer for every name that already exists, given up front (the
+      Copy and Move dialogs); without it each clash asks. }
+    ConflictPreset: Boolean;
+    ConflictPresetChoice: TConflictChoice;
     constructor Create;
     destructor Destroy; override;
   end;
@@ -605,8 +609,11 @@ var
 begin
   State := jsRunning;
   PlanCount := 0;
-  ConflictAll := False;
-  ConflictAllChoice := ccSkip;
+  ConflictAll := ConflictPreset;
+  if ConflictPreset then
+    ConflictAllChoice := ConflictPresetChoice
+  else
+    ConflictAllChoice := ccSkip;
   LogLines := TStringList.Create;
   Remap := TStringList.Create;
   Top := TStringList.Create;

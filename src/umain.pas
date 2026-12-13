@@ -229,8 +229,9 @@ type
     procedure PruneEmpty(const ARoots: TStrings; AIncludeRoots: Boolean; const AWhy: string);
     procedure PushUndo(AKind: TUndoKind; const ATitle: string; APairs: TStrings); overload;
     procedure PushUndo(AKind: TUndoKind; const ATitle, A, B: string); overload;
-    procedure QueueCopy(APaths: TStrings; const ADest: string; AMove: Boolean;
-      AUndoJob: Boolean = False);
+    function QueueCopy(APaths: TStrings; const ADest: string; AMove: Boolean;
+      AUndoJob: Boolean = False; AStart: Boolean = True): TCopyJob;
+    procedure CopyOrMoveOther(AMove: Boolean);
     procedure RebuildPlaces;
     procedure RefreshPanesFor(const ADir: string);
     procedure RunCustom(AAction: TCustomAction);
@@ -469,24 +470,8 @@ begin
 end;
 
 procedure TMainForm.ActCopyOther(Sender: TObject);
-var
-  Paths: TStringList;
-  Dest: string;
 begin
-  Paths := TargetPaths;
-  try
-    if Paths.Count = 0 then Exit;
-    Dest := FPanes[1 - FCtxPane.Index].Dir;
-    if not TextDialog('Copy', Format('Copy %d item(s) to:', [Paths.Count]), Dest) then Exit;
-    if not DirectoryExists(Dest) then
-    begin
-      MessageDlg('Folder not found: ' + Dest, mtError, [mbOK], 0);
-      Exit;
-    end;
-    QueueCopy(Paths, Dest, False);
-  finally
-    Paths.Free;
-  end;
+  CopyOrMoveOther(False);
 end;
 
 { Tag of the menu item: 0 full path (ExpandFileName), 1 containing folder
@@ -616,24 +601,8 @@ begin
 end;
 
 procedure TMainForm.ActMoveOther(Sender: TObject);
-var
-  Paths: TStringList;
-  Dest: string;
 begin
-  Paths := TargetPaths;
-  try
-    if Paths.Count = 0 then Exit;
-    Dest := FPanes[1 - FCtxPane.Index].Dir;
-    if not TextDialog('Move', Format('Move %d item(s) to:', [Paths.Count]), Dest) then Exit;
-    if not DirectoryExists(Dest) then
-    begin
-      MessageDlg('Folder not found: ' + Dest, mtError, [mbOK], 0);
-      Exit;
-    end;
-    QueueCopy(Paths, Dest, True);
-  finally
-    Paths.Free;
-  end;
+  CopyOrMoveOther(True);
 end;
 
 procedure TMainForm.ActNewDocument(Sender: TObject);
@@ -3390,11 +3359,14 @@ begin
   end;
 end;
 
-procedure TMainForm.QueueCopy(APaths: TStrings; const ADest: string; AMove: Boolean;
-  AUndoJob: Boolean);
+{ AStart False hands back the job unqueued, for the caller to adjust and
+  then give to Jobs.Add. }
+function TMainForm.QueueCopy(APaths: TStrings; const ADest: string; AMove: Boolean;
+  AUndoJob: Boolean; AStart: Boolean): TCopyJob;
 var
   J: TCopyJob;
 begin
+  Result := nil;
   if APaths.Count = 0 then Exit;
   J := TCopyJob.Create;
   J.UndoJob := AUndoJob;
@@ -3414,7 +3386,41 @@ begin
   J.ResultName := ExtractFileName(APaths[0]);
   J.OnFinished := @JobFinished;
   J.OnConflict := @JobConflict;
-  Jobs.Add(J);
+  Result := J;
+  if AStart then Jobs.Add(J);
+end;
+
+{ Shift+F5 / F6: copy or move the selection to the other pane's folder,
+  with the destination, verify and name-clash answer asked first. }
+procedure TMainForm.CopyOrMoveOther(AMove: Boolean);
+var
+  Paths: TStringList;
+  Dest, Verb: string;
+  Verify, Ask: Boolean;
+  Choice: TConflictChoice;
+  J: TCopyJob;
+begin
+  Paths := TargetPaths;
+  try
+    if Paths.Count = 0 then Exit;
+    Dest := FPanes[1 - FCtxPane.Index].Dir;
+    Verify := Settings.VerifyCopies;
+    Verb := IfThen(AMove, 'Move', 'Copy');
+    if not CopyDialog(Verb, Format('%s %d item(s) to:', [Verb, Paths.Count]), Paths, AMove,
+      Dest, Verify, Ask, Choice) then Exit;
+    if not DirectoryExists(Dest) then
+    begin
+      MessageDlg('Folder not found: ' + Dest, mtError, [mbOK], 0);
+      Exit;
+    end;
+    J := QueueCopy(Paths, Dest, AMove, False, False);
+    J.Verify := Verify;
+    J.ConflictPreset := not Ask;
+    J.ConflictPresetChoice := Choice;
+    Jobs.Add(J);
+  finally
+    Paths.Free;
+  end;
 end;
 
 { ---------- sidebar ---------- }
