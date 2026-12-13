@@ -11,7 +11,12 @@ unit uFind;
   Stay on this drive: does not descend into other mounted drives, which
   also keeps a search of / out of /proc and /sys. Links to folders are never
   followed, so a search cannot loop.
-  Nothing is hidden: dotfiles and dot-folders are searched like the rest. }
+  Nothing is hidden: dotfiles and dot-folders are searched like the rest.
+  Regular expression: Name and Containing are regular expressions (FPC's
+  RegExpr, byte-wise: case folding covers ASCII only). A Name pattern
+  matches anywhere in the name unless anchored with ^ and $. Containing is
+  matched within each chunk plus the 4 KB before it, so a match longer than
+  that may be missed. }
 
 {$mode objfpc}{$H+}
 {$codepage utf8}
@@ -20,7 +25,7 @@ interface
 
 uses
   Classes, LCLType, SysUtils, Types, Math, SyncObjs, Forms, Controls, StdCtrls, ExtCtrls,
-  Grids, Graphics, Buttons, Menus, Clipbrd, Masks, LazUTF8,
+  Grids, Graphics, Buttons, Menus, Clipbrd, Masks, LazUTF8, RegExpr,
   LCLProc, uUtils, uPlatform, uDialogs, uFilePane, uProperties;
 
 type
@@ -32,6 +37,7 @@ type
     NamePattern: string;
     Text: string;
     MatchCase: Boolean;
+    Regex: Boolean;               // Name and Text are regular expressions
     SameDrive: Boolean;
   end;
 
@@ -42,6 +48,7 @@ type
     FLock: TCriticalSection;
     FRootDev: QWord;
     FRules: TFindRules;
+    FNameRE, FTextRE: TRegExpr;   // when Regex: the compiled patterns, or nil
     FTextKey: RawByteString;
     function FileContains(const APath: string): Boolean;
     function NameMatches(const AName: string): Boolean;
@@ -70,7 +77,7 @@ type
     FAnchor: Integer;             // row a Shift selection runs from
     FApps: TStringList;           // desktop files of the Open With submenu
     FMouseHeld: Boolean;          // a button is down on a row: the mouse selects
-    FCase, FSameDrive: TCheckBox;
+    FCase, FRegex, FSameDrive: TCheckBox;
     FCount: Integer;              // hits in FHits
     FDimColor, FHoverColor, FSelInactive: TColor;
     FDownRow: Integer;            // row of the last mouse press (0: the header)
@@ -86,6 +93,7 @@ type
     FStatus: TLabel;
     FThread: TFindThread;
     FTimer: TTimer;
+    procedure RegexClick(Sender: TObject);
     procedure EditKeyDown(Sender: TObject; var Key: Word; Shift: TShiftState);
     procedure Finish(ACancelled: Boolean);
     procedure FormCloseEvent(Sender: TObject; var CloseAction: TCloseAction);
@@ -139,6 +147,10 @@ function FindWindow: TFindForm;
 
 implementation
 
+{ A compiled regular expression, case-insensitive unless AMatchCase; raises
+  ERegExpr for a bad pattern. }
+function MakeRegex(const APattern: string; AMatchCase: Boolean): TRegExpr; forward;
+
 const
   MaxResults = 20000;
   ChunkSize = 256 * 1024;
@@ -155,6 +167,19 @@ begin
   Result := GFind;
 end;
 
+function MakeRegex(const APattern: string; AMatchCase: Boolean): TRegExpr;
+begin
+  Result := TRegExpr.Create;
+  try
+    Result.ModifierI := not AMatchCase;
+    Result.Expression := APattern;
+    Result.Compile;
+  except
+    Result.Free;
+    raise;
+  end;
+end;
+
 { ---------- the search thread ---------- }
 
 constructor TFindThread.Create(const ARules: TFindRules);
@@ -167,7 +192,14 @@ begin
   FFound := TStringList.Create;
   FRules := ARules;
   FTextKey := ARules.Text;
-  if not ARules.MatchCase then FTextKey := LowerCase(FTextKey);
+  if ARules.Regex then
+  begin
+    // Patterns were checked by the window, so these compile.
+    if ARules.NamePattern <> '' then FNameRE := MakeRegex(ARules.NamePattern, ARules.MatchCase);
+    if ARules.Text <> '' then FTextRE := MakeRegex(ARules.Text, ARules.MatchCase);
+  end
+  else if not ARules.MatchCase then
+    FTextKey := LowerCase(FTextKey);
   if FileInfo(ARules.Root, St) then FRootDev := St.Dev else FRootDev := 0;
 end;
 
@@ -202,14 +234,21 @@ begin
   try
     SetLength(Buf, ChunkSize);
     Carry := '';
-    Keep := Length(FTextKey) - 1;
+    if FTextRE <> nil then Keep := 4096 else Keep := Length(FTextKey) - 1;
     repeat
       if Terminated then Exit;
       N := FileRead(H, Buf[1], ChunkSize);
       if N <= 0 then Break;
       Hay := Carry + Copy(Buf, 1, N);
-      if not FRules.MatchCase then Hay := LowerCase(Hay);
-      if Pos(FTextKey, Hay) > 0 then Exit(True);
+      if FTextRE <> nil then
+      begin
+        if FTextRE.Exec(Hay) then Exit(True);
+      end
+      else
+      begin
+        if not FRules.MatchCase then Hay := LowerCase(Hay);
+        if Pos(FTextKey, Hay) > 0 then Exit(True);
+      end;
       // Keep the tail, so a match split between chunks is still seen.
       if Keep > 0 then Carry := Copy(Hay, Max(1, Length(Hay) - Keep + 1), Keep)
       else Carry := '';
@@ -225,6 +264,7 @@ var
 begin
   P := FRules.NamePattern;
   if P = '' then Exit(True);
+  if FNameRE <> nil then Exit(FNameRE.Exec(AName));
   if (Pos('*', P) > 0) or (Pos('?', P) > 0) then
     Result := MatchesMaskList(AName, P, ';', FRules.MatchCase)
   else if FRules.MatchCase then
@@ -281,6 +321,8 @@ end;
 
 destructor TFindThread.Destroy;
 begin
+  FNameRE.Free;
+  FTextRE.Free;
   FFound.Free;
   FLock.Free;
   inherited Destroy;
@@ -334,6 +376,8 @@ begin
   FText.TextHint := 'optional text inside files (slower)';
   FCase := MakeCheck('Match case', False);
   FSameDrive := MakeCheck('Stay on this drive', True);
+  FRegex := MakeCheck('Regular expression', False);
+  FRegex.OnClick := @RegexClick;
   FStart := MakeButton(Self, 'Find', mrNone);
   FStart.OnClick := @StartClick;
   FStop := MakeButton(Self, 'Stop', mrNone);
@@ -394,6 +438,20 @@ begin
   OnClose := @FormCloseEvent;
   OnResize := @FormResizeEvent;
   Layout;
+end;
+
+procedure TFindForm.RegexClick(Sender: TObject);
+begin
+  if FRegex.Checked then
+  begin
+    FName.TextHint := 'regular expression, e.g. ^IMG_\d+\.(jpe?g|png)$ (empty: everything)';
+    FText.TextHint := 'optional regular expression inside files (slower)';
+  end
+  else
+  begin
+    FName.TextHint := 'part of a name, or *.jpg;*.png (empty: everything)';
+    FText.TextHint := 'optional text inside files (slower)';
+  end;
 end;
 
 procedure TFindForm.EditKeyDown(Sender: TObject; var Key: Word; Shift: TShiftState);
@@ -467,7 +525,8 @@ begin
   FText.SetBounds(FEm + LW, Y, W - LW - BW - 3 * FEm, H);
   Inc(Y, H + FEm div 2);
   FCase.SetBounds(FEm + LW, Y, 12 * FEm, H);
-  FSameDrive.SetBounds(FEm + LW + 13 * FEm, Y, 18 * FEm, H);
+  FSameDrive.SetBounds(FEm + LW + 13 * FEm, Y, 16 * FEm, H);
+  FRegex.SetBounds(FEm + LW + 30 * FEm, Y, 18 * FEm, H);
   Inc(Y, H + FEm div 2);
   FStatus.SetBounds(FEm, ClientHeight - H - FEm div 2, W - 2 * FEm, H);
   // A wider target for the Name column's draggable border.
@@ -1010,6 +1069,22 @@ end;
 procedure TFindForm.StartClick(Sender: TObject);
 var
   R: TFindRules;
+
+  function CheckRegex(const APattern, AField: string): Boolean;
+  begin
+    Result := True;
+    if APattern = '' then Exit;
+    try
+      MakeRegex(APattern, R.MatchCase).Free;
+    except
+      on E: Exception do
+      begin
+        FStatus.Caption := AField + ': not a valid regular expression (' + E.Message + ')';
+        Result := False;
+      end;
+    end;
+  end;
+
 begin
   StopSearch;
   R.Root := NormalizeDir(Trim(FFolder.Text));
@@ -1022,6 +1097,13 @@ begin
   R.NamePattern := Trim(FName.Text);
   R.Text := FText.Text;
   R.MatchCase := FCase.Checked;
+  R.Regex := FRegex.Checked;
+  if R.Regex then
+  begin
+    // A bad pattern is reported here, not found to match nothing.
+    if not CheckRegex(R.NamePattern, 'Name') then Exit;
+    if not CheckRegex(R.Text, 'Containing') then Exit;
+  end;
   R.SameDrive := FSameDrive.Checked;
   FCount := 0;
   FHits := nil;
