@@ -31,6 +31,19 @@ type
     destructor Destroy; override;
   end;
 
+  { The pane's grid. Only the right border of column SizableCol can be
+    dragged: the other borders show no sizing cursor, and a click on one is
+    an ordinary header click. }
+  TPaneGrid = class(TDrawGrid)
+  protected
+    procedure MouseDown(Button: TMouseButton; Shift: TShiftState; X, Y: Integer); override;
+    procedure MouseMove(Shift: TShiftState; X, Y: Integer); override;
+  public
+    SizableCol: Integer;
+    function NearSizableBorder(X: Integer): Boolean;
+    function OnSizableBorder(X: Integer): Boolean;
+  end;
+
   TFilePane = class;
   TPaneOpenEvent = procedure(APane: TFilePane; AItem: TFileItem) of object;
   TPaneMenuEvent = procedure(APane: TFilePane; const AScreenPt: TPoint; ABackground: Boolean) of object;
@@ -53,12 +66,14 @@ type
     FFilter: string;          // names shown must contain this (or match it, with * ?)
     FFiltered: Integer;       // items the filter hides
     FFilterEdit: TEdit;
-    FGrid: TDrawGrid;
+    FGrid: TPaneGrid;
+    FGridH, FGridW: Integer;  // size LayoutColumns last saw: a drag survives until it changes
     FHeaderMenu: TPopupMenu;
     FHoverRow: Integer;
     FIndex: Integer;
     FInTrash: Boolean;        // the folder is a Trash's files folder
     FItems: TFileList;
+    FNameTextW: Integer;      // widest name in FItems at the grid font; -1: measure again
     FLineColor, FHoverColor, FDimColor, FSelInactive, FFolderColor: TColor;
     FOnActivate: TNotifyEvent;
     FOnChange: TNotifyEvent;
@@ -166,7 +181,7 @@ type
     property Dir: string read FDir;
     property ErrorText: string read FError;
     property Filter: string read FFilter;
-    property Grid: TDrawGrid read FGrid;
+    property Grid: TPaneGrid read FGrid;
     property Index: Integer read FIndex;
     property InTrash: Boolean read FInTrash;
     property Items: TFileList read FItems;
@@ -182,6 +197,49 @@ const
   DateFmt = 'yyyy-mm-dd  hh:nn';
 
 implementation
+
+{ ---------- TPaneGrid ---------- }
+
+function TPaneGrid.NearSizableBorder(X: Integer): Boolean;
+var
+  R: TRect;
+begin
+  Result := False;
+  if (SizableCol < 0) or (SizableCol >= ColCount) or not IsCellVisible(SizableCol, 0) then Exit;
+  R := CellRect(SizableCol, 0);
+  Result := Abs(X - R.Right) <= varColRowBorderTolerance;
+end;
+
+function TPaneGrid.OnSizableBorder(X: Integer): Boolean;
+begin
+  Result := (CursorState = gcsColWidthChanging) and NearSizableBorder(X);
+end;
+
+procedure TPaneGrid.MouseDown(Button: TMouseButton; Shift: TShiftState; X, Y: Integer);
+begin
+  // On another column's border: take the click without starting a resize.
+  if (CursorState = gcsColWidthChanging) and not NearSizableBorder(X) then
+  begin
+    Options := Options - [goColSizing];
+    try
+      inherited MouseDown(Button, Shift, X, Y);
+    finally
+      Options := Options + [goColSizing];
+    end;
+  end
+  else
+    inherited MouseDown(Button, Shift, X, Y);
+end;
+
+procedure TPaneGrid.MouseMove(Shift: TShiftState; X, Y: Integer);
+begin
+  // The grid offers every border for sizing; show the cursor only on ours.
+  if NearSizableBorder(X) then
+    ColSizingCursor := crHSplit
+  else
+    ColSizingCursor := crDefault;
+  inherited MouseMove(Shift, X, Y);
+end;
 
 const
   ColTitles: array[TColId] of string = ('Name', 'Type', 'Size', 'Modified');
@@ -262,16 +320,19 @@ begin
   FFilterEdit.OnChange := @FilterChange;
   FFilterEdit.OnKeyDown := @FilterKeyDown;
 
-  FGrid := TDrawGrid.Create(Self);
+  FNameTextW := -1;
+  FGrid := TPaneGrid.Create(Self);
+  FGrid.SizableCol := 0;
   FGrid.Parent := Self;
   FGrid.DefaultDrawing := False;
   FGrid.FixedCols := 0;
   FGrid.FixedRows := 1;
   FGrid.RowCount := 1;
   FGrid.ColCount := 4;
-  FGrid.Options := [goRowSelect, goThumbTracking, goSmoothScroll];
+  FGrid.Options := [goRowSelect, goThumbTracking, goSmoothScroll, goColSizing];
   FGrid.FocusRectVisible := False;
-  FGrid.ScrollBars := ssAutoVertical;   // columns always fit: never a horizontal bar
+  // A horizontal bar appears only when names are wider than the pane.
+  FGrid.ScrollBars := ssAutoBoth;
   FGrid.BorderStyle := bsNone;
   FGrid.GridLineWidth := 0;
   FGrid.TabStop := True;
@@ -869,6 +930,7 @@ begin
   R := RowOfY(Y);
   if R = 0 then
   begin
+    if FGrid.OnSizableBorder(X) then Exit;   // the grid resizes the Name column
     if Button = mbLeft then
       HeaderClick(ACol)
     else if Button = mbRight then
@@ -1006,6 +1068,9 @@ end;
 
 procedure TFilePane.GridResize(Sender: TObject);
 begin
+  // Scroll bars coming and going change only the client area: keep a
+  // dragged Name width until the pane itself changes size.
+  if (FGrid.Width = FGridW) and (FGrid.Height = FGridH) then Exit;
   LayoutColumns;
 end;
 
@@ -1107,7 +1172,7 @@ end;
 procedure TFilePane.LayoutColumns;
 var
   C: TCanvas;
-  Avail, Pad, TypeW, SizeW, DateW, MinName, NameW, I, W: Integer;
+  Avail, Pad, TypeW, SizeW, DateW, MinName, NameW, NameNeed, I, W, DPad, G: Integer;
   ShowSize, ShowDate: Boolean;
   Cols: array of TColId;
 begin
@@ -1115,6 +1180,8 @@ begin
   C := FGrid.Canvas;
   C.Font := FGrid.Font;
   Pad := FEm;
+  FGridW := FGrid.Width;
+  FGridH := FGrid.Height;
   Avail := FGrid.ClientWidth;
   if Avail <= 0 then Exit;
   TypeW := C.TextWidth(ColTitle(ciType) + ' ▲');
@@ -1134,6 +1201,21 @@ begin
   DateW := Max(C.TextWidth(FormatDateTime(DateFmt, EncodeDate(2026, 12, 28) + EncodeTime(23, 58, 0, 0))),
     C.TextWidth(ColTitle(ciDate) + ' ▲')) + Pad;
   MinName := 12 * FEm;
+  // Name fits its longest entry: glyph and text as GridDrawCell lays them out.
+  if FNameTextW < 0 then
+  begin
+    C.Font.Style := [fsBold];
+    FNameTextW := C.TextWidth(ColTitle(ciName) + ' ▲');
+    C.Font.Style := [];
+    for I := 0 to FItems.Count - 1 do
+    begin
+      W := C.TextWidth(FItems[I].Name);
+      if W > FNameTextW then FNameTextW := W;
+    end;
+  end;
+  DPad := Max(3, FEm div 3);
+  G := FRowH - 2 * Max(2, FRowH div 5);
+  NameNeed := FNameTextW + 3 * DPad + G + 1;
   // Breakpoints: Date drops first, then Size. Name and Type always stay.
   ShowDate := Avail - TypeW - SizeW - DateW >= MinName;
   ShowSize := Avail - TypeW - SizeW - IfThen(ShowDate, DateW, 0) >= MinName;
@@ -1156,7 +1238,7 @@ begin
   for I := 0 to High(FCols) do
   begin
     case FCols[I] of
-      ciName: W := Max(NameW, FEm * 4);
+      ciName: W := Max(Max(NameW, NameNeed), FEm * 4);   // spare room still goes to Name
       ciType: W := TypeW;
       ciSize: W := SizeW;
       ciDate: W := DateW;
@@ -1177,6 +1259,7 @@ begin
   if AEm <= 0 then Exit;
   FEm := AEm;
   FRowH := Round(AEm * 1.55);
+  FNameTextW := -1;   // the font may have changed
   Pad := Max(2, AEm div 4);
   W := ClientWidth;
   Y := 3;  // room for the active-pane accent line
@@ -1392,6 +1475,7 @@ begin
   FUp := (FDir <> '') and not IsRootDir(FDir);
   FGrid.RowCount := 1 + Ord(FUp) + FItems.Count;
   FHoverRow := -1;
+  FNameTextW := -1;
   LayoutColumns;
   if CurName <> '' then
   begin
