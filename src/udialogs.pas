@@ -22,9 +22,11 @@ function ConfirmListDialog(const ATitle, AIntro: string; AItems: TStrings;
   const AOkCaption: string): Boolean;
 
 { A resizable two-column list, one row per "key<Tab>meaning" line, with a
-  Close button: the keyboard shortcuts. }
+  Close button: the keyboard shortcuts. AFilter puts a box above the list
+  that keeps only the rows containing what is typed (either column, any
+  case). }
 procedure PairsDialog(const ATitle: string; APairs: TStrings;
-  const AKeyTitle, AValueTitle: string);
+  const AKeyTitle, AValueTitle: string; AFilter: Boolean = False);
 
 { The outcome of a checksum verify: a summary line beside one large mark,
   then one row per file with a green tick or a red cross. Each item's object
@@ -605,18 +607,99 @@ begin
   end;
 end;
 
-procedure PairsDialog(const ATitle: string; APairs: TStrings;
-  const AKeyTitle, AValueTitle: string);
+type
+  TPairsForm = class(TForm)
+  public
+    Keys, Values: TStringList;
+    List: TListView;
+    Filter: TEdit;
+    procedure Fill;
+    procedure FilterChange(Sender: TObject);
+    procedure FilterKeyDown(Sender: TObject; var Key: Word; Shift: TShiftState);
+    procedure ListUTF8KeyPress(Sender: TObject; var UTF8Key: TUTF8Char);
+    destructor Destroy; override;
+  end;
+
+destructor TPairsForm.Destroy;
+begin
+  Keys.Free;
+  Values.Free;
+  inherited Destroy;
+end;
+
+{ The rows whose key or meaning holds the filter text. }
+procedure TPairsForm.Fill;
 var
-  F: TForm;
-  Em, W, H, BH, KeyW, I, P: Integer;
-  List: TListView;
+  I: Integer;
   Item: TListItem;
+  T: string;
+begin
+  T := '';
+  if Filter <> nil then T := UTF8LowerCase(Trim(Filter.Text));
+  List.Items.BeginUpdate;
+  try
+    List.Items.Clear;
+    for I := 0 to Keys.Count - 1 do
+      if (T = '') or (Pos(T, UTF8LowerCase(Keys[I])) > 0) or
+         (Pos(T, UTF8LowerCase(Values[I])) > 0) then
+      begin
+        Item := List.Items.Add;
+        Item.Caption := Keys[I];
+        Item.SubItems.Add(Values[I]);
+      end;
+  finally
+    List.Items.EndUpdate;
+  end;
+end;
+
+procedure TPairsForm.FilterChange(Sender: TObject);
+begin
+  Fill;
+end;
+
+{ Down goes to the list; Esc clears the filter first, then closes. }
+procedure TPairsForm.FilterKeyDown(Sender: TObject; var Key: Word; Shift: TShiftState);
+begin
+  if (Key = VK_DOWN) and (Shift = []) and (List.Items.Count > 0) then
+  begin
+    List.SetFocus;
+    if List.Selected = nil then
+    begin
+      List.Selected := List.Items[0];
+      List.ItemFocused := List.Items[0];
+    end;
+    Key := 0;
+  end
+  else if (Key = VK_ESCAPE) and (Filter.Text <> '') then
+  begin
+    Filter.Text := '';
+    Key := 0;
+  end;
+end;
+
+{ Typing in the list goes on in the filter box. }
+procedure TPairsForm.ListUTF8KeyPress(Sender: TObject; var UTF8Key: TUTF8Char);
+begin
+  if (UTF8Key < ' ') or (UTF8Key = #127) then Exit;
+  Filter.SetFocus;
+  Filter.Text := Filter.Text + UTF8Key;
+  Filter.SelStart := UTF8Length(Filter.Text);
+  UTF8Key := '';
+end;
+
+procedure PairsDialog(const ATitle: string; APairs: TStrings;
+  const AKeyTitle, AValueTitle: string; AFilter: Boolean);
+var
+  F: TPairsForm;
+  Em, W, H, BH, KeyW, I, P, Top: Integer;
+  List: TListView;
   CloseBtn: TBitBtn;
   K, V: string;
 begin
-  F := TForm.CreateNew(Application);
+  F := TPairsForm.CreateNew(Application);
   try
+    F.Keys := TStringList.Create;
+    F.Values := TStringList.Create;
     F.Caption := ATitle;
     F.BorderStyle := bsSizeable;
     F.Position := poOwnerFormCenter;
@@ -631,31 +714,39 @@ begin
     List.ShowColumnHeaders := True;
     List.Columns.Add.Caption := AKeyTitle;
     List.Columns.Add.Caption := AValueTitle;
+    F.List := List;
     // The key column is as wide as the widest key.
     KeyW := F.Canvas.TextWidth(AKeyTitle);
-    List.Items.BeginUpdate;
-    try
-      for I := 0 to APairs.Count - 1 do
+    for I := 0 to APairs.Count - 1 do
+    begin
+      P := Pos(#9, APairs[I]);
+      if P > 0 then
       begin
-        P := Pos(#9, APairs[I]);
-        if P > 0 then
-        begin
-          K := Copy(APairs[I], 1, P - 1);
-          V := Copy(APairs[I], P + 1, MaxInt);
-        end
-        else
-        begin
-          K := APairs[I];
-          V := '';
-        end;
-        Item := List.Items.Add;
-        Item.Caption := K;
-        Item.SubItems.Add(V);
-        KeyW := Max(KeyW, F.Canvas.TextWidth(K));
+        K := Copy(APairs[I], 1, P - 1);
+        V := Copy(APairs[I], P + 1, MaxInt);
+      end
+      else
+      begin
+        K := APairs[I];
+        V := '';
       end;
-    finally
-      List.Items.EndUpdate;
+      F.Keys.Add(K);
+      F.Values.Add(V);
+      KeyW := Max(KeyW, F.Canvas.TextWidth(K));
     end;
+    Top := Em;
+    if AFilter then
+    begin
+      F.Filter := TEdit.Create(F);
+      F.Filter.Parent := F;
+      F.Filter.TextHint := 'Type to filter';
+      F.Filter.SetBounds(Em, Em, W - 2 * Em, F.Filter.Height);
+      F.Filter.OnChange := @F.FilterChange;
+      F.Filter.OnKeyDown := @F.FilterKeyDown;
+      List.OnUTF8KeyPress := @F.ListUTF8KeyPress;
+      Top := F.Filter.Top + F.Filter.Height + Em div 2;
+    end;
+    F.Fill;
     List.Columns[0].Width := KeyW + 2 * Em;
     List.Columns[1].Width := W - KeyW - 6 * Em;
     CloseBtn := MakeButton(F, 'Close', mrClose);
@@ -663,15 +754,16 @@ begin
     CloseBtn.Default := True;
     BH := ButtonHeight([CloseBtn], Em);
     PlaceButtonsRight([CloseBtn], W - Em, H - Em - BH, 8 * Em, Em);
-    List.SetBounds(Em, Em, W - 2 * Em, H - 3 * Em - BH);
+    List.SetBounds(Em, Top, W - 2 * Em, H - Top - 2 * Em - BH);
     F.ClientWidth := W;
     F.ClientHeight := H;
     // Anchored once the window has its size (see ConfirmListDialog).
     List.Anchors := [akLeft, akTop, akRight, akBottom];
     CloseBtn.Anchors := [akRight, akBottom];
+    if F.Filter <> nil then F.Filter.Anchors := [akLeft, akTop, akRight];
     F.Constraints.MinWidth := 30 * Em;
     F.Constraints.MinHeight := 14 * Em;
-    F.ActiveControl := List;
+    if F.Filter <> nil then F.ActiveControl := F.Filter else F.ActiveControl := List;
     F.ShowModal;
   finally
     F.Free;

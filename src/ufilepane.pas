@@ -874,6 +874,7 @@ end;
 procedure TFilePane.GridKeyDown(Sender: TObject; var Key: Word; Shift: TShiftState);
 var
   Item: TFileItem;
+  I, R: Integer;
 begin
   Item := CursorItem;
   case Key of
@@ -927,7 +928,23 @@ begin
           SelectAll(False);
         Key := 0;
       end;
-    VK_UP, VK_DOWN, VK_PRIOR, VK_NEXT, VK_HOME, VK_END:
+    VK_HOME, VK_END:
+      if (Shift = [ssShift]) or (Shift = [ssCtrl, ssShift]) then
+      begin
+        // (Ctrl+)Shift+Home / End add every row from the cursor to the
+        // top / bottom of the list to the selection.
+        if Key = VK_END then R := FGrid.RowCount - 1 else R := FGrid.FixedRows;
+        for I := 0 to FItems.Count - 1 do
+          if (RowOfIdx(I) >= Min(FGrid.Row, R)) and (RowOfIdx(I) <= Max(FGrid.Row, R)) then
+            FItems[I].Selected := True;
+        FGrid.Row := R;
+        FGrid.Invalidate;
+        Changed;
+        Key := 0;
+      end
+      else
+        FAnchorRow := FGrid.Row;
+    VK_UP, VK_DOWN, VK_PRIOR, VK_NEXT:
       if ssShift in Shift then
       begin
         // Shift+arrow extends the selection from the anchor.

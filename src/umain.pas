@@ -1520,6 +1520,7 @@ begin
     SL.Add('Ctrl+click'#9'toggle selection');
     SL.Add('Shift+click'#9'select a range');
     SL.Add('Ctrl+A / Esc'#9'select all / none');
+    SL.Add('Shift+End / Shift+Home'#9'select to the bottom / top (Ctrl too)');
     SL.Add('Num + / Num -'#9'select / deselect by pattern (*.jpg;*.png)');
     SL.Add('Num *'#9'invert selection');
     SL.Add('Ctrl+F'#9'filter this folder (Esc clears it)');
@@ -1550,7 +1551,7 @@ begin
     SL.Add('Ctrl+U'#9'swap the panes'' folders');
     SL.Add('Ctrl+Shift+U'#9'same folder in other pane');
     SL.Add('Ctrl+wheel, Ctrl+Num+/-, Ctrl+0'#9'zoom');
-    PairsDialog('Keyboard shortcuts', SL, 'Keys', 'Does');
+    PairsDialog('Keyboard shortcuts', SL, 'Keys', 'Does', True);
   finally
     SL.Free;
   end;
