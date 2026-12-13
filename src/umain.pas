@@ -176,6 +176,7 @@ type
     procedure ClearClick(Sender: TObject);
     procedure Compress(const AFormat: string; AAskOptions: Boolean);
     function ConfirmDelete(APaths: TStrings): Boolean;
+    procedure CopyOrMoveOther(AMove: Boolean);
     function CustomApplies(AAction: TCustomAction; AItems: TList; ABackground: Boolean): Boolean;
     procedure DividerMouseDown(Sender: TObject; Button: TMouseButton; Shift: TShiftState; X, Y: Integer);
     procedure DividerMouseMove(Sender: TObject; Shift: TShiftState; X, Y: Integer);
@@ -231,7 +232,6 @@ type
     procedure PushUndo(AKind: TUndoKind; const ATitle, A, B: string); overload;
     function QueueCopy(APaths: TStrings; const ADest: string; AMove: Boolean;
       AUndoJob: Boolean = False; AStart: Boolean = True): TCopyJob;
-    procedure CopyOrMoveOther(AMove: Boolean);
     procedure RebuildPlaces;
     procedure RefreshPanesFor(const ADir: string);
     procedure RunCustom(AAction: TCustomAction);
@@ -257,6 +257,7 @@ type
     procedure SideMoveDown(Sender: TObject);
     procedure SideMoveUp(Sender: TObject);
     procedure SideOpen(Sender: TObject);
+    procedure SideProperties(Sender: TObject);
     function SidePlaceAt(X, Y: Integer): TPlace;
     procedure SideRemove(Sender: TObject);
     procedure SideRename(Sender: TObject);
@@ -938,6 +939,17 @@ begin
   {$ELSE}
   Result := (P.Kind = plPlace) and (P.Path <> '') and (P.Path = TrashFilesFolder);
   {$ENDIF}
+end;
+
+{ The folder a sidebar entry's Properties shows, or '' when it has none:
+  not a heading, a drive that is not mounted, an unmounted network bookmark,
+  or the Trash (its files folder would only confuse). }
+function SidePropertiesPath(P: TPlace): string;
+begin
+  Result := '';
+  if (P = nil) or not (P.Kind in [plPlace, plBookmark, plDrive]) then Exit;
+  if (P.Path = '') or IsTrashPlace(P) or not DirectoryExists(P.Path) then Exit;
+  Result := P.Path;
 end;
 
 { Whether the home Trash holds anything; the sidebar shows Trash in bold
@@ -2161,6 +2173,8 @@ begin
   AddItem(FSideMenu.Items, 'Eject (safe to remove)', @SideUnmount, '', 1);
   AddItem(FSideMenu.Items, {$IFDEF WINDOWS}'Empty Recycle Bin…'{$ELSE}'Empty Trash…'{$ENDIF}, @ActEmptyTrash);
   AddItem(FSideMenu.Items, 'Mount', @SideMount);
+  AddSeparator(FSideMenu.Items);
+  AddItem(FSideMenu.Items, 'Properties', @SideProperties, 'Alt+Enter');
 
   FJobTimer := TTimer.Create(Self);
   FJobTimer.Interval := 300;
@@ -3793,6 +3807,8 @@ begin
     FSideMenu.Items[9].Enabled := FTrashFull;
     FSideMenu.Items[7].Visible := P.Kind = plDrive;
     FSideMenu.Items[8].Visible := (P.Kind = plDrive) and (Pos('/gvfs/', P.Path) = 0);
+    FSideMenu.Items[11].Visible := SidePropertiesPath(P) <> '';
+    FSideMenu.Items[12].Visible := FSideMenu.Items[11].Visible;
     Pt := FSidebar.ClientToScreen(Point(X, Y));
     FSideMenuOpen := True;
     FSideMenu.PopUp(Pt.X, Pt.Y);
@@ -3957,6 +3973,11 @@ begin
       begin
         FSideIndex := FSideCursor;
         SideOpen(nil);              // opens or mounts, then goes to the files
+      end
+      else if (Shift = [ssAlt]) and (FSideCursor >= 0) then
+      begin
+        FSideIndex := FSideCursor;
+        SideProperties(nil);
       end;
     VK_TAB, VK_RIGHT, VK_ESCAPE:
       if (Shift = []) or (Key = VK_TAB) then ActivePane.FocusGrid else Result := False;
@@ -4011,6 +4032,17 @@ begin
     ActivePane.Navigate(MountPoint);
     ActivePane.FocusGrid;
   end;
+end;
+
+procedure TMainForm.SideProperties(Sender: TObject);
+var
+  Path: string;
+begin
+  if (FSideIndex < 0) or (FSideIndex >= FSidebar.Items.Count) then Exit;
+  Path := SidePropertiesPath(TPlace(FSidebar.Items.Objects[FSideIndex]));
+  if Path = '' then Exit;
+  ShowProperties(Path);
+  RefreshPanesFor(Path);
 end;
 
 procedure TMainForm.SideOpen(Sender: TObject);

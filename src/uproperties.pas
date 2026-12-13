@@ -350,6 +350,80 @@ begin
   Result := 'General';
 end;
 
+{ ---------- Drive ---------- }
+
+type
+  { For the root of a drive or mounted volume: what it is and how full. }
+  TDriveTab = class(TPropTab)
+  public
+    class function Applies(const APath: string; AIsDir: Boolean): Boolean; override;
+    class function Title: string; override;
+    procedure Build; override;
+  end;
+
+class function TDriveTab.Applies(const APath: string; AIsDir: Boolean): Boolean;
+begin
+  Result := AIsDir and IsVolumeRoot(APath);
+end;
+
+class function TDriveTab.Title: string;
+begin
+  Result := 'Drive';
+end;
+
+procedure TDriveTab.Build;
+var
+  Y, LW, VW: Integer;
+  FreeB, TotalB, UsedB: Int64;
+  Device, FsType, VolLabel: string;
+  Bar: TProgressBar;
+
+  procedure Row(const ALabel, AValue: string);
+  begin
+    AddLabel(ALabel, FEm, Y, LW, True);
+    AddValue(AValue, FEm + LW, Y, VW);
+    Inc(Y, Round(FEm * 1.9));
+  end;
+
+  function Bytes(N: Int64): string;
+  begin
+    Result := FormatSize(N) + '  (' + FormatCount(N) + ' bytes)';
+  end;
+
+begin
+  LW := 9 * FEm;
+  VW := FSheet.ClientWidth - LW - 2 * FEm;
+  if VW < 20 * FEm then VW := 30 * FEm;
+  Y := FEm;
+  VolumeDetails(FPath, Device, FsType, VolLabel);
+  {$IFDEF WINDOWS}
+  Row('Drive', ExcludeTrailingPathDelimiter(FPath));
+  {$ELSE}
+  Row('Mounted at', FPath);
+  if Device <> '' then Row('Device', Device);
+  {$ENDIF}
+  if VolLabel = '' then VolLabel := '(none)';
+  Row('Label', VolLabel);
+  if FsType <> '' then Row('File system', FsType);
+  if not DiskSpace(FPath, FreeB, TotalB) or (TotalB <= 0) then
+  begin
+    Row('Capacity', 'unknown');
+    Exit;
+  end;
+  UsedB := Max(0, TotalB - FreeB);
+  Inc(Y, FEm div 2);
+  Row('Capacity', Bytes(TotalB));
+  Row('Used', Bytes(UsedB) + Format('  — %d%%', [Round(UsedB * 100 / TotalB)]));
+  Row('Free', Bytes(FreeB));
+  Inc(Y, FEm div 2);
+  Bar := TProgressBar.Create(FSheet);
+  Bar.Parent := FSheet;
+  Bar.Min := 0;
+  Bar.Max := 1000;
+  Bar.Position := Round(UsedB * 1000 / TotalB);
+  Bar.SetBounds(FEm, Y, LW + VW, Round(FEm * 1.2));
+end;
+
 { ---------- Hashes ---------- }
 
 type
@@ -1380,6 +1454,7 @@ end;
 
 initialization
   RegisterPropTab(TGeneralTab);
+  RegisterPropTab(TDriveTab);
   RegisterPropTab(THashTab);
   {$IFDEF UNIX}
   RegisterPropTab(TPermTab);

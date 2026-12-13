@@ -93,6 +93,10 @@ function VolumeKey(const APath: string): QWord;
 function DiskSpace(const APath: string; out AFree, ATotal: Int64): Boolean;
 { True when APath is the root of a volume (a mount point, a drive). }
 function IsVolumeRoot(const APath: string): Boolean;
+{ About the volume whose root is ARoot: its device (Linux, such as
+  /dev/sda2; '' on Windows), file system (ext4, NTFS …) and label ('' when
+  it has none). False when ARoot is no volume root. }
+function VolumeDetails(const ARoot: string; out ADevice, AFsType, ALabel: string): Boolean;
 { The drives or mounted volumes to list in the sidebar, as Caption=Path. }
 procedure ListDrives(ADrives: TStrings);
 { Volumes with a file system that are not mounted, as Caption=Device; leaves
@@ -414,6 +418,96 @@ end;
 function IsVolumeRoot(const APath: string): Boolean;
 begin
   Result := Mounts.IndexOf(APath) >= 0;
+end;
+
+{ /proc/mounts and /dev/disk/by-label write some characters as \ooo
+  (octal): a space is \040 there, \x20 in labels. }
+function UnescapeMountName(const S: string): string;
+var
+  I: Integer;
+begin
+  Result := '';
+  I := 1;
+  while I <= Length(S) do
+  begin
+    if (S[I] = '\') and (I + 3 <= Length(S)) and (S[I + 1] in ['0'..'3']) and
+       (S[I + 2] in ['0'..'7']) and (S[I + 3] in ['0'..'7']) then
+    begin
+      Result := Result + Chr((Ord(S[I + 1]) - 48) * 64 + (Ord(S[I + 2]) - 48) * 8 + Ord(S[I + 3]) - 48);
+      Inc(I, 4);
+    end
+    else if (S[I] = '\') and (I + 3 <= Length(S)) and (S[I + 1] = 'x') then
+    begin
+      Result := Result + Chr(StrToIntDef('$' + Copy(S, I + 2, 2), Ord('?')));
+      Inc(I, 4);
+    end
+    else
+    begin
+      Result := Result + S[I];
+      Inc(I);
+    end;
+  end;
+end;
+
+function VolumeDetails(const ARoot: string; out ADevice, AFsType, ALabel: string): Boolean;
+var
+  SL: TStringList;
+  Parts: TStringArray;
+  I: Integer;
+  Root, Dev, Target: string;
+  SR: TSearchRec;
+const
+  LabelDir = '/dev/disk/by-label/';
+begin
+  ADevice := '';
+  AFsType := '';
+  ALabel := '';
+  Result := False;
+  Root := ARoot;
+  if (Length(Root) > 1) and (Root[Length(Root)] = '/') then Delete(Root, Length(Root), 1);
+  SL := TStringList.Create;
+  try
+    try
+      SL.LoadFromFile('/proc/self/mounts');
+    except
+      Exit;
+    end;
+    // The last line for a mount point wins: a later mount hides an earlier one.
+    for I := 0 to SL.Count - 1 do
+    begin
+      Parts := SL[I].Split([' ']);
+      if (Length(Parts) >= 3) and (UnescapeMountName(Parts[1]) = Root) then
+      begin
+        ADevice := UnescapeMountName(Parts[0]);
+        AFsType := Parts[2];
+        Result := True;
+      end;
+    end;
+  finally
+    SL.Free;
+  end;
+  if not Result or (Copy(ADevice, 1, 5) <> '/dev/') then Exit;
+  // /dev/mapper/… and the like are links themselves: compare their targets.
+  Dev := fpReadLink(ADevice);
+  if Dev = '' then
+    Dev := ADevice
+  else if Dev[1] <> '/' then
+    Dev := ExpandFileName(ExtractFilePath(ADevice) + Dev);
+  if FindFirst(LabelDir + '*', faAnyFile, SR) = 0 then
+  try
+    repeat
+      Target := fpReadLink(LabelDir + SR.Name);
+      if Target = '' then Continue;
+      Target := ExpandFileName(LabelDir + Target);
+      if (Target = ADevice) or (Target = Dev) then
+      begin
+        ALabel := UnescapeMountName(SR.Name);
+        Break;
+      end;
+    until FindNext(SR) <> 0;
+  finally
+    FindClose(SR);
+  end;
 end;
 
 function Under(const APath, ARoot: string): Boolean;
@@ -1308,6 +1402,29 @@ begin
   if (Length(R) > 3) and (R[Length(R)] = '\') then
     Delete(R, Length(R), 1);
   Result := SameText(R, U(P)) or SameText(R, U(P) + '\');
+end;
+
+function VolumeDetails(const ARoot: string; out ADevice, AFsType, ALabel: string): Boolean;
+var
+  Lbl, Fs: array[0..MAX_PATH] of WideChar;
+  Serial, MaxLen, Flags: DWORD;
+  OldMode: UINT;
+begin
+  ADevice := '';
+  AFsType := '';
+  ALabel := '';
+  OldMode := SetErrorMode(SEM_FAILCRITICALERRORS);   // no "insert a disk" box
+  try
+    Result := GetVolumeInformationW(PWideChar(W(IncludeTrailingPathDelimiter(ARoot))),
+      @Lbl[0], MAX_PATH, @Serial, MaxLen, Flags, @Fs[0], MAX_PATH);
+  finally
+    SetErrorMode(OldMode);
+  end;
+  if Result then
+  begin
+    ALabel := U(UnicodeString(PWideChar(@Lbl[0])));
+    AFsType := U(UnicodeString(PWideChar(@Fs[0])));
+  end;
 end;
 
 procedure ListDrives(ADrives: TStrings);
