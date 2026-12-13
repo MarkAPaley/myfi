@@ -37,6 +37,11 @@
               <GenerateDebugInfo Value="False"/>
             </Debugging>
           </Linking>
+          <Other>
+            <ExecuteAfter>
+              <Command Value="/bin/sh $(ProjPath)postbuild.sh $(TargetFile)"/>
+            </ExecuteAfter>
+          </Other>
         </CompilerOptions>
       </Item>
       <Item Name="Win64 Debug">
