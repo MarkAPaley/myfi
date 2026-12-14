@@ -18,7 +18,7 @@ uses
   Buttons, Menus, Dialogs, Grids, LCLType, LCLIntf, LCLProc, Clipbrd, LazUTF8, StrUtils,
   uUtils, uPlatform, uSettings, uFileItems, uFilePane, uJobs, uBookmarks, uEmptyDirs,
   uDialogs, uArchive, uProperties, uFontDialog, uDesktopShortcut, uDragOut, uUndo, uBatchRename, uFind, uChecksum,
-  uMenuItems, base64;
+  uMenuItems, uWait, base64;
 
 type
   TPlaceKind = (plHeader, plPlace, plBookmark, plDrive, plVolume);  // plVolume: not mounted
@@ -170,7 +170,6 @@ type
     procedure AppKeyDownBefore(Sender: TObject; var Key: Word; Shift: TShiftState);
     procedure ApplyZoom;
     procedure BackClick(Sender: TObject);
-    procedure BeginBusy(const AMessage: string);
     procedure BuildAppMenu;
     procedure BuildUI;
     procedure CancelClick(Sender: TObject);
@@ -922,7 +921,7 @@ begin
   finally
     Items.Free;
   end;
-  FCtxPane.Reload;
+  FCtxPane.ReloadWait;
   if Done = 1 then
     FStatusLabel.Caption := 'Restored to ' + LastDst
   else if Done > 1 then
@@ -989,33 +988,36 @@ end;
 procedure TMainForm.ActEmptyTrash(Sender: TObject);
 var
   Output: string;
+  OK: Boolean;
 begin
   {$IFDEF WINDOWS}
   if MessageDlg('Permanently delete everything in the Recycle Bin, on every drive?' +
     LineEnding + 'This cannot be undone.', mtWarning, [mbYes, mbNo], 0) <> mrYes then Exit;
-  Screen.Cursor := crHourGlass;
+  BeginWait;
   try
-    if not EmptyRecycleBin(Output) then
-      MessageDlg('Could not empty the Recycle Bin:' + LineEnding + Output, mtError, [mbOK], 0)
-    else
-      FStatusLabel.Caption := 'The Recycle Bin is empty.';
+    OK := EmptyRecycleBin(Output);
   finally
-    Screen.Cursor := crDefault;
+    EndWait;
   end;
+  if not OK then
+    MessageDlg('Could not empty the Recycle Bin:' + LineEnding + Output, mtError, [mbOK], 0)
+  else
+    FStatusLabel.Caption := 'The Recycle Bin is empty.';
   UpdateTrashState;
   Exit;
   {$ENDIF}
   if MessageDlg('Permanently delete everything in the Trash, on every drive?' +
     LineEnding + 'This cannot be undone.', mtWarning, [mbYes, mbNo], 0) <> mrYes then Exit;
-  Screen.Cursor := crHourGlass;
+  BeginWait;
   try
-    if RunCapture('gio', ['trash', '--empty'], Output) <> 0 then
-      MessageDlg('Could not empty the Trash:' + LineEnding + Trim(Output), mtError, [mbOK], 0)
-    else
-      FStatusLabel.Caption := 'The Trash is empty.';
+    OK := RunCapture('gio', ['trash', '--empty'], Output) = 0;
   finally
-    Screen.Cursor := crDefault;
+    EndWait;
   end;
+  if not OK then
+    MessageDlg('Could not empty the Trash:' + LineEnding + Trim(Output), mtError, [mbOK], 0)
+  else
+    FStatusLabel.Caption := 'The Trash is empty.';
   RefreshPanesFor('');
   if FCtxPane <> nil then FCtxPane.Reload;
   UpdateTrashState;
@@ -1271,7 +1273,14 @@ begin
   Back := TStringList.Create;
   One := TStringList.Create;
   try
-    UndoStep(Step, Dirs, Errs, Back);
+    BeginWait;
+    try
+      UndoStep(Step, Dirs, Errs, Back);
+      for I := 0 to Dirs.Count - 1 do
+        RefreshPanesFor(Dirs[I]);
+    finally
+      EndWait;
+    end;
     // Items going back to another drive: verified moves, one per item.
     for I := 0 to Back.Count - 1 do
     begin
@@ -1279,8 +1288,6 @@ begin
       One.Add(PairFirst(Back[I]));
       QueueCopy(One, PairSecond(Back[I]), True, True);
     end;
-    for I := 0 to Dirs.Count - 1 do
-      RefreshPanesFor(Dirs[I]);
     if Errs.Count = 0 then
       FStatusLabel.Caption := 'Undone: ' + Step.Title
     else
@@ -1829,7 +1836,12 @@ begin
     for I := 0 to Paths.Count - 1 do
     begin
       Pw := '';
-      ListArchiveTop(Paths[I], '', TopItems, Enc, NeedPw, Unsafe, Err);
+      BeginWait;
+      try
+        ListArchiveTop(Paths[I], '', TopItems, Enc, NeedPw, Unsafe, Err);
+      finally
+        EndWait;
+      end;
       if NeedPw and not TextDialog(ExtractFileName(Paths[I]),
         'This archive is encrypted. Password:', Pw, True) then Continue;
       J := MakeTestJob(Paths[I], Pw);
@@ -1862,7 +1874,7 @@ begin
   try
     if Paths.Count = 0 then Exit;
     TrashList(Paths);
-    FCtxPane.Reload;
+    FCtxPane.ReloadWait;
   finally
     Paths.Free;
   end;
@@ -1871,12 +1883,20 @@ end;
 { Moves APaths to the Trash, as one step Undo can take back. }
 procedure TMainForm.TrashList(APaths: TStrings);
 var
+  OK: Boolean;
   Err: string;
   Step: TUndoStep;
   I: Integer;
 begin
   Step := TUndoStep.Create(ukTrash, '');
-  if not TrashPaths(APaths, Err) then
+  // Trashing from a drive with no Trash of its own copies the files.
+  BeginWait;
+  try
+    OK := TrashPaths(APaths, Err);
+  finally
+    EndWait;
+  end;
+  if not OK then
     MessageDlg('Could not move to the ' + TrashName + ': ' + Err + LineEnding +
       'Use Shift+Del to delete permanently.', mtError, [mbOK], 0);
   {$IFDEF UNIX}
@@ -2498,7 +2518,12 @@ begin
       Pw := '';
       Tries := 0;
       repeat
-        OK := ListArchiveTop(Arc, Pw, TopItems, Enc, NeedPw, Unsafe, Err);
+        BeginWait;
+        try
+          OK := ListArchiveTop(Arc, Pw, TopItems, Enc, NeedPw, Unsafe, Err);
+        finally
+          EndWait;
+        end;
         if NeedPw then
         begin
           Inc(Tries);
@@ -2688,7 +2713,7 @@ begin
     VK_F3: if Shift = [] then begin DualClick(nil); Key := 0; end;
     VK_F4: if Shift = [] then begin ActTerminal(nil); Key := 0; end;
     VK_F5:
-      if Shift = [] then begin ActivePane.Reload; Key := 0; end
+      if Shift = [] then begin ActivePane.ReloadWait; Key := 0; end
       else if Shift = [ssShift] then begin ActCopyOther(nil); Key := 0; end;
     VK_F6: if Shift = [] then begin ActMoveOther(nil); Key := 0; end;
     VK_F7: if Shift = [] then begin ActNewFolder(nil); Key := 0; end;
@@ -2712,7 +2737,7 @@ begin
     VK_D:
       if Shift = [ssCtrl] then begin ActBookmark(nil); Key := 0; end
       else if Shift = [ssCtrl, ssShift] then begin ActDuplicate(nil); Key := 0; end;
-    VK_R: if Shift = [ssCtrl] then begin ActivePane.Reload; Key := 0; end;
+    VK_R: if Shift = [ssCtrl] then begin ActivePane.ReloadWait; Key := 0; end;
     VK_T:
       if Shift = [ssCtrl] then begin ActNewTab(nil); Key := 0; end
       else if Shift = [ssCtrl, ssShift] then begin ActReopenTab(nil); Key := 0; end;
@@ -3331,13 +3356,11 @@ begin
   Kept := TStringList.Create;
   try
     // Searching a big tree takes a moment: show that something is happening.
-    // GTK shows a new pointer only once events are handled, so let it do
-    // that once before the search holds everything up.
     if FPruning then Exit;
     FPruning := True;
-    Screen.Cursor := crHourGlass;
+    BeginWait;
     FStatusLabel.Caption := 'Looking for empty folders…';
-    Application.ProcessMessages;
+    PaintNow(FStatusLabel);
     try
       for I := 0 to ARoots.Count - 1 do
       begin
@@ -3346,7 +3369,7 @@ begin
         AllJunk.AddStrings(Junk);
       end;
     finally
-      Screen.Cursor := crDefault;
+      EndWait;
       FPruning := False;
       UpdateStatus;
     end;
@@ -3363,11 +3386,11 @@ begin
       Format('%s %d empty folder(s) will be removed%s.', [AWhy, AllDirs.Count,
         IfThen(AllJunk.Count > 0, Format(', and %d junk file(s) moved to the %s', [AllJunk.Count, TrashName]), '')]),
       Preview, 'Remove') then Exit;
-    Screen.Cursor := crHourGlass;
+    BeginWait;
     try
       R := RemoveEmptyTrees(AllDirs, AllJunk, Kept);
     finally
-      Screen.Cursor := crDefault;
+      EndWait;
     end;
     FStatusLabel.Caption := Format('Removed %d empty folder(s)%s.', [R.Removed,
       IfThen(R.Failed > 0, Format(', %d kept', [R.Failed]), '')]);
@@ -3924,8 +3947,9 @@ procedure TMainForm.RunDriveThread(T: TDriveThread; const AMessage: string);
 begin
   FDriveBusy := True;
   FSidebar.Enabled := False;     // one drive command at a time
-  BeginBusy(AMessage);
+  BeginWait;
   try
+    if AMessage <> '' then FStatusLabel.Caption := AMessage;
     while not T.Finished do
     begin
       Application.ProcessMessages;
@@ -3934,18 +3958,9 @@ begin
     T.WaitFor;
   finally
     FSidebar.Enabled := True;
-    Screen.Cursor := crDefault;
+    EndWait;
     FDriveBusy := False;
   end;
-end;
-
-{ The hourglass, shown at once: a command that blocks the main loop would
-  otherwise run before the cursor ever changed. }
-procedure TMainForm.BeginBusy(const AMessage: string);
-begin
-  Screen.Cursor := crHourGlass;
-  if AMessage <> '' then FStatusLabel.Caption := AMessage;
-  Application.ProcessMessages;
 end;
 
 procedure TMainForm.SidebarEnterExit(Sender: TObject);

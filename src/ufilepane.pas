@@ -17,7 +17,7 @@ interface
 uses
   Classes, SysUtils, Types, Math, Controls, Graphics, Grids, ExtCtrls, StdCtrls,
   ComCtrls, LCLType, LCLIntf, Menus, Forms, LazUTF8, Masks,
-  uUtils, uPlatform, uSettings, uFileItems, uEmptyDirs, uMenuItems;
+  uUtils, uPlatform, uSettings, uFileItems, uEmptyDirs, uMenuItems, uWait;
 
 type
   TColId = (ciName, ciType, ciSize, ciDate);
@@ -97,6 +97,7 @@ type
     function ColTitle(ACol: TColId): string;
     procedure ComputeColors;
     function CurTab: TPaneTab;
+    procedure DoNavigate(const ADir: string; AAddHistory: Boolean; const ASelectName: string);
     procedure DrawGlyph(C: TCanvas; const R: TRect; AItem: TFileItem);
     procedure FilterChange(Sender: TObject);
     procedure FilterKeyDown(Sender: TObject; var Key: Word; Shift: TShiftState);
@@ -163,6 +164,7 @@ type
     function PathOf(AItem: TFileItem): string;
     { Reads the folder again. }
     procedure Reload;
+    procedure ReloadWait;
     { Brings back the most recently closed tab, with its history; False when
       there is none. }
     function ReopenTab: Boolean;
@@ -1174,7 +1176,7 @@ begin
   Settings.Panes[FIndex].SortCol := SortCol;
   Settings.Panes[FIndex].SortDesc := SortDesc;
   if FCols[ACol] = ciName then FNameDragW := 0;   // re-fit to the names on screen
-  Reload;
+  ReloadWait;
 end;
 
 procedure TFilePane.HeaderKindClick(Sender: TObject);
@@ -1183,7 +1185,7 @@ begin
   SortCol := scType;
   Settings.Panes[FIndex].SortByKind := SortByKind;
   Settings.Panes[FIndex].SortCol := SortCol;
-  Reload;
+  ReloadWait;
 end;
 
 function TFilePane.IdxOfRow(ARow: Integer): Integer;
@@ -1358,7 +1360,20 @@ begin
   Navigate(CurTab.Dir, False);
 end;
 
+{ The hourglass while a folder is read, up to the repaint: a slow drive would
+  otherwise look like a click that did nothing. }
 procedure TFilePane.Navigate(const ADir: string; AAddHistory: Boolean; const ASelectName: string);
+begin
+  BeginWait;
+  try
+    DoNavigate(ADir, AAddHistory, ASelectName);
+    FGrid.Update;   // paint the new listing before the cursor goes back
+  finally
+    EndWait;
+  end;
+end;
+
+procedure TFilePane.DoNavigate(const ADir: string; AAddHistory: Boolean; const ASelectName: string);
 var
   Target, PrevDir, PrevName: string;
   T: TPaneTab;
@@ -1485,6 +1500,21 @@ begin
     Result := St.Stamp
   else
     Result := -1;
+end;
+
+{ Reload, asked for by the user (Refresh, a sort): the folder is read again,
+  so a big or slow one shows the hourglass up to the repaint. Not for the
+  quiet reloads (a change noticed, the filter as it is typed): the pointer
+  would flicker for nothing. }
+procedure TFilePane.ReloadWait;
+begin
+  BeginWait;
+  try
+    Reload;
+    FGrid.Update;
+  finally
+    EndWait;
+  end;
 end;
 
 procedure TFilePane.Reload;
