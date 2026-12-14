@@ -14,8 +14,8 @@ unit uProperties;
 interface
 
 uses
-  Classes, SysUtils, Math, Forms, Controls, StdCtrls, ExtCtrls, ComCtrls, Graphics,
-  Clipbrd, Dialogs, Buttons, {$IFDEF UNIX}BaseUnix, users,{$ENDIF} uUtils, uPlatform, uHash, uFileItems, uDialogs;
+  LCLType, Classes, SysUtils, Math, Forms, Controls, StdCtrls, ExtCtrls, ComCtrls, Graphics,
+  Clipbrd, Dialogs, Buttons, LazUTF8, {$IFDEF UNIX}BaseUnix, users,{$ENDIF} uUtils, uPlatform, uHash, uFileItems, uDialogs;
 
 type
   TPropTab = class
@@ -826,7 +826,8 @@ end;
 { ---------- Open With ---------- }
 
 { Lists the apps of ListOpenWithApps. Set as default writes the user's
-  mimeapps.list through xdg-mime. }
+  mimeapps.list through xdg-mime; Add and Remove write its Added and Removed
+  Associations, which every GIO program (Nautilus, xdg-open) reads too. }
 
 type
   TOpenWithTab = class(TPropTab)
@@ -837,9 +838,11 @@ type
     FFilled: Boolean;
     FIds, FFiles: TStringList; // parallel to FApps.Items
     FMime: string;
-    FOpenBtn, FDefaultBtn: TButton;
+    FOpenBtn, FDefaultBtn, FAddBtn, FRemoveBtn: TButton;
     FStatus: TLabel;
+    procedure AddClick(Sender: TObject);
     procedure DefaultClick(Sender: TObject);
+    procedure RemoveClick(Sender: TObject);
     procedure Fill;
     procedure OpenClick(Sender: TObject);
     procedure SelChange(Sender: TObject; User: Boolean);
@@ -878,29 +881,484 @@ begin
   end;
 end;
 
+function FindDesktopFile(const AId: string): string; forward;
+
+{ The folders desktop files are looked for in, the user's first. }
+function UserApplicationsDir: string;
+begin
+  Result := GetEnvironmentVariable('XDG_DATA_HOME');
+  if Result = '' then Result := GetEnvironmentVariable('HOME') + '/.local/share';
+  Result := ExcludeTrailingPathDelimiter(Result) + '/applications/';
+end;
+
+procedure ApplicationDirs(ADirs: TStrings);
+var
+  S: string;
+  P: Integer;
+begin
+  ADirs.Clear;
+  ADirs.Add(UserApplicationsDir);
+  S := GetEnvironmentVariable('XDG_DATA_DIRS');
+  if S = '' then S := '/usr/local/share:/usr/share';
+  while S <> '' do
+  begin
+    P := Pos(':', S);
+    if P = 0 then P := Length(S) + 1;
+    if P > 1 then ADirs.Add(ExcludeTrailingPathDelimiter(Copy(S, 1, P - 1)) + '/applications/');
+    Delete(S, 1, P);
+  end;
+end;
+
+{ ~/.config/mimeapps.list: where the user's own associations are kept. }
+function MimeAppsListPath: string;
+begin
+  Result := GetEnvironmentVariable('XDG_CONFIG_HOME');
+  if Result = '' then Result := GetEnvironmentVariable('HOME') + '/.config';
+  Result := ExcludeTrailingPathDelimiter(Result) + '/mimeapps.list';
+end;
+
+{ Adds AId to (AAdd) or takes it from the list of AMime in one [ASection] of
+  L, the lines of mimeapps.list. Everything else is kept as it is. }
+procedure EditMimeList(L: TStrings; const ASection, AMime, AId: string; AAdd: Boolean);
+var
+  I, Sec, Key, Last: Integer;
+  Ids: TStringList;
+  S: string;
+begin
+  Sec := -1;
+  for I := 0 to L.Count - 1 do
+    if Trim(L[I]) = '[' + ASection + ']' then
+    begin
+      Sec := I;
+      Break;
+    end;
+  if Sec < 0 then
+  begin
+    if not AAdd then Exit;
+    if (L.Count > 0) and (Trim(L[L.Count - 1]) <> '') then L.Add('');
+    L.Add('[' + ASection + ']');
+    L.Add(AMime + '=' + AId + ';');
+    Exit;
+  end;
+  Key := -1;
+  Last := Sec;
+  for I := Sec + 1 to L.Count - 1 do
+  begin
+    S := Trim(L[I]);
+    if Copy(S, 1, 1) = '[' then Break;
+    if S <> '' then Last := I;
+    if Copy(S, 1, Length(AMime) + 1) = AMime + '=' then
+    begin
+      Key := I;
+      Break;
+    end;
+  end;
+  if Key < 0 then
+  begin
+    if AAdd then L.Insert(Last + 1, AMime + '=' + AId + ';');
+    Exit;
+  end;
+  Ids := TStringList.Create;
+  try
+    Ids.Delimiter := ';';
+    Ids.StrictDelimiter := True;
+    Ids.DelimitedText := Copy(Trim(L[Key]), Length(AMime) + 2, MaxInt);
+    for I := Ids.Count - 1 downto 0 do
+      if (Trim(Ids[I]) = '') or (Trim(Ids[I]) = AId) then Ids.Delete(I);
+    // Added at the front: the newest choice comes first after the default.
+    if AAdd then Ids.Insert(0, AId);
+    if Ids.Count = 0 then
+      L.Delete(Key)
+    else
+    begin
+      S := '';
+      for I := 0 to Ids.Count - 1 do S := S + Trim(Ids[I]) + ';';
+      L[Key] := AMime + '=' + S;
+    end;
+  finally
+    Ids.Free;
+  end;
+end;
+
+{ Lists (AAdd) or stops listing AId for AMime in Open With, through the
+  user's mimeapps.list: [Added Associations] and [Removed Associations], as
+  GIO, Nautilus and xdg-open read them. }
+function SetOpenWithListed(const AMime, AId: string; AAdd: Boolean; out AError: string): Boolean;
+var
+  L: TStringList;
+  F: string;
+begin
+  Result := False;
+  AError := '';
+  F := MimeAppsListPath;
+  L := TStringList.Create;
+  try
+    try
+      if FileExists(F) then L.LoadFromFile(F);
+      EditMimeList(L, 'Added Associations', AMime, AId, AAdd);
+      EditMimeList(L, 'Removed Associations', AMime, AId, not AAdd);
+      ForceDirectories(ExtractFileDir(F));
+      L.SaveToFile(F);
+      Result := True;
+    except
+      on E: Exception do AError := E.Message;
+    end;
+  finally
+    L.Free;
+  end;
+end;
+
+{ A program given as a file (an AppImage, say) gets a desktop file of its
+  own, hidden from the applications menu, so Open With can list it; its id,
+  or '' on failure. }
+function DesktopIdForProgram(const AExe: string; out AError: string): string;
+var
+  Dir, Base, Id, Quoted: string;
+  L: TStringList;
+  I: Integer;
+  C: Char;
+begin
+  Result := '';
+  AError := '';
+  Base := ExtractFileName(AExe);
+  if SameText(ExtractFileExt(Base), '.AppImage') then
+    Base := ChangeFileExt(Base, '');
+  Id := 'myfi-';
+  for I := 1 to Length(Base) do
+  begin
+    C := Base[I];
+    if C in ['A'..'Z', 'a'..'z', '0'..'9', '.', '_'] then Id := Id + C else Id := Id + '_';
+  end;
+  Id := Id + '.desktop';
+  // Exec quoting (the desktop entry spec): the path in double quotes with
+  // " ` $ \ escaped, then backslashes doubled again as the file's own
+  // escape, and % doubled.
+  Quoted := '';
+  for I := 1 to Length(AExe) do
+  begin
+    C := AExe[I];
+    if C in ['"', '`', '$', '\'] then Quoted := Quoted + '\\' + C
+    else if C = '%' then Quoted := Quoted + '%%'
+    else Quoted := Quoted + C;
+  end;
+  Dir := UserApplicationsDir;
+  L := TStringList.Create;
+  try
+    L.Add('[Desktop Entry]');
+    L.Add('Type=Application');
+    L.Add('Name=' + Base);
+    L.Add('Comment=Added by myfi for Open With');
+    L.Add('Exec="' + Quoted + '" %f');
+    L.Add('Terminal=false');
+    L.Add('NoDisplay=true');
+    try
+      ForceDirectories(Dir);
+      L.SaveToFile(Dir + Id);
+      Result := Id;
+    except
+      on E: Exception do AError := E.Message;
+    end;
+  finally
+    L.Free;
+  end;
+end;
+
+type
+  TAppEntry = class
+    Id, Name: string;
+  end;
+
+  { The applications picker: every installed application, a filter box,
+    and a way to pick a program file instead. }
+  TAppPicker = class
+    Apps: TList;               // of TAppEntry, sorted by name
+    Filter: TEdit;
+    List: TListBox;
+    Form: TForm;
+    ChosenId: string;
+    ChosenName: string;
+    procedure Load;
+    procedure Refill(Sender: TObject);
+    procedure BrowseClick(Sender: TObject);
+    procedure ListDblClick(Sender: TObject);
+    procedure FilterKey(Sender: TObject; var Key: Word; Shift: TShiftState);
+    destructor Destroy; override;
+  end;
+
+function CompareApps(A, B: Pointer): Integer;
+begin
+  Result := UTF8CompareText(TAppEntry(A).Name, TAppEntry(B).Name);
+end;
+
+{ Reads the [Desktop Entry] group of a desktop file: its Name, and whether it
+  is an application meant to be shown. }
+function ReadAppEntry(const AFile: string; out AName: string): Boolean;
+var
+  F: TStringList;
+  I: Integer;
+  InEntry, HasExec: Boolean;
+  S: string;
+begin
+  Result := False;
+  AName := '';
+  HasExec := False;
+  F := TStringList.Create;
+  try
+    try
+      F.LoadFromFile(AFile);
+    except
+      Exit;
+    end;
+    InEntry := False;
+    for I := 0 to F.Count - 1 do
+    begin
+      S := Trim(F[I]);
+      if Copy(S, 1, 1) = '[' then
+      begin
+        if InEntry then Break;
+        InEntry := S = '[Desktop Entry]';
+      end
+      else if InEntry then
+      begin
+        if Copy(S, 1, 5) = 'Name=' then AName := Copy(S, 6, MaxInt)
+        else if Copy(S, 1, 5) = 'Exec=' then HasExec := True
+        else if (S = 'NoDisplay=true') or (S = 'Hidden=true') then Exit
+        else if (Copy(S, 1, 5) = 'Type=') and (S <> 'Type=Application') then Exit;
+      end;
+    end;
+    Result := HasExec and (AName <> '');
+  finally
+    F.Free;
+  end;
+end;
+
+procedure TAppPicker.Load;
+var
+  Dirs, Seen: TStringList;
+  I: Integer;
+
+  procedure Scan(const ADir, APrefix: string);
+  var
+    SR: TSearchRec;
+    Id, Name: string;
+    E: TAppEntry;
+  begin
+    if FindFirst(ADir + '*', faAnyFile, SR) <> 0 then Exit;
+    try
+      repeat
+        if (SR.Name = '.') or (SR.Name = '..') then Continue;
+        if (SR.Attr and faDirectory) <> 0 then
+        begin
+          // a/b.desktop has the id a-b.desktop; one level is enough.
+          if APrefix = '' then Scan(ADir + SR.Name + '/', SR.Name + '-');
+          Continue;
+        end;
+        if not SameText(ExtractFileExt(SR.Name), '.desktop') then Continue;
+        Id := APrefix + SR.Name;
+        if Seen.IndexOf(Id) >= 0 then Continue;   // the first folder wins
+        Seen.Add(Id);
+        if not ReadAppEntry(ADir + SR.Name, Name) then Continue;
+        E := TAppEntry.Create;
+        E.Id := Id;
+        E.Name := Name;
+        Apps.Add(E);
+      until FindNext(SR) <> 0;
+    finally
+      FindClose(SR);
+    end;
+  end;
+
+begin
+  Dirs := TStringList.Create;
+  Seen := TStringList.Create;
+  try
+    Seen.Sorted := True;
+    ApplicationDirs(Dirs);
+    for I := 0 to Dirs.Count - 1 do
+      Scan(Dirs[I], '');
+  finally
+    Seen.Free;
+    Dirs.Free;
+  end;
+  Apps.Sort(@CompareApps);
+end;
+
+procedure TAppPicker.Refill(Sender: TObject);
+var
+  I: Integer;
+  F: string;
+  E: TAppEntry;
+begin
+  F := UTF8LowerCase(Trim(Filter.Text));
+  List.Items.BeginUpdate;
+  try
+    List.Items.Clear;
+    for I := 0 to Apps.Count - 1 do
+    begin
+      E := TAppEntry(Apps[I]);
+      if (F = '') or (Pos(F, UTF8LowerCase(E.Name)) > 0) or (Pos(F, LowerCase(E.Id)) > 0) then
+        List.Items.AddObject(E.Name, E);
+    end;
+  finally
+    List.Items.EndUpdate;
+  end;
+  if List.Items.Count > 0 then List.ItemIndex := 0;
+end;
+
+procedure TAppPicker.BrowseClick(Sender: TObject);
+var
+  D: TOpenDialog;
+  Id, Err: string;
+begin
+  D := TOpenDialog.Create(Form);
+  try
+    D.Title := 'Choose a program';
+    D.Options := D.Options + [ofFileMustExist];
+    if not D.Execute then Exit;
+    if FpAccess(D.FileName, X_OK) <> 0 then
+    begin
+      MessageDlg(ExtractFileName(D.FileName) + ' is not allowed to run as a program. ' +
+        'Allow it first (right-click it, Allow launching), then add it again.',
+        mtWarning, [mbOK], 0);
+      Exit;
+    end;
+    Id := DesktopIdForProgram(D.FileName, Err);
+    if Id = '' then
+    begin
+      MessageDlg('Could not add ' + ExtractFileName(D.FileName) + ': ' + Err, mtError, [mbOK], 0);
+      Exit;
+    end;
+    ChosenId := Id;
+    ChosenName := DesktopName(FindDesktopFile(Id), Id);
+    Form.ModalResult := mrOK;
+  finally
+    D.Free;
+  end;
+end;
+
+procedure TAppPicker.ListDblClick(Sender: TObject);
+begin
+  if List.ItemIndex >= 0 then Form.ModalResult := mrOK;
+end;
+
+{ Up and Down in the filter box move in the list, so typing and choosing
+  need no mouse. }
+procedure TAppPicker.FilterKey(Sender: TObject; var Key: Word; Shift: TShiftState);
+begin
+  if (Key in [VK_UP, VK_DOWN]) and (List.Items.Count > 0) then
+  begin
+    if Key = VK_UP then
+      List.ItemIndex := Max(0, List.ItemIndex - 1)
+    else
+      List.ItemIndex := Min(List.Items.Count - 1, List.ItemIndex + 1);
+    Key := 0;
+  end;
+end;
+
+destructor TAppPicker.Destroy;
+var
+  I: Integer;
+begin
+  if Apps <> nil then
+    for I := 0 to Apps.Count - 1 do TAppEntry(Apps[I]).Free;
+  Apps.Free;
+  inherited Destroy;
+end;
+
+function PickApplication(const AFor: string; out AId, AName: string): Boolean;
+var
+  P: TAppPicker;
+  Em, W, H, BH, Y: Integer;
+  Lbl: TLabel;
+  Browse: TButton;
+  OK, Cancel: TBitBtn;
+begin
+  Result := False;
+  AId := '';
+  AName := '';
+  P := TAppPicker.Create;
+  P.Apps := TList.Create;
+  P.Form := TForm.CreateNew(Application);
+  try
+    P.Load;
+    P.Form.Caption := 'Add application';
+    P.Form.BorderStyle := bsSizeable;
+    P.Form.Position := poOwnerFormCenter;
+    Em := DialogEm(P.Form);
+    W := 40 * Em;
+    H := 30 * Em;
+    Lbl := TLabel.Create(P.Form);
+    Lbl.Parent := P.Form;
+    Lbl.AutoSize := False;
+    Lbl.WordWrap := True;
+    Lbl.Caption := 'Choose an application to list in Open With for ' + AFor + '.';
+    Lbl.SetBounds(Em, Em, W - 2 * Em, Round(Em * 2.6));
+    Y := Em + Lbl.Height + Em div 2;
+    P.Filter := TEdit.Create(P.Form);
+    P.Filter.Parent := P.Form;
+    P.Filter.TextHint := 'Type to filter';
+    P.Filter.SetBounds(Em, Y, W - 2 * Em, Round(Em * 2.2));
+    P.Filter.OnChange := @P.Refill;
+    P.Filter.OnKeyDown := @P.FilterKey;
+    Y := Y + P.Filter.Height + Em div 2;
+    P.List := TListBox.Create(P.Form);
+    P.List.Parent := P.Form;
+    P.List.OnDblClick := @P.ListDblClick;
+    Browse := TButton.Create(P.Form);
+    Browse.Parent := P.Form;
+    Browse.Caption := 'Browse for a program…';
+    Browse.OnClick := @P.BrowseClick;
+    OK := MakeButton(P.Form, 'Add', mrOK);
+    OK.Default := True;
+    Cancel := MakeButton(P.Form, 'Cancel', mrCancel);
+    Cancel.Cancel := True;
+    BH := ButtonHeight([Browse, OK, Cancel], Em);
+    PlaceButtonsRight([OK, Cancel], W - Em, H - Em - BH, 8 * Em, Em);
+    SizeButton(Browse, Em, H - Em - BH, 8 * Em, Em);
+    Browse.Height := BH;
+    P.List.SetBounds(Em, Y, W - 2 * Em, H - Y - BH - 2 * Em);
+    P.Form.ClientWidth := W;
+    P.Form.ClientHeight := H;
+    Lbl.Anchors := [akLeft, akTop, akRight];
+    P.Filter.Anchors := [akLeft, akTop, akRight];
+    P.List.Anchors := [akLeft, akTop, akRight, akBottom];
+    Browse.Anchors := [akLeft, akBottom];
+    OK.Anchors := [akRight, akBottom];
+    Cancel.Anchors := [akRight, akBottom];
+    P.Form.Constraints.MinWidth := 30 * Em;
+    P.Form.Constraints.MinHeight := 18 * Em;
+    P.Form.ActiveControl := P.Filter;
+    P.Refill(nil);
+    if P.Form.ShowModal <> mrOK then Exit;
+    if P.ChosenId <> '' then
+    begin
+      AId := P.ChosenId;
+      AName := P.ChosenName;
+    end
+    else if P.List.ItemIndex >= 0 then
+    begin
+      AId := TAppEntry(P.List.Items.Objects[P.List.ItemIndex]).Id;
+      AName := TAppEntry(P.List.Items.Objects[P.List.ItemIndex]).Name;
+    end;
+    Result := AId <> '';
+  finally
+    P.Form.Free;
+    P.Free;
+  end;
+end;
+
 { Finds a desktop id in the applications folders ("a-b.desktop" may also be
   a/b.desktop); '' when it is not installed. }
 function FindDesktopFile(const AId: string): string;
 var
   Dirs: TStringList;
-  D, S, Sub: string;
+  Sub: string;
   I, P: Integer;
 begin
   Result := '';
   Dirs := TStringList.Create;
   try
-    S := GetEnvironmentVariable('XDG_DATA_HOME');
-    if S = '' then S := GetEnvironmentVariable('HOME') + '/.local/share';
-    Dirs.Add(S);
-    S := GetEnvironmentVariable('XDG_DATA_DIRS');
-    if S = '' then S := '/usr/local/share:/usr/share';
-    while S <> '' do
-    begin
-      P := Pos(':', S);
-      if P = 0 then P := Length(S) + 1;
-      if P > 1 then Dirs.Add(Copy(S, 1, P - 1));
-      Delete(S, 1, P);
-    end;
+    ApplicationDirs(Dirs);
     P := Pos('-', AId);
     if P > 0 then
       Sub := Copy(AId, 1, P - 1) + '/' + Copy(AId, P + 1, MaxInt)
@@ -908,9 +1366,8 @@ begin
       Sub := '';
     for I := 0 to Dirs.Count - 1 do
     begin
-      D := ExcludeTrailingPathDelimiter(Dirs[I]) + '/applications/';
-      if FileExists(D + AId) then Exit(D + AId);
-      if (Sub <> '') and FileExists(D + Sub) then Exit(D + Sub);
+      if FileExists(Dirs[I] + AId) then Exit(Dirs[I] + AId);
+      if (Sub <> '') and FileExists(Dirs[I] + Sub) then Exit(Dirs[I] + Sub);
     end;
   finally
     Dirs.Free;
@@ -1029,6 +1486,20 @@ begin
   FDefaultBtn.Enabled := False;
   FDefaultBtn.OnClick := @DefaultClick;
   SizeButton(FDefaultBtn, FOpenBtn.Left + FOpenBtn.Width + FEm, FOpenBtn.Top, 12 * FEm, FEm);
+  // Add and Remove at the list's right edge, on the same row.
+  FAddBtn := TButton.Create(FSheet);
+  FAddBtn.Parent := FSheet;
+  FAddBtn.Caption := 'Add application…';
+  FAddBtn.OnClick := @AddClick;
+  FRemoveBtn := TButton.Create(FSheet);
+  FRemoveBtn.Parent := FSheet;
+  FRemoveBtn.Caption := 'Remove from list';
+  FRemoveBtn.Enabled := False;
+  FRemoveBtn.OnClick := @RemoveClick;
+  SizeButton(FRemoveBtn, 0, FOpenBtn.Top, 8 * FEm, FEm);
+  FRemoveBtn.Left := FEm + W - FRemoveBtn.Width;
+  SizeButton(FAddBtn, 0, FOpenBtn.Top, 8 * FEm, FEm);
+  FAddBtn.Left := FRemoveBtn.Left - FEm - FAddBtn.Width;
   FStatus := AddLabel('', FEm, FOpenBtn.Top + FOpenBtn.Height + FEm div 2, W);
 end;
 
@@ -1075,6 +1546,47 @@ begin
   Sel := FApps.ItemIndex >= 0;
   FOpenBtn.Enabled := Sel;
   FDefaultBtn.Enabled := Sel and (FIds[FApps.ItemIndex] <> FDefault);
+  // The default stays listed: choose another default first.
+  FRemoveBtn.Enabled := FDefaultBtn.Enabled;
+  FAddBtn.Enabled := FMime <> '';
+end;
+
+procedure TOpenWithTab.AddClick(Sender: TObject);
+var
+  Id, Name, Err: string;
+begin
+  if FMime = '' then Exit;
+  if not PickApplication(ExtractFileName(FPath) + ' (' + FMime + ')', Id, Name) then Exit;
+  if not SetOpenWithListed(FMime, Id, True, Err) then
+  begin
+    MessageDlg('Could not add ' + Name + ': ' + Err, mtError, [mbOK], 0);
+    Exit;
+  end;
+  Fill;
+  FApps.ItemIndex := FIds.IndexOf(Id);
+  SelChange(nil, False);
+  if FApps.ItemIndex >= 0 then
+    FStatus.Caption := Name + ' is now in the list for ' + FMime + ' files.'
+  else
+    FStatus.Caption := Name + ' was added, but the system does not list it: its ' +
+      'desktop file may be faulty.';
+end;
+
+procedure TOpenWithTab.RemoveClick(Sender: TObject);
+var
+  Id, Name, Err: string;
+begin
+  if FApps.ItemIndex < 0 then Exit;
+  Id := FIds[FApps.ItemIndex];
+  if Id = FDefault then Exit;
+  Name := DesktopName(FFiles[FApps.ItemIndex], Id);
+  if not SetOpenWithListed(FMime, Id, False, Err) then
+  begin
+    MessageDlg('Could not remove ' + Name + ': ' + Err, mtError, [mbOK], 0);
+    Exit;
+  end;
+  Fill;
+  FStatus.Caption := Name + ' is no longer listed for ' + FMime + ' files.';
 end;
 
 procedure TOpenWithTab.OpenClick(Sender: TObject);

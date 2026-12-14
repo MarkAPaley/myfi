@@ -98,6 +98,7 @@ type
     TargetNames: TStringList;
     UndoJob: Boolean;                // run by Undo: not itself recorded
     Verify: Boolean;
+    VerifiedCount: Integer;          // files read back and matched
     constructor Create;
     destructor Destroy; override;
   end;
@@ -550,6 +551,7 @@ var
           Exit;
         end;
         Status := 'VERIFIED';
+        Inc(VerifiedCount);
       end;
       // Dates before permissions: a read-only file may refuse new dates.
       SetRawTimes(Tmp, AEntry.Info.RawATime, AEntry.Info.RawMTime);
@@ -597,7 +599,7 @@ var
   end;
 
 var
-  I, J: Integer;
+  I, J, N: Integer;
   SrcDev, DstDev: QWord;
   Name, Dst, Final: string;
   St: TFileInfo;
@@ -787,6 +789,19 @@ begin
       if Plan[I].Copied and not Plan[I].Replaced and (Top.IndexOf(Plan[I].Src) >= 0) and
          not (IsMove and PathExistsL(Plan[I].Src)) then
         Results.Add(MakePair(Plan[I].Src, Plan[I].Dst));
+
+    // Shown beside the finished job's mark. A move within one drive is a
+    // rename: nothing is copied, so there is nothing to verify.
+    N := 0;
+    for I := 0 to PlanCount - 1 do
+      if Plan[I].Copied and (Plan[I].Kind = pkFile) then Inc(N);
+    if N > 0 then
+      if not Verify then
+        Summary := 'not verified'
+      else if VerifiedCount = 1 then
+        Summary := 'verified: the copy''s SHA-256 matches the original'
+      else if VerifiedCount > 1 then
+        Summary := Format('verified: all %d copies match their originals'' SHA-256', [VerifiedCount]);
   finally
     WriteLog;
     Pipe.Free;

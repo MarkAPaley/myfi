@@ -148,6 +148,15 @@ function RecycleBinHasItems: Boolean;
 function EmptyRecycleBin(out AError: string): Boolean;
 { Opens the Recycle Bin in Explorer, to look in it or restore from it. }
 function OpenRecycleBin: Boolean;
+
+{ Whether the drive at ARoot (such as E:\) can be ejected: removable and
+  optical drives, and external disks; never internal ones. Quick enough for
+  a menu. }
+function CanEjectDrive(const ARoot: string): Boolean;
+{ Flushes the drive, makes sure nothing has a file open on it, and asks
+  Windows to remove it, as "Safely Remove Hardware" does (an optical drive
+  opens its tray). Slow: call it off the main thread. }
+function EjectDrive(const ARoot: string; out AError: string): Boolean;
 {$ENDIF}
 
 implementation
@@ -1483,6 +1492,269 @@ begin
     end;
   finally
     SetErrorMode(OldMode);
+  end;
+end;
+
+{ ---------- eject (Windows) ---------- }
+
+type
+  HDEVINFO_ = THandle;
+  TSPDeviceInterfaceData = record
+    cbSize: DWORD;
+    InterfaceClassGuid: TGUID;
+    Flags: DWORD;
+    Reserved: ULONG_PTR;
+  end;
+  TSPDevInfoData = record
+    cbSize: DWORD;
+    ClassGuid: TGUID;
+    DevInst: DWORD;
+    Reserved: ULONG_PTR;
+  end;
+  TStorageDeviceNumber = record
+    DeviceType: DWORD;
+    DeviceNumber: DWORD;
+    PartitionNumber: DWORD;
+  end;
+  TStoragePropertyQuery = record
+    PropertyId: DWORD;         // 0: StorageDeviceProperty
+    QueryType: DWORD;          // 0: PropertyStandardQuery
+    AdditionalParameters: array[0..3] of Byte;
+  end;
+
+const
+  GUID_DEVINTERFACE_DISK_: TGUID = '{53F56307-B6BF-11D0-94F2-00A0C91EFB8B}';
+  DIGCF_PRESENT_ = $02;
+  DIGCF_DEVICEINTERFACE_ = $10;
+  FSCTL_LOCK_VOLUME_ = $00090018;
+  FSCTL_DISMOUNT_VOLUME_ = $00090020;
+  IOCTL_STORAGE_MEDIA_REMOVAL_ = $002D4804;
+  IOCTL_STORAGE_EJECT_MEDIA_ = $002D4808;
+  IOCTL_STORAGE_GET_DEVICE_NUMBER_ = $002D1080;
+  IOCTL_STORAGE_QUERY_PROPERTY_ = $002D1400;
+  BusType1394 = 4;
+  BusTypeUsb = 7;
+  BusTypeSd = $0C;
+  BusTypeMmc = $0D;
+  CR_SUCCESS_ = 0;
+  { SP_DEVICE_INTERFACE_DETAIL_DATA_W's cbSize: the fixed part as the C
+    compiler packs it. }
+  DetailHeadSize = {$IFDEF CPU64}8{$ELSE}6{$ENDIF};
+
+function SetupDiGetClassDevsW(ClassGuid: PGUID; Enumerator: PWideChar; hwndParent: HWND;
+  Flags: DWORD): HDEVINFO_; stdcall; external 'setupapi.dll';
+function SetupDiEnumDeviceInterfaces(DeviceInfoSet: HDEVINFO_; DeviceInfoData: Pointer;
+  const InterfaceClassGuid: TGUID; MemberIndex: DWORD;
+  var DeviceInterfaceData: TSPDeviceInterfaceData): BOOL; stdcall; external 'setupapi.dll';
+function SetupDiGetDeviceInterfaceDetailW(DeviceInfoSet: HDEVINFO_;
+  var DeviceInterfaceData: TSPDeviceInterfaceData; DeviceInterfaceDetailData: Pointer;
+  DeviceInterfaceDetailDataSize: DWORD; RequiredSize: PDWORD;
+  DeviceInfoData: Pointer): BOOL; stdcall; external 'setupapi.dll';
+function SetupDiDestroyDeviceInfoList(DeviceInfoSet: HDEVINFO_): BOOL; stdcall;
+  external 'setupapi.dll';
+function CM_Get_Parent(out pdnDevInst: DWORD; dnDevInst: DWORD; ulFlags: ULONG): DWORD;
+  stdcall; external 'cfgmgr32.dll';
+function CM_Request_Device_EjectW(dnDevInst: DWORD; pVetoType: PDWORD; pszVetoName: PWideChar;
+  ulNameLength: ULONG; ulFlags: ULONG): DWORD; stdcall; external 'cfgmgr32.dll';
+
+{ \\.\E: for E:\ (or E:). }
+function VolumeDevicePath(const ARoot: string): UnicodeString;
+begin
+  Result := '\\.\' + W(Copy(ARoot, 1, 2));
+end;
+
+function DriveBusType(const ARoot: string): DWORD;
+var
+  H: THandle;
+  Q: TStoragePropertyQuery;
+  Buf: array[0..1023] of Byte;
+  Got: DWORD;
+begin
+  Result := 0;
+  H := CreateFileW(PWideChar(VolumeDevicePath(ARoot)), 0,
+    FILE_SHARE_READ or FILE_SHARE_WRITE, nil, OPEN_EXISTING, 0, 0);
+  if H = INVALID_HANDLE_VALUE then Exit;
+  try
+    FillChar(Q, SizeOf(Q), 0);
+    FillChar(Buf, SizeOf(Buf), 0);
+    // STORAGE_DEVICE_DESCRIPTOR: BusType is the DWORD at offset 28.
+    if DeviceIoControl(H, IOCTL_STORAGE_QUERY_PROPERTY_, @Q, SizeOf(Q), @Buf[0],
+       SizeOf(Buf), Got, nil) and (Got >= 32) then
+      Result := PDWORD(@Buf[28])^;
+  finally
+    CloseHandle(H);
+  end;
+end;
+
+function CanEjectDrive(const ARoot: string): Boolean;
+var
+  Sys: array[0..MAX_PATH] of WideChar;
+begin
+  case GetDriveTypeW(PWideChar(W(Copy(ARoot, 1, 2) + '\'))) of
+    DRIVE_REMOVABLE, DRIVE_CDROM:
+      Result := True;
+    DRIVE_FIXED:
+      begin
+        // An external disk on USB (or FireWire, or an SD slot), but never
+        // the one Windows runs from.
+        Sys[0] := #0;
+        GetWindowsDirectoryW(@Sys[0], MAX_PATH);
+        Result := not SameText(Copy(U(UnicodeString(PWideChar(@Sys[0]))), 1, 2), Copy(ARoot, 1, 2)) and
+          (DriveBusType(ARoot) in [BusType1394, BusTypeUsb, BusTypeSd, BusTypeMmc]);
+      end;
+  else
+    Result := False;
+  end;
+end;
+
+{ The device instance of the disk whose number is ADiskNumber, or 0. }
+function DiskDevInst(ADiskNumber: DWORD): DWORD;
+var
+  Info: HDEVINFO_;
+  IfData: TSPDeviceInterfaceData;
+  DevData: TSPDevInfoData;
+  Detail: PByte;
+  Need, Got: DWORD;
+  Index: DWORD;
+  H: THandle;
+  Num: TStorageDeviceNumber;
+begin
+  Result := 0;
+  Info := SetupDiGetClassDevsW(@GUID_DEVINTERFACE_DISK_, nil, 0,
+    DIGCF_PRESENT_ or DIGCF_DEVICEINTERFACE_);
+  if Info = INVALID_HANDLE_VALUE then Exit;
+  try
+    Index := 0;
+    IfData := Default(TSPDeviceInterfaceData);
+    IfData.cbSize := SizeOf(IfData);
+    while SetupDiEnumDeviceInterfaces(Info, nil, GUID_DEVINTERFACE_DISK_, Index, IfData) do
+    begin
+      Inc(Index);
+      Need := 0;
+      SetupDiGetDeviceInterfaceDetailW(Info, IfData, nil, 0, @Need, nil);
+      if Need = 0 then Continue;
+      Detail := AllocMem(Need + 2);
+      try
+        PDWORD(Detail)^ := DetailHeadSize;
+        DevData := Default(TSPDevInfoData);
+        DevData.cbSize := SizeOf(DevData);
+        if not SetupDiGetDeviceInterfaceDetailW(Info, IfData, Detail, Need, nil, @DevData) then
+          Continue;
+        H := CreateFileW(PWideChar(Detail + 4), 0, FILE_SHARE_READ or FILE_SHARE_WRITE,
+          nil, OPEN_EXISTING, 0, 0);
+        if H = INVALID_HANDLE_VALUE then Continue;
+        try
+          if DeviceIoControl(H, IOCTL_STORAGE_GET_DEVICE_NUMBER_, nil, 0, @Num, SizeOf(Num),
+             Got, nil) and (Num.DeviceNumber = ADiskNumber) then
+          begin
+            Result := DevData.DevInst;
+            Exit;
+          end;
+        finally
+          CloseHandle(H);
+        end;
+      finally
+        FreeMem(Detail);
+      end;
+    end;
+  finally
+    SetupDiDestroyDeviceInfoList(Info);
+  end;
+end;
+
+function EjectDrive(const ARoot: string; out AError: string): Boolean;
+var
+  H: THandle;
+  Kind: UINT;
+  Got, Inst, Parent, Veto: DWORD;
+  VetoName: array[0..MAX_PATH] of WideChar;
+  Num: TStorageDeviceNumber;
+  Prevent: Byte;
+  Locked, HaveNum: Boolean;
+  I: Integer;
+begin
+  Result := False;
+  AError := '';
+  Kind := GetDriveTypeW(PWideChar(W(Copy(ARoot, 1, 2) + '\')));
+  H := CreateFileW(PWideChar(VolumeDevicePath(ARoot)), GENERIC_READ or GENERIC_WRITE,
+    FILE_SHARE_READ or FILE_SHARE_WRITE, nil, OPEN_EXISTING, 0, 0);
+  if H = INVALID_HANDLE_VALUE then
+    H := CreateFileW(PWideChar(VolumeDevicePath(ARoot)), GENERIC_READ,
+      FILE_SHARE_READ or FILE_SHARE_WRITE, nil, OPEN_EXISTING, 0, 0);
+  if H = INVALID_HANDLE_VALUE then
+  begin
+    AError := LastErrorText;
+    Exit;
+  end;
+  try
+    FlushFileBuffers(H);
+    // The lock fails while any program has a file open on the drive; such
+    // a program may be just finishing, so it is asked for a few times.
+    Locked := False;
+    for I := 1 to 10 do
+    begin
+      Locked := DeviceIoControl(H, FSCTL_LOCK_VOLUME_, nil, 0, nil, 0, Got, nil);
+      if Locked then Break;
+      Sleep(500);
+    end;
+    if not Locked then
+    begin
+      AError := 'A program still has a file open on it. Close that program (or the ' +
+        'file) and try again.';
+      Exit;
+    end;
+    DeviceIoControl(H, FSCTL_DISMOUNT_VOLUME_, nil, 0, nil, 0, Got, nil);
+    Prevent := 0;
+    DeviceIoControl(H, IOCTL_STORAGE_MEDIA_REMOVAL_, @Prevent, 1, nil, 0, Got, nil);
+    HaveNum := DeviceIoControl(H, IOCTL_STORAGE_GET_DEVICE_NUMBER_, nil, 0, @Num, SizeOf(Num),
+      Got, nil);
+    // An optical drive opens its tray; the drive itself stays.
+    if Kind = DRIVE_CDROM then
+    begin
+      Result := DeviceIoControl(H, IOCTL_STORAGE_EJECT_MEDIA_, nil, 0, nil, 0, Got, nil);
+      if not Result then AError := LastErrorText;
+      Exit;
+    end;
+  finally
+    CloseHandle(H);
+  end;
+
+  // A USB stick, card or disk: Windows is asked to remove the device, as
+  // "Safely Remove Hardware" does. It refuses (a veto) if something is
+  // still using it.
+  Inst := 0;
+  if HaveNum then Inst := DiskDevInst(Num.DeviceNumber);
+  if (Inst <> 0) and (CM_Get_Parent(Parent, Inst, 0) = CR_SUCCESS_) then
+  begin
+    for I := 1 to 3 do
+    begin
+      Veto := 0;
+      VetoName[0] := #0;
+      if (CM_Request_Device_EjectW(Parent, @Veto, @VetoName[0], MAX_PATH, 0) = CR_SUCCESS_) and
+         (Veto = 0) then
+        Exit(True);
+      Sleep(500);
+    end;
+    AError := 'Windows would not remove it: something is still using it';
+    if VetoName[0] <> #0 then
+      AError := AError + ' (' + U(UnicodeString(PWideChar(@VetoName[0]))) + ')';
+    AError := AError + '.';
+    Exit;
+  end;
+
+  // No device to remove (a card reader slot, say): eject the medium.
+  H := CreateFileW(PWideChar(VolumeDevicePath(ARoot)), GENERIC_READ,
+    FILE_SHARE_READ or FILE_SHARE_WRITE, nil, OPEN_EXISTING, 0, 0);
+  if H = INVALID_HANDLE_VALUE then
+  begin
+    AError := LastErrorText;
+    Exit;
+  end;
+  try
+    Result := DeviceIoControl(H, IOCTL_STORAGE_EJECT_MEDIA_, nil, 0, nil, 0, Got, nil);
+    if not Result then AError := LastErrorText;
+  finally
+    CloseHandle(H);
   end;
 end;
 

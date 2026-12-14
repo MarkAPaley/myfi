@@ -76,6 +76,7 @@ type
     FJobsPanel: TPanel;
     FJobTimer, FWatchTimer: TTimer;
     FLastJobCount: Integer;
+    FStatusHold: QWord;             // until then UpdateStatus keeps a note
     FMenuBtn, FBackBtn, FFwdBtn, FUpBtn, FDualBtn: TSpeedButton;
     FPanes: array[0..1] of TFilePane;
     FPauseBtn, FCancelBtn, FClearBtn: TButton;
@@ -272,6 +273,7 @@ type
     procedure TrashList(APaths: TStrings);
     procedure UpClick(Sender: TObject);
     procedure UpdateJobsPanel;
+    procedure ShowNote(const AText: string);
     procedure UpdateStatus;
     procedure UpdateTrashState;
     procedure WatchTimerTick(Sender: TObject);
@@ -1335,10 +1337,10 @@ begin
   FCtxPane.InvertSelection;
 end;
 
-{ Unmount (Tag 0) or eject (Tag 1) the drive under the sidebar cursor, with
-  gio, as Nautilus does: no root needed for removable and network drives. }
+{ Unmount (Tag 0) or eject (Tag 1) the drive under the sidebar cursor. On
+  Linux with gio, as Nautilus does: no root needed for removable and network
+  drives. On Windows only Eject is offered, as Explorer does. }
 procedure TMainForm.SideUnmount(Sender: TObject);
-{$IFDEF UNIX}
 var
   P: TPlace;
   Path, Output, Fallback, DriveName: string;
@@ -1354,8 +1356,9 @@ begin
   P := nil;
   Eject := TMenuItem(Sender).Tag = 1;
   if (Jobs.ActiveCount > 0) and (MessageDlg('Copies or moves are still running. ' +
-    'If one uses this drive, unmounting will fail or cut it short.' + LineEnding +
-    LineEnding + 'Unmount anyway?', mtWarning, [mbYes, mbNo], 0) <> mrYes) then Exit;
+    'If one uses this drive, ' + IfThen(Eject, 'ejecting', 'unmounting') +
+    ' will fail or cut it short.' + LineEnding + LineEnding +
+    IfThen(Eject, 'Eject', 'Unmount') + ' anyway?', mtWarning, [mbYes, mbNo], 0) <> mrYes) then Exit;
   // A pane showing the drive would keep it busy: send it home first.
   for I := 0 to 1 do
     if SamePath(FPanes[I].Dir, Path) or PathIsUnder(FPanes[I].Dir, NormalizeDir(Path)) then
@@ -1375,17 +1378,13 @@ begin
   end;
   RebuildPlaces;
   if not OK then
-    MessageDlg('Could not unmount ' + DriveName + ':' + LineEnding + Trim(Output),
-      mtError, [mbOK], 0)
+    MessageDlg('Could not ' + IfThen(Eject, 'eject ', 'unmount ') + DriveName + ':' +
+      LineEnding + Trim(Output), mtError, [mbOK], 0)
   else if Eject and (Fallback = '') then
-    FStatusLabel.Caption := DriveName + ' was ejected and is safe to remove.'
+    ShowNote('OK to remove ' + DriveName + ': it was ejected.')
   else
-    FStatusLabel.Caption := DriveName + ' was unmounted' + Fallback + '.';
+    ShowNote(DriveName + ' was unmounted' + Fallback + '.');
 end;
-{$ELSE}
-begin
-end;
-{$ENDIF}
 
 procedure TMainForm.ActQuit(Sender: TObject);
 begin
@@ -2874,7 +2873,7 @@ end;
 procedure TMainForm.JobFinished(AJob: TJob);
 var
   Msg: string;
-  I: Integer;
+  I, J: Integer;
   ShownVerify: Boolean;
 begin
   ShownVerify := False;
@@ -2930,6 +2929,18 @@ begin
   if (AJob is TCopyJob) and TCopyJob(AJob).IsMove then
     for I := 0 to TCopyJob(AJob).Sources.Count - 1 do
       ForgetTrashed(TCopyJob(AJob).Sources[I]);
+  // A pane showing the folder things were moved out of is read again
+  // outright: its folder's date may not show the change (coarse file
+  // system clocks, or a check that ran while the move was under way).
+  if (AJob is TCopyJob) and TCopyJob(AJob).IsMove then
+    for J := 0 to 1 do
+      for I := 0 to TCopyJob(AJob).Sources.Count - 1 do
+        if SamePath(FPanes[J].Dir,
+          ExtractFileDir(NormalizeDir(TCopyJob(AJob).Sources[I]))) then
+        begin
+          FPanes[J].Reload;
+          Break;
+        end;
   RefreshPanesFor('');
   if (AJob.State = jsFailed) and not ShownVerify then
   begin
@@ -3827,8 +3838,16 @@ begin
     FSideMenu.Items[10].Visible := P.Kind = plVolume;
     FSideMenu.Items[9].Visible := IsTrashPlace(P);
     FSideMenu.Items[9].Enabled := FTrashFull;
+    {$IFDEF WINDOWS}
+    // Windows has no unmount to speak of; Eject only where it makes sense.
+    FSideMenu.Items[7].Visible := False;
+    FSideMenu.Items[8].Visible := (P.Kind = plDrive) and CanEjectDrive(P.Path);
+    // No separator over nothing (an internal disk has no drive commands).
+    FSideMenu.Items[6].Visible := FSideMenu.Items[8].Visible or IsTrashPlace(P);
+    {$ELSE}
     FSideMenu.Items[7].Visible := P.Kind = plDrive;
     FSideMenu.Items[8].Visible := (P.Kind = plDrive) and (Pos('/gvfs/', P.Path) = 0);
+    {$ENDIF}
     FSideMenu.Items[11].Visible := SidePropertiesPath(P) <> '';
     FSideMenu.Items[12].Visible := FSideMenu.Items[11].Visible;
     Pt := FSidebar.ClientToScreen(Point(X, Y));
@@ -3882,6 +3901,9 @@ begin
     daMount:
       OK := MountVolume(Target, MountPoint, Output);
     daEject:
+      {$IFDEF WINDOWS}
+      OK := EjectDrive(Target, Output);
+      {$ELSE}
       begin
         OK := RunCapture('gio', ['mount', '-e', Target], Output) = 0;
         // Not every disk can be ejected (an internal one, say): unmount it.
@@ -3891,6 +3913,7 @@ begin
           Note := ' (it cannot be ejected, so it was only unmounted)';
         end;
       end;
+      {$ENDIF}
     daUnmount:
       OK := RunCapture('gio', ['mount', '-u', Target], Output) = 0;
   end;
@@ -4048,7 +4071,7 @@ begin
     MessageDlg('Could not mount ' + DriveName + ':' + LineEnding + Err, mtError, [mbOK], 0);
     Exit;
   end;
-  FStatusLabel.Caption := DriveName + ' was mounted.';
+  ShowNote(DriveName + ' was mounted.');
   if (MountPoint <> '') and DirectoryExists(MountPoint) then
   begin
     ActivePane.Navigate(MountPoint);
@@ -4180,6 +4203,8 @@ begin
       end
       else if J.State = jsFailed then
         S := S + Format('  —  %d problem(s); double-click for details', [J.Errors.Count])
+      else if (J.State = jsDone) and (J.Summary <> '') then
+        S := S + '  —  ' + J.Summary
       else if J.State = jsQueued then
         S := S + '  —  waiting for the drive';
       // The object carries the bar's fill in thousandths, plus one; 0 = no bar.
@@ -4199,6 +4224,14 @@ begin
   end;
 end;
 
+{ A note in the status bar that the pane's own text (which changes with
+  every cursor move and reload) does not replace for a few seconds. }
+procedure TMainForm.ShowNote(const AText: string);
+begin
+  FStatusLabel.Caption := AText;
+  FStatusHold := GetTickCount64 + 6000;
+end;
+
 procedure TMainForm.UpdateStatus;
 var
   P: TFilePane;
@@ -4206,7 +4239,8 @@ var
 begin
   if (FStatusLabel = nil) or (FPanes[FActive] = nil) then Exit;
   P := ActivePane;
-  FStatusLabel.Caption := P.StatusText;
+  if GetTickCount64 >= FStatusHold then
+    FStatusLabel.Caption := P.StatusText;
   if (P.Dir <> '') and FreeSpaceInfo(P.Dir, FreeB, TotalB) then
     FFreeLabel.Caption := FormatSize(FreeB) + ' free of ' + FormatSize(TotalB)
   else

@@ -1502,6 +1502,9 @@ begin
     Sel.Sorted := True;
     for I := 0 to FItems.Count - 1 do
       if FItems[I].Selected then Sel.Add(FItems[I].Name);
+    // The stamp is read before the folder: a change made during the scan
+    // then still shows as a newer stamp, and the next check reads again.
+    FDirStamp := ReadDirStamp;
     if ScanFolder(FDir, FItems, Err) then
       FError := ''
     else
@@ -1522,7 +1525,6 @@ begin
   finally
     Sel.Free;
   end;
-  FDirStamp := ReadDirStamp;
   FUp := (FDir <> '') and not IsRootDir(FDir);
   FGrid.RowCount := 1 + Ord(FUp) + FItems.Count;
   FHoverRow := -1;
