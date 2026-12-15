@@ -18,7 +18,7 @@ uses
   Buttons, Menus, Dialogs, Grids, LCLType, LCLIntf, LCLProc, Clipbrd, LazUTF8, StrUtils,
   uUtils, uPlatform, uSettings, uFileItems, uFilePane, uJobs, uBookmarks, uEmptyDirs,
   uDialogs, uArchive, uProperties, uFontDialog, uDesktopShortcut, uDragOut, uUndo, uBatchRename, uFind, uChecksum,
-  uMenuItems, uWait, base64;
+  uMenuItems, uWait, uScripts, Process, base64;
 
 type
   TPlaceKind = (plHeader, plPlace, plBookmark, plDrive, plVolume);  // plVolume: not mounted
@@ -59,6 +59,9 @@ type
     FBookmarks: TBookmarkList;
     FClipFormat: TClipboardFormat;
     FCtxApps: TStringList;     // desktop files of the Open With submenu
+    FCtxScripts: TStringList;  // scripts of the Scripts submenu, by Tag
+    FScriptRuns: TStringList;  // running scripts: their folder, Objects the TProcess
+    FScriptTimer: TTimer;      // polls FScriptRuns, to reload when one ends
     FCtxBackground: Boolean;
     FCtxMenu, FAppMenu, FSideMenu: TPopupMenu;
     FCtxPane: TFilePane;
@@ -117,6 +120,9 @@ type
     procedure ActDesktopShortcut(Sender: TObject);
     procedure ActDuplicate(Sender: TObject);
     procedure ActTouch(Sender: TObject);
+    procedure ActScript(Sender: TObject);
+    procedure ScriptTimerTick(Sender: TObject);
+    procedure ActOpenScriptsFolder(Sender: TObject);
     procedure ActEmptyTrash(Sender: TObject);
     procedure ActExtractFolder(Sender: TObject);
     procedure ActExtractHere(Sender: TObject);
@@ -168,6 +174,8 @@ type
       const AShortcut: string = ''; ATag: PtrInt = 0): TMenuItem;
     procedure AddOpenWithMenu(const APath: string);
     procedure AddSeparator(AParent: TMenuItem);
+    procedure AddScriptsMenu;
+    function AddScriptDir(AParent: TMenuItem; const ADir: string; ADepth: Integer): Boolean;
     procedure AppKeyDownBefore(Sender: TObject; var Key: Word; Shift: TShiftState);
     procedure ApplyZoom;
     procedure BackClick(Sender: TObject);
@@ -331,6 +339,12 @@ begin
   FPlaces := TList.Create;
   FCtxTemplates := TStringList.Create;
   FCtxApps := TStringList.Create;
+  FCtxScripts := TStringList.Create;
+  FScriptRuns := TStringList.Create;
+  FScriptTimer := TTimer.Create(Self);
+  FScriptTimer.Enabled := False;
+  FScriptTimer.Interval := 500;
+  FScriptTimer.OnTimer := @ScriptTimerTick;
   FUndo := TUndoStack.Create;
   FBookmarks := TBookmarkList.Create;
   FBookmarks.Load;
@@ -1155,6 +1169,68 @@ begin
     Done.Free;
     Items.Free;
   end;
+end;
+
+procedure TMainForm.ActScript(Sender: TObject);
+var
+  Paths: TStringList;
+  Script, Err: string;
+  Proc: TProcess;
+  I: Integer;
+begin
+  I := TMenuItem(Sender).Tag;
+  if (I < 0) or (I >= FCtxScripts.Count) then Exit;
+  if FCtxPane = nil then FCtxPane := ActivePane;
+  Script := FCtxScripts[I];
+  Paths := TargetPaths;
+  try
+    Proc := RunScript(Script, FCtxPane.Dir, Paths,
+      Format('%dx%d+%d+%d', [Width, Height, Left, Top]), Err);
+    if Proc <> nil then
+    begin
+      FStatusLabel.Caption := 'Started ' + ExtractFileName(Script);
+      FScriptRuns.AddObject(FCtxPane.Dir, Proc);
+      FScriptTimer.Enabled := True;
+    end
+    else
+      MessageDlg('Could not start ' + ExtractFileName(Script) + ':' + LineEnding +
+        LineEnding + Err, mtWarning, [mbOK], 0);
+  finally
+    Paths.Free;
+  end;
+end;
+
+{ A script that ended may have changed files in ways the folder's stamp
+  does not show (a time, say): its folder is read again. }
+procedure TMainForm.ScriptTimerTick(Sender: TObject);
+var
+  I: Integer;
+begin
+  for I := FScriptRuns.Count - 1 downto 0 do
+    if not TProcess(FScriptRuns.Objects[I]).Running then
+    begin
+      RefreshPanesFor(FScriptRuns[I], True);
+      FScriptRuns.Objects[I].Free;
+      FScriptRuns.Delete(I);
+    end;
+  FScriptTimer.Enabled := FScriptRuns.Count > 0;
+end;
+
+{ Shows myfi's scripts folder in the pane, made first if need be. }
+procedure TMainForm.ActOpenScriptsFolder(Sender: TObject);
+var
+  D: string;
+begin
+  if FCtxPane = nil then FCtxPane := ActivePane;
+  D := MyfiScriptsDir(Settings.ConfigDir);
+  if not ForceDirectories(D) then
+  begin
+    MessageDlg('Cannot make ' + D + ': ' + LastErrorText, mtWarning, [mbOK], 0);
+    Exit;
+  end;
+  WriteScriptsReadme(D);
+  FCtxPane.Navigate(D);
+  FCtxPane.FocusGrid;
 end;
 
 { Symbolic links to the selected items: Tag 0 here, as "Link to name";
@@ -2051,6 +2127,72 @@ end;
 procedure TMainForm.AddSeparator(AParent: TMenuItem);
 begin
   AddItem(AParent, '-', nil);
+end;
+
+{ The Scripts submenu (see uScripts): myfi's scripts, then Nautilus's, then
+  a way to the scripts folder, so the menu is there to find even when empty. }
+procedure TMainForm.AddScriptsMenu;
+var
+  Sub: TMenuItem;
+  Dirs: TStringList;
+  I, Before: Integer;
+begin
+  FCtxScripts.Clear;
+  Sub := AddItem(FCtxMenu.Items, 'Scripts', nil);
+  Dirs := ScriptDirs(Settings.ConfigDir);
+  try
+    for I := 0 to Dirs.Count - 1 do
+    begin
+      Before := Sub.Count;
+      if Before > 0 then AddSeparator(Sub);
+      if not AddScriptDir(Sub, Dirs[I], 0) and (Before > 0) then
+        Sub.Items[Sub.Count - 1].Free;   // the separator, for nothing
+    end;
+  finally
+    Dirs.Free;
+  end;
+  if Sub.Count > 0 then AddSeparator(Sub);
+  AddItem(Sub, 'Open scripts folder', @ActOpenScriptsFolder);
+end;
+
+{ The scripts of ADir into AParent, each subfolder that holds any as a
+  submenu; True when anything was added. }
+function TMainForm.AddScriptDir(AParent: TMenuItem; const ADir: string; ADepth: Integer): Boolean;
+var
+  Dirs, Scripts: TStringList;
+  Sub: TMenuItem;
+  I: Integer;
+
+  function Caption(const APath: string): string;
+  begin
+    Result := StringReplace(ExtractFileName(APath), '&', '&&', [rfReplaceAll]);
+  end;
+
+begin
+  Result := False;
+  if ADepth > 4 then Exit;
+  Dirs := TStringList.Create;
+  Scripts := TStringList.Create;
+  try
+    ListScripts(ADir, Dirs, Scripts);
+    for I := 0 to Dirs.Count - 1 do
+    begin
+      Sub := AddItem(AParent, Caption(Dirs[I]), nil);
+      if AddScriptDir(Sub, Dirs[I], ADepth + 1) then
+        Result := True
+      else
+        Sub.Free;
+    end;
+    for I := 0 to Scripts.Count - 1 do
+    begin
+      AddItem(AParent, Caption(Scripts[I]), @ActScript, '', FCtxScripts.Count);
+      FCtxScripts.Add(Scripts[I]);
+      Result := True;
+    end;
+  finally
+    Scripts.Free;
+    Dirs.Free;
+  end;
 end;
 
 { ---------- layout ---------- }
@@ -3355,6 +3497,11 @@ begin
         AddItem(FCtxMenu.Items, A.Caption, @ActCustom, A.Shortcut, I);
       end;
     end;
+    if not APane.InTrash then
+    begin
+      AddSeparator(FCtxMenu.Items);
+      AddScriptsMenu;
+    end;
     // Properties comes last, as in every other file manager.
     if ABackground or Single then
     begin
@@ -4625,6 +4772,7 @@ begin
   Application.RemoveOnKeyDownBeforeHandler(@AppKeyDownBefore);
   FJobTimer.Enabled := False;
   FWatchTimer.Enabled := False;
+  FScriptTimer.Enabled := False;
   FreeAndNil(Jobs);
   for I := 0 to FPlaces.Count - 1 do
     TPlace(FPlaces[I]).Free;
@@ -4632,6 +4780,11 @@ begin
   FCtxTemplates.Free;
   FCtxApps.Free;
   FUndo.Free;
+  FCtxScripts.Free;
+  // Scripts still running are let go, not stopped.
+  for I := 0 to FScriptRuns.Count - 1 do
+    FScriptRuns.Objects[I].Free;
+  FScriptRuns.Free;
   FBookmarks.Free;
   inherited Destroy;
 end;

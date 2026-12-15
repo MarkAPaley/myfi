@@ -464,6 +464,10 @@
         <UnitName Value="uFind"/>
       </Unit>
       <Unit>
+        <Filename Value="src/uscripts.pas"/>
+        <UnitName Value="uScripts"/>
+      </Unit>
+      <Unit>
         <Filename Value="src/uchecksum.pas"/>
         <UnitName Value="uChecksum"/>
       </Unit>
