@@ -1,7 +1,7 @@
 unit uUndo;
 
 { Undo for the last file operations (Ctrl+Z): rename, move, copy, Move to
-  Trash, New folder and New document. Each step remembers what it did, and
+  Trash, New folder, New document and Touch. Each step remembers what it did, and
   undoing checks first that things are still as it left them: nothing is
   ever overwritten to undo something. Permanent deletes cannot be undone.
 
@@ -10,7 +10,9 @@ unit uUndo;
     copy           - moves the copies to the Trash (so even that can be undone
                      by hand from the Trash)
     Move to Trash  - restores the items from the Trash
-    new folder or document - moves it to the Trash }
+    new folder or document - moves it to the Trash
+    touch          - puts the old modified time back, unless the item was
+                     changed again since }
 
 {$mode objfpc}{$H+}
 
@@ -20,13 +22,14 @@ uses
   Classes, SysUtils, DateUtils, uUtils, uPlatform, uFileItems;
 
 type
-  TUndoKind = (ukRename, ukMove, ukCopy, ukTrash, ukCreate);
+  TUndoKind = (ukRename, ukMove, ukCopy, ukTrash, ukCreate, ukTouch);
 
   TUndoStep = class
   public
     Kind: TUndoKind;
     { MakePair(A, B) each. rename, move: Old, New;  copy: Source, Copy;
-      trash: Original, '';  create: Path, '' }
+      trash: Original, '';  create: Path, '';
+      touch: Path, 'OldATime,OldMTime,NewMTime' (raw stamps) }
     Pairs: TStringList;
     Title: string;
     When: TDateTime;        // trash: when the items went in (a little before)
@@ -243,6 +246,31 @@ var
       AErrors.Add('Cannot put back ' + Name(ATo) + ': ' + LastErrorText);
   end;
 
+  { Puts the old times back on AP, if its modified time is still the one
+    the touch gave it: a file changed since is left as it is. }
+  procedure UndoTouch(const AP, ATimes: string);
+  var
+    Parts: TStringList;
+    Info: TFileInfo;
+  begin
+    Parts := TStringList.Create;
+    try
+      Parts.StrictDelimiter := True;
+      Parts.CommaText := ATimes;
+      if Parts.Count <> 3 then Exit;
+      if not FileInfo(AP, Info) then
+        AErrors.Add(Name(AP) + ' is no longer in ' + ExtractFileDir(AP) + '.')
+      else if Info.RawMTime <> StrToInt64(Parts[2]) then
+        AErrors.Add(Name(AP) + ' has changed since; its time was left as it is.')
+      else if SetRawTimes(AP, StrToInt64(Parts[0]), StrToInt64(Parts[1])) then
+        Touched(AP)
+      else
+        AErrors.Add('Cannot set the time of ' + Name(AP) + ': ' + LastErrorText);
+    finally
+      Parts.Free;
+    end;
+  end;
+
 begin
   ToTrash := TStringList.Create;
   try
@@ -279,6 +307,8 @@ begin
         ukCreate:
           if PathExistsL(A) then
             ToTrash.Add(A);
+        ukTouch:
+          UndoTouch(A, B);
         ukTrash:
           begin
             T := FindTrashed(A, AStep.When);

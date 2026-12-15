@@ -32,6 +32,14 @@ var
   Depth: Integer = 0;
   Saved: TCursor = crDefault;
 
+procedure EndWait;
+begin
+  if Depth = 0 then Exit;
+  Dec(Depth);
+  if Depth = 0 then
+    Screen.Cursor := Saved;
+end;
+
 procedure Flush;
 begin
   {$IFDEF LCLGTK2}
@@ -48,14 +56,6 @@ begin
     Flush;
   end;
   Inc(Depth);
-end;
-
-procedure EndWait;
-begin
-  if Depth = 0 then Exit;
-  Dec(Depth);
-  if Depth = 0 then
-    Screen.Cursor := Saved;
 end;
 
 procedure PaintNow(AControl: TControl);

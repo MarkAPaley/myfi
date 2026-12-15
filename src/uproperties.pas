@@ -842,9 +842,9 @@ type
     FStatus: TLabel;
     procedure AddClick(Sender: TObject);
     procedure DefaultClick(Sender: TObject);
-    procedure RemoveClick(Sender: TObject);
     procedure Fill;
     procedure OpenClick(Sender: TObject);
+    procedure RemoveClick(Sender: TObject);
     procedure SelChange(Sender: TObject; User: Boolean);
 
   public
@@ -1072,16 +1072,16 @@ type
     and a way to pick a program file instead. }
   TAppPicker = class
     Apps: TList;               // of TAppEntry, sorted by name
-    Filter: TEdit;
-    List: TListBox;
-    Form: TForm;
     ChosenId: string;
     ChosenName: string;
+    Filter: TEdit;
+    Form: TForm;
+    List: TListBox;
+    procedure BrowseClick(Sender: TObject);
+    procedure FilterKey(Sender: TObject; var Key: Word; Shift: TShiftState);
+    procedure ListDblClick(Sender: TObject);
     procedure Load;
     procedure Refill(Sender: TObject);
-    procedure BrowseClick(Sender: TObject);
-    procedure ListDblClick(Sender: TObject);
-    procedure FilterKey(Sender: TObject; var Key: Word; Shift: TShiftState);
     destructor Destroy; override;
   end;
 

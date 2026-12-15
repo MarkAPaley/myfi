@@ -97,8 +97,8 @@ type
       copy may go into its own folder (Duplicate). }
     TargetNames: TStringList;
     UndoJob: Boolean;                // run by Undo: not itself recorded
-    Verify: Boolean;
     VerifiedCount: Integer;          // files read back and matched
+    Verify: Boolean;
     constructor Create;
     destructor Destroy; override;
   end;

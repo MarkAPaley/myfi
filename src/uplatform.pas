@@ -77,6 +77,8 @@ function MakeLink(const ATarget, ALink: string; AToDir: Boolean): Boolean;
 { Puts AInfo's permissions (Linux) or attributes (Windows) on APath. }
 function ApplyModeAndAttrs(const APath: string; const AInfo: TFileInfo): Boolean;
 function SetRawTimes(const APath: string; AATime, AMTime: Int64): Boolean;
+{ The current time as a native stamp, as RawMTime holds it. }
+function RawTimeNow: Int64;
 function LastErrorText: string;
 function IsNameValid(const AName: string): Boolean;
 
@@ -337,6 +339,11 @@ begin
   T.actime := AATime;
   T.modtime := AMTime;
   Result := FpUtime(PChar(APath), @T) = 0;
+end;
+
+function RawTimeNow: Int64;
+begin
+  Result := FpTime;
 end;
 
 function OpenRead(const APath: string): THandle;
@@ -1348,6 +1355,14 @@ begin
   finally
     CloseHandle(H);
   end;
+end;
+
+function RawTimeNow: Int64;
+var
+  T: TFileTime;
+begin
+  GetSystemTimeAsFileTime(T);
+  Result := FileTimeToRaw(T);
 end;
 
 function OpenRead(const APath: string): THandle;

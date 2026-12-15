@@ -76,7 +76,6 @@ type
     FJobsPanel: TPanel;
     FJobTimer, FWatchTimer: TTimer;
     FLastJobCount: Integer;
-    FStatusHold: QWord;             // until then UpdateStatus keeps a note
     FMenuBtn, FBackBtn, FFwdBtn, FUpBtn, FDualBtn: TSpeedButton;
     FPanes: array[0..1] of TFilePane;
     FPauseBtn, FCancelBtn, FClearBtn: TButton;
@@ -94,6 +93,7 @@ type
     FSideMenuOpen: Boolean;    // the sidebar menu is up: keep the list still
     FSideSplit: TPanel;        // the sidebar's draggable right edge
     FStatusBar: TPanel;
+    FStatusHold: QWord;             // until then UpdateStatus keeps a note
     FStatusLabel, FFreeLabel: TLabel;
     FTopBar: TPanel;
     FTrashFull: Boolean;       // the Trash holds something: shown in bold
@@ -116,6 +116,7 @@ type
     procedure ActDelete(Sender: TObject);
     procedure ActDesktopShortcut(Sender: TObject);
     procedure ActDuplicate(Sender: TObject);
+    procedure ActTouch(Sender: TObject);
     procedure ActEmptyTrash(Sender: TObject);
     procedure ActExtractFolder(Sender: TObject);
     procedure ActExtractHere(Sender: TObject);
@@ -233,7 +234,7 @@ type
     function QueueCopy(APaths: TStrings; const ADest: string; AMove: Boolean;
       AUndoJob: Boolean = False; AStart: Boolean = True): TCopyJob;
     procedure RebuildPlaces;
-    procedure RefreshPanesFor(const ADir: string);
+    procedure RefreshPanesFor(const ADir: string; AForce: Boolean = False);
     procedure RunCustom(AAction: TCustomAction);
     procedure RunDriveThread(T: TDriveThread; const AMessage: string);
     procedure SelectPatternPrompt(ASelect: Boolean);
@@ -241,6 +242,7 @@ type
     procedure SetClipboardPaths(APaths: TStrings; ACut: Boolean);
     procedure SetSideDrop(AIndex: Integer);
     procedure ShowMenuAtCursor;
+    procedure ShowNote(const AText: string);
     procedure SidebarDragDrop(Sender, Source: TObject; X, Y: Integer);
     procedure SidebarDragOver(Sender, Source: TObject; X, Y: Integer; State: TDragState;
       var Accept: Boolean);
@@ -272,7 +274,6 @@ type
     procedure TrashList(APaths: TStrings);
     procedure UpClick(Sender: TObject);
     procedure UpdateJobsPanel;
-    procedure ShowNote(const AText: string);
     procedure UpdateStatus;
     procedure UpdateTrashState;
     procedure WatchTimerTick(Sender: TObject);
@@ -1102,6 +1103,60 @@ begin
   end;
 end;
 
+{ Sets the modified time of the selected items to now, so a date sort puts
+  them first; the cursor and selection follow them. Undoable. }
+procedure TMainForm.ActTouch(Sender: TObject);
+var
+  Items: TList;
+  It: TFileItem;
+  Done: TStringList;
+  P, Errs: string;
+  Info: TFileInfo;
+  NowRaw, OldA, OldM: Int64;
+  I: Integer;
+begin
+  if FCtxPane = nil then FCtxPane := ActivePane;
+  if FCtxPane.InTrash then Exit;
+  Items := TargetItems;
+  Done := TStringList.Create;
+  Errs := '';
+  try
+    if Items.Count = 0 then Exit;
+    NowRaw := RawTimeNow;
+    for I := 0 to Items.Count - 1 do
+    begin
+      It := TFileItem(Items[I]);
+      P := FCtxPane.PathOf(It);
+      if not FileInfo(P, Info) then
+        Errs := Errs + It.Name + ': cannot read it' + LineEnding
+      else if not SetRawTimes(P, Info.RawATime, NowRaw) then
+        Errs := Errs + It.Name + ': ' + LastErrorText + LineEnding
+      else
+      begin
+        OldA := Info.RawATime;
+        OldM := Info.RawMTime;
+        // The time it now has, read back: undo checks it is still that.
+        if not FileInfo(P, Info) then Info.RawMTime := NowRaw;
+        Done.Add(MakePair(P, Format('%d,%d,%d', [OldA, OldM, Info.RawMTime])));
+      end;
+    end;
+    if Done.Count = 1 then
+      PushUndo(ukTouch, 'Touch "' + ExtractFileName(PairFirst(Done[0])) + '"', Done)
+    else if Done.Count > 1 then
+      PushUndo(ukTouch, Format('Touch %d items', [Done.Count]), Done);
+    RefreshPanesFor(FCtxPane.Dir, True);
+    if Done.Count = 1 then
+      FStatusLabel.Caption := 'Touched ' + ExtractFileName(PairFirst(Done[0]))
+    else if Done.Count > 1 then
+      FStatusLabel.Caption := Format('Touched %d items.', [Done.Count]);
+    if Errs <> '' then
+      MessageDlg('Could not touch:' + LineEnding + LineEnding + Errs, mtWarning, [mbOK], 0);
+  finally
+    Done.Free;
+    Items.Free;
+  end;
+end;
+
 { Symbolic links to the selected items: Tag 0 here, as "Link to name";
   Tag 1 in the other pane, under the item's own name. }
 procedure TMainForm.ActMakeLink(Sender: TObject);
@@ -1277,7 +1332,7 @@ begin
     try
       UndoStep(Step, Dirs, Errs, Back);
       for I := 0 to Dirs.Count - 1 do
-        RefreshPanesFor(Dirs[I]);
+        RefreshPanesFor(Dirs[I], Step.Kind = ukTouch);
     finally
       EndWait;
     end;
@@ -3229,6 +3284,7 @@ begin
       AddItem(FCtxMenu.Items, 'Make link here', @ActMakeLink, '', 0);
       if FDualEffective and not SamePath(OtherPane.Dir, APane.Dir) then
         AddItem(FCtxMenu.Items, 'Make link in other pane', @ActMakeLink, '', 1);
+      AddItem(FCtxMenu.Items, 'Touch (modified now)', @ActTouch);
     end;
     if Single then
       AddItem(FCtxMenu.Items, 'Rename…', @ActRename, 'F2')
@@ -3571,7 +3627,10 @@ begin
   DoLayout;    // the sidebar fits its widest row
 end;
 
-procedure TMainForm.RefreshPanesFor(const ADir: string);
+{ Reloads the panes showing ADir (or inside it, or above it) when the folder
+  changed. AForce: reload them anyway, for a change the folder's own stamp
+  does not show (a file's time). }
+procedure TMainForm.RefreshPanesFor(const ADir: string; AForce: Boolean);
 var
   I: Integer;
 begin
@@ -3579,7 +3638,12 @@ begin
     if (ADir = '') or SamePath(FPanes[I].Dir, ADir) or
        PathIsUnder(FPanes[I].Dir, NormalizeDir(ADir)) or
        PathIsUnder(NormalizeDir(ADir), FPanes[I].Dir) then
-      FPanes[I].CheckForChanges;
+    begin
+      if AForce then
+        FPanes[I].Reload
+      else
+        FPanes[I].CheckForChanges;
+    end;
 end;
 
 procedure TMainForm.RunCustom(AAction: TCustomAction);

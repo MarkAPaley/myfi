@@ -515,6 +515,52 @@ begin
     Result := nil;
 end;
 
+procedure TFilePane.DoNavigate(const ADir: string; AAddHistory: Boolean; const ASelectName: string);
+var
+  Target, PrevDir, PrevName: string;
+  T: TPaneTab;
+begin
+  Target := ADir;
+  if Copy(Target, 1, 7) = 'file://' then
+    Target := URIToPath(Target);
+  if (Target = '~') or (Copy(Target, 1, 2) = '~/') {$IFDEF WINDOWS}or (Copy(Target, 1, 2) = '~\'){$ENDIF} then
+    Target := HomeDir + Copy(Target, 2, MaxInt);
+  Target := NormalizeDir(Target);
+  if not DirectoryExists(Target) then
+  begin
+    FError := 'Folder not found: ' + Target;
+    FPathEdit.Text := FDir;
+    Changed;
+    Exit;
+  end;
+  PrevDir := FDir;
+  PrevName := '';
+  T := CurTab;
+  if AAddHistory and (PrevDir <> '') and (PrevDir <> Target) and (T <> nil) then
+  begin
+    T.Back.Add(PrevDir);
+    if T.Back.Count > 50 then T.Back.Delete(0);
+    T.Forward.Clear;
+  end;
+  // Going up: put the cursor on the folder we came from.
+  if (ASelectName = '') and (PrevDir <> '') and (ParentDir(PrevDir) = Target) then
+    PrevName := ExtractFileName(PrevDir)
+  else
+    PrevName := ASelectName;
+  if Target <> PrevDir then ClearFilter;
+  FDir := Target;
+  if T <> nil then T.Dir := Target;
+  FPathEdit.Text := FDir;
+  Settings.AddRecent(FDir);
+  Reload;
+  if PrevName <> '' then
+    SelectName(PrevName)
+  else if FGrid.RowCount > 1 then
+    FGrid.Row := FirstItemRow;
+  SyncTabStrip;
+  Changed;
+end;
+
 { ---------- drawing ---------- }
 
 procedure TFilePane.DrawGlyph(C: TCanvas; const R: TRect; AItem: TFileItem);
@@ -1373,52 +1419,6 @@ begin
   end;
 end;
 
-procedure TFilePane.DoNavigate(const ADir: string; AAddHistory: Boolean; const ASelectName: string);
-var
-  Target, PrevDir, PrevName: string;
-  T: TPaneTab;
-begin
-  Target := ADir;
-  if Copy(Target, 1, 7) = 'file://' then
-    Target := URIToPath(Target);
-  if (Target = '~') or (Copy(Target, 1, 2) = '~/') {$IFDEF WINDOWS}or (Copy(Target, 1, 2) = '~\'){$ENDIF} then
-    Target := HomeDir + Copy(Target, 2, MaxInt);
-  Target := NormalizeDir(Target);
-  if not DirectoryExists(Target) then
-  begin
-    FError := 'Folder not found: ' + Target;
-    FPathEdit.Text := FDir;
-    Changed;
-    Exit;
-  end;
-  PrevDir := FDir;
-  PrevName := '';
-  T := CurTab;
-  if AAddHistory and (PrevDir <> '') and (PrevDir <> Target) and (T <> nil) then
-  begin
-    T.Back.Add(PrevDir);
-    if T.Back.Count > 50 then T.Back.Delete(0);
-    T.Forward.Clear;
-  end;
-  // Going up: put the cursor on the folder we came from.
-  if (ASelectName = '') and (PrevDir <> '') and (ParentDir(PrevDir) = Target) then
-    PrevName := ExtractFileName(PrevDir)
-  else
-    PrevName := ASelectName;
-  if Target <> PrevDir then ClearFilter;
-  FDir := Target;
-  if T <> nil then T.Dir := Target;
-  FPathEdit.Text := FDir;
-  Settings.AddRecent(FDir);
-  Reload;
-  if PrevName <> '' then
-    SelectName(PrevName)
-  else if FGrid.RowCount > 1 then
-    FGrid.Row := FirstItemRow;
-  SyncTabStrip;
-  Changed;
-end;
-
 procedure TFilePane.NewTab;
 var
   T: TPaneTab;
@@ -1502,21 +1502,6 @@ begin
     Result := -1;
 end;
 
-{ Reload, asked for by the user (Refresh, a sort): the folder is read again,
-  so a big or slow one shows the hourglass up to the repaint. Not for the
-  quiet reloads (a change noticed, the filter as it is typed): the pointer
-  would flicker for nothing. }
-procedure TFilePane.ReloadWait;
-begin
-  BeginWait;
-  try
-    Reload;
-    FGrid.Update;
-  finally
-    EndWait;
-  end;
-end;
-
 procedure TFilePane.Reload;
 var
   CurName, Err: string;
@@ -1573,6 +1558,21 @@ begin
   LayoutColumns;   // fit Name to the rows now on screen
   FGrid.Invalidate;
   Changed;
+end;
+
+{ Reload, asked for by the user (Refresh, a sort): the folder is read again,
+  so a big or slow one shows the hourglass up to the repaint. Not for the
+  quiet reloads (a change noticed, the filter as it is typed): the pointer
+  would flicker for nothing. }
+procedure TFilePane.ReloadWait;
+begin
+  BeginWait;
+  try
+    Reload;
+    FGrid.Update;
+  finally
+    EndWait;
+  end;
 end;
 
 function TFilePane.ReopenTab: Boolean;
