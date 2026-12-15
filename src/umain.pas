@@ -2129,6 +2129,20 @@ begin
   AddItem(AParent, '-', nil);
 end;
 
+{ Groups are separated freely and may turn out empty: drops the separators
+  at either end of AParent and all but one of any run. }
+procedure TidySeparators(AParent: TMenuItem);
+var
+  I: Integer;
+begin
+  for I := AParent.Count - 1 downto 0 do
+    if AParent.Items[I].IsLine and
+       ((I = 0) or (I = AParent.Count - 1) or AParent.Items[I - 1].IsLine) then
+      AParent.Items[I].Free;
+  if (AParent.Count > 0) and AParent.Items[0].IsLine then
+    AParent.Items[0].Free;
+end;
+
 { The Scripts submenu (see uScripts): myfi's scripts, then Nautilus's, then
   a way to the scripts folder, so the menu is there to find even when empty. }
 procedure TMainForm.AddScriptsMenu;
@@ -3361,11 +3375,14 @@ begin
     for I := 0 to FCtxTemplates.Count - 1 do
       AddItem(Sub, ChangeFileExt(ExtractFileName(FCtxTemplates[I]), ''), @ActNewDocument, '', I);
     AddItem(Sub, 'Empty text file', @ActNewDocument, '', -1);
-    AddItem(FCtxMenu.Items, 'Open in Terminal', @ActTerminal, 'F4');
     AddItem(FCtxMenu.Items, 'Paste', @ActPaste, 'Ctrl+V');
+    AddSeparator(FCtxMenu.Items);
+    AddItem(FCtxMenu.Items, 'Open in Terminal', @ActTerminal, 'F4');
+    AddItem(FCtxMenu.Items, 'Same folder in other pane', @ActSameFolder, 'Ctrl+Shift+U');
     AddSeparator(FCtxMenu.Items);
     AddItem(FCtxMenu.Items, 'Filter…', @ActFilter, 'Ctrl+F');
     AddItem(FCtxMenu.Items, 'Find files here…', @ActFind, 'Ctrl+Shift+F');
+    AddSeparator(FCtxMenu.Items);
     AddItem(FCtxMenu.Items, 'Select by pattern…', @ActSelectPattern, '', 1).ShortCut :=
       Menus.ShortCut(VK_ADD, []);
     AddItem(FCtxMenu.Items, 'Deselect by pattern…', @ActSelectPattern, '', 0).ShortCut :=
@@ -3374,10 +3391,9 @@ begin
       Menus.ShortCut(VK_MULTIPLY, []);
     AddSeparator(FCtxMenu.Items);
     AddItem(FCtxMenu.Items, 'Bookmark this folder', @ActBookmark, 'Ctrl+D');
+    AddItem(FCtxMenu.Items, 'Copy folder path', @ActCopyPath, 'Ctrl+Shift+C');
     AddItem(FCtxMenu.Items, 'Calculate folder sizes', @ActAllFolderSizes);
     AddItem(FCtxMenu.Items, 'Remove empty folders here…', @ActRemoveEmptyHere);
-    AddItem(FCtxMenu.Items, 'Copy folder path', @ActCopyPath, 'Ctrl+Shift+C');
-    AddItem(FCtxMenu.Items, 'Same folder in other pane', @ActSameFolder, 'Ctrl+Shift+U');
     Items := TList.Create;
   end
   else
@@ -3404,6 +3420,7 @@ begin
       AddItem(FCtxMenu.Items, 'Restore', @ActRestore);
       AddSeparator(FCtxMenu.Items);
     end;
+    // Open
     if Single then
     begin
       AddItem(FCtxMenu.Items, 'Open', @ActOpen, 'Enter');
@@ -3415,26 +3432,49 @@ begin
       end;
     end;
     AddItem(FCtxMenu.Items, 'Open in Terminal', @ActTerminal, 'F4');
+    // Clipboard
+    AddSeparator(FCtxMenu.Items);
+    AddItem(FCtxMenu.Items, 'Cut', @ActClipCut, 'Ctrl+X');
+    AddItem(FCtxMenu.Items, 'Copy', @ActClipCopy, 'Ctrl+C');
+    Sub := AddItem(FCtxMenu.Items, 'Copy path', nil);
+    AddItem(Sub, 'Full path', @ActCopyPath, 'Ctrl+Shift+C', 0);
+    if Single then
+      AddItem(Sub, 'Name', @ActCopyPath, '', 3)
+    else
+      AddItem(Sub, 'Names', @ActCopyPath, '', 3);
+    AddItem(Sub, 'Containing folder', @ActCopyPath, '', 1);
+    if FDualEffective and not SamePath(OtherPane.Dir, APane.Dir) then
+      AddItem(Sub, 'Relative to other pane', @ActCopyPath, '', 2);
+    // Copies elsewhere
     AddSeparator(FCtxMenu.Items);
     AddItem(FCtxMenu.Items, 'Copy to other pane…', @ActCopyOther, 'Shift+F5');
     AddItem(FCtxMenu.Items, 'Move to other pane…', @ActMoveOther, 'F6');
-    AddItem(FCtxMenu.Items, 'Copy', @ActClipCopy, 'Ctrl+C');
-    AddItem(FCtxMenu.Items, 'Cut', @ActClipCut, 'Ctrl+X');
     if not APane.InTrash then
     begin
       AddItem(FCtxMenu.Items, 'Duplicate', @ActDuplicate, 'Ctrl+Shift+D');
       AddItem(FCtxMenu.Items, 'Make link here', @ActMakeLink, '', 0);
       if FDualEffective and not SamePath(OtherPane.Dir, APane.Dir) then
         AddItem(FCtxMenu.Items, 'Make link in other pane', @ActMakeLink, '', 1);
-      AddItem(FCtxMenu.Items, 'Touch (modified now)', @ActTouch);
     end;
+    // Changes in place
+    AddSeparator(FCtxMenu.Items);
     if Single then
       AddItem(FCtxMenu.Items, 'Rename…', @ActRename, 'F2')
     else if not APane.InTrash then
       AddItem(FCtxMenu.Items, Format('Rename %d items…', [Items.Count]), @ActBatchRename, 'F2');
     if not APane.InTrash then
+      AddItem(FCtxMenu.Items, 'Touch (modified now)', @ActTouch);
+    {$IFDEF UNIX}
+    if Single and not Item.IsDir and LaunchCandidate(APane.PathOf(Item)) then
+      AddItem(FCtxMenu.Items, 'Allow launching', @ActToggleLaunch).Checked :=
+        LaunchAllowed(APane.PathOf(Item));
+    {$ENDIF}
+    // Removal, apart from Rename so a slip of the mouse costs less
+    AddSeparator(FCtxMenu.Items);
+    if not APane.InTrash then
       AddItem(FCtxMenu.Items, 'Move to ' + TrashName, @ActTrash, 'Del');
     AddItem(FCtxMenu.Items, 'Delete permanently…', @ActDelete, 'Shift+Del');
+    // Archives
     AddSeparator(FCtxMenu.Items);
     if AllArchives then
     begin
@@ -3442,20 +3482,18 @@ begin
       AddItem(FCtxMenu.Items, 'Extract to folder', @ActExtractFolder);
       AddItem(FCtxMenu.Items, 'Extract to other pane', @ActExtractOther);
       AddItem(FCtxMenu.Items, 'Test archive', @ActTestArchive);
-      AddSeparator(FCtxMenu.Items);
     end;
     Sub := AddItem(FCtxMenu.Items, 'Compress', nil);
     AddItem(Sub, 'To .zip', @ActCompressZip);
     AddItem(Sub, 'To .7z', @ActCompress7z);
     AddItem(Sub, 'Options…', @ActCompressDialog);
+    // Tools
+    AddSeparator(FCtxMenu.Items);
     if AnyDir then
     begin
       AddItem(FCtxMenu.Items, 'Calculate size', @ActFolderSize, 'Space');
       AddItem(FCtxMenu.Items, 'Remove empty folders inside…', @ActRemoveEmpty);
     end;
-    if Single and Item.IsDir then
-      AddItem(FCtxMenu.Items, 'Bookmark', @ActBookmark);
-    AddItem(FCtxMenu.Items, 'Bookmark this folder', @ActBookmark, 'Ctrl+D', 1);
     if AnyFile and not APane.InTrash then
     begin
       Sub := AddItem(FCtxMenu.Items, 'Checksum (SHA-256)', nil);
@@ -3467,20 +3505,9 @@ begin
       if Single and IsChecksumFileName(Item.Name) then
         AddItem(Sub, 'Verify the files listed in ' + Item.Name, @ActChecksum, '', 2);
     end;
-    Sub := AddItem(FCtxMenu.Items, 'Copy path', nil);
-    AddItem(Sub, 'Full path', @ActCopyPath, 'Ctrl+Shift+C', 0);
-    if Single then
-      AddItem(Sub, 'Name', @ActCopyPath, '', 3)
-    else
-      AddItem(Sub, 'Names', @ActCopyPath, '', 3);
-    AddItem(Sub, 'Containing folder', @ActCopyPath, '', 1);
-    if FDualEffective and not SamePath(OtherPane.Dir, APane.Dir) then
-      AddItem(Sub, 'Relative to other pane', @ActCopyPath, '', 2);
-    {$IFDEF UNIX}
-    if Single and not Item.IsDir and LaunchCandidate(APane.PathOf(Item)) then
-      AddItem(FCtxMenu.Items, 'Allow launching', @ActToggleLaunch).Checked :=
-        LaunchAllowed(APane.PathOf(Item));
-    {$ENDIF}
+    if Single and Item.IsDir then
+      AddItem(FCtxMenu.Items, 'Bookmark', @ActBookmark);
+    AddItem(FCtxMenu.Items, 'Bookmark this folder', @ActBookmark, 'Ctrl+D', 1);
   end;
   try
     CustomAdded := False;
@@ -3511,6 +3538,7 @@ begin
   finally
     Items.Free;
   end;
+  TidySeparators(FCtxMenu.Items);
   FCtxMenu.PopUp(AScreenPt.X, AScreenPt.Y);
 end;
 
