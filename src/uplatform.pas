@@ -174,6 +174,41 @@ const
 function posix_fadvise(fd: cint; offset, len: off_t; advice: cint): cint; cdecl; external 'c';
 {$ENDIF}
 
+{$IFDEF UNIX}
+{ Reads a /proc file into AList. Those files report a size of 0 and hand
+  out a page or so per read, and TStrings.LoadFromFile stops early: a drive
+  mounted late sits at the end of /proc/mounts and would go unseen. Reads
+  until the kernel says there is no more. Leaves AList empty on failure. }
+procedure LoadProcFile(const AFileName: string; AList: TStrings);
+var
+  F: TFileStream;
+  M: TStringStream;
+  Buf: array[0..65535] of Byte;
+  N: LongInt;
+begin
+  AList.Clear;
+  M := TStringStream.Create('');
+  try
+    try
+      F := TFileStream.Create(AFileName, fmOpenRead or fmShareDenyNone);
+      try
+        repeat
+          N := F.Read(Buf, SizeOf(Buf));
+          if N > 0 then M.WriteBuffer(Buf, N);
+        until N <= 0;
+      finally
+        F.Free;
+      end;
+    except
+      Exit;
+    end;
+    AList.Text := M.DataString;
+  finally
+    M.Free;
+  end;
+end;
+{$ENDIF}
+
 function LastErrorText: string;
 begin
   Result := SysErrorMessage(GetLastOSError);
@@ -417,7 +452,7 @@ begin
   SL := TStringList.Create;
   try
     try
-      SL.LoadFromFile('/proc/self/mounts');
+      LoadProcFile('/proc/self/mounts', SL);
     except
       SL.Clear;
     end;
@@ -488,7 +523,7 @@ begin
   SL := TStringList.Create;
   try
     try
-      SL.LoadFromFile('/proc/self/mounts');
+      LoadProcFile('/proc/self/mounts', SL);
     except
       Exit;
     end;
@@ -640,7 +675,7 @@ begin
   try
     ReadDeviceLabels(Labels);
     try
-      SL.LoadFromFile('/proc/mounts');
+      LoadProcFile('/proc/mounts', SL);
     except
       SL.Clear;
     end;
@@ -801,18 +836,30 @@ begin
 end;
 
 function VolumeSignature: string;
-var
-  SR: TSearchRec;
+
+  procedure AddNames(const AMask: string);
+  var
+    SR: TSearchRec;
+  begin
+    if FindFirst(AMask, faAnyFile, SR) = 0 then
+    try
+      repeat
+        if (SR.Name <> '.') and (SR.Name <> '..') then
+          Result := Result + SR.Name + ' ';
+      until FindNext(SR) <> 0;
+    finally
+      FindClose(SR);
+    end;
+  end;
+
 begin
   Result := '';
-  if FindFirst('/dev/disk/by-uuid/*', faAnyFile, SR) = 0 then
-  try
-    repeat
-      Result := Result + SR.Name + ' ';
-    until FindNext(SR) <> 0;
-  finally
-    FindClose(SR);
-  end;
+  // The kernel's block devices appear the moment a disk is plugged in, even
+  // one whose file system has no UUID; by-uuid follows once udev has probed
+  // it, or when it is reformatted.
+  AddNames('/sys/class/block/*');
+  Result := Result + '| ';
+  AddNames('/dev/disk/by-uuid/*');
 end;
 
 function MountVolume(const ADevice: string; out AMountPoint, AError: string): Boolean;

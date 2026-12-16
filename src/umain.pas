@@ -59,12 +59,10 @@ type
     FBookmarks: TBookmarkList;
     FClipFormat: TClipboardFormat;
     FCtxApps: TStringList;     // desktop files of the Open With submenu
-    FCtxScripts: TStringList;  // scripts of the Scripts submenu, by Tag
-    FScriptRuns: TStringList;  // running scripts: their folder, Objects the TProcess
-    FScriptTimer: TTimer;      // polls FScriptRuns, to reload when one ends
     FCtxBackground: Boolean;
     FCtxMenu, FAppMenu, FSideMenu: TPopupMenu;
     FCtxPane: TFilePane;
+    FCtxScripts: TStringList;  // scripts of the Scripts submenu, by Tag
     FCtxTemplates: TStringList;
     FCut: Boolean;
     FDivider: TPanel;
@@ -73,6 +71,8 @@ type
     FDragPaths: TStringList;        // what an in-app drag carries, or nil
     FDriveBusy: Boolean;       // a TDriveThread is running
     FDriveSig: string;         // the drive list last shown, to notice changes
+    FDriveSettle: Integer;     // watch ticks left to recheck lsblk after a change
+    FVolumeSig: string;        // the unmounted volumes last shown
     FDualEffective: Boolean;
     FEm: Integer;
     FJobsList: TListBox;
@@ -84,6 +84,8 @@ type
     FPauseBtn, FCancelBtn, FClearBtn: TButton;
     FPlaces: TList;
     FPruning: Boolean;         // an empty-folder search is running
+    FScriptRuns: TStringList;  // running scripts: their folder, Objects the TProcess
+    FScriptTimer: TTimer;      // polls FScriptRuns, to reload when one ends
     FSelectPattern: string;    // last pattern of Select by pattern
     FShown: Boolean;
     FSidebar: TListBox;
@@ -119,10 +121,6 @@ type
     procedure ActDelete(Sender: TObject);
     procedure ActDesktopShortcut(Sender: TObject);
     procedure ActDuplicate(Sender: TObject);
-    procedure ActTouch(Sender: TObject);
-    procedure ActScript(Sender: TObject);
-    procedure ScriptTimerTick(Sender: TObject);
-    procedure ActOpenScriptsFolder(Sender: TObject);
     procedure ActEmptyTrash(Sender: TObject);
     procedure ActExtractFolder(Sender: TObject);
     procedure ActExtractHere(Sender: TObject);
@@ -143,6 +141,7 @@ type
     procedure ActOpenConfig(Sender: TObject);
     procedure ActOpenNewTab(Sender: TObject);
     procedure ActOpenOtherPane(Sender: TObject);
+    procedure ActOpenScriptsFolder(Sender: TObject);
     procedure ActOpenWithApp(Sender: TObject);
     procedure ActOpenWithOther(Sender: TObject);
     procedure ActPaste(Sender: TObject);
@@ -156,6 +155,7 @@ type
     procedure ActReopenTab(Sender: TObject);
     procedure ActRestore(Sender: TObject);
     procedure ActSameFolder(Sender: TObject);
+    procedure ActScript(Sender: TObject);
     procedure ActSelectPattern(Sender: TObject);
     procedure ActShortcuts(Sender: TObject);
     procedure ActShowCopyLog(Sender: TObject);
@@ -164,6 +164,7 @@ type
     procedure ActTestArchive(Sender: TObject);
     procedure ActToggleLaunch(Sender: TObject);
     procedure ActToggleSidebar(Sender: TObject);
+    procedure ActTouch(Sender: TObject);
     procedure ActTrash(Sender: TObject);
     procedure ActUndo(Sender: TObject);
     procedure ActZoomIn(Sender: TObject);
@@ -173,9 +174,9 @@ type
     function AddItem(AParent: TMenuItem; const ACaption: string; AHandler: TNotifyEvent;
       const AShortcut: string = ''; ATag: PtrInt = 0): TMenuItem;
     procedure AddOpenWithMenu(const APath: string);
-    procedure AddSeparator(AParent: TMenuItem);
-    procedure AddScriptsMenu;
     function AddScriptDir(AParent: TMenuItem; const ADir: string; ADepth: Integer): Boolean;
+    procedure AddScriptsMenu;
+    procedure AddSeparator(AParent: TMenuItem);
     procedure AppKeyDownBefore(Sender: TObject; var Key: Word; Shift: TShiftState);
     procedure ApplyZoom;
     procedure BackClick(Sender: TObject);
@@ -245,6 +246,7 @@ type
     procedure RefreshPanesFor(const ADir: string; AForce: Boolean = False);
     procedure RunCustom(AAction: TCustomAction);
     procedure RunDriveThread(T: TDriveThread; const AMessage: string);
+    procedure ScriptTimerTick(Sender: TObject);
     procedure SelectPatternPrompt(ASelect: Boolean);
     procedure SetActivePane(AIndex: Integer);
     procedure SetClipboardPaths(APaths: TStrings; ACut: Boolean);
@@ -3774,6 +3776,7 @@ begin
     // Disks that are attached but not mounted come after, dimmed: a click
     // mounts one.
     ListUnmountedVolumes(Volumes);
+    FVolumeSig := Volumes.Text;
     Drives.CustomSort(@CompareDriveNames);
     Volumes.CustomSort(@CompareDriveNames);
     if Drives.Count + Volumes.Count > 0 then
@@ -4522,6 +4525,20 @@ begin
   end;
 end;
 
+{ The unmounted volumes as RebuildPlaces records them. }
+function UnmountedVolumesText: string;
+var
+  L: TStringList;
+begin
+  L := TStringList.Create;
+  try
+    ListUnmountedVolumes(L);
+    Result := L.Text;
+  finally
+    L.Free;
+  end;
+end;
+
 procedure TMainForm.WatchTimerTick(Sender: TObject);
 {$IFDEF WINDOWS}
 const
@@ -4537,9 +4554,21 @@ begin
   UpdateTrashState;
   // A drive plugged in, ejected or unmounted elsewhere updates the sidebar.
   // Not while a sidebar menu is open: it acts on the entry it opened on.
-  if not FSideMenuOpen and (GetTickCount64 - FSideMenuClosed > 2000) and
-     (DriveSignature <> FDriveSig) then
-    RebuildPlaces;
+  // udev creates a disk's links before it has finished probing it, so lsblk
+  // may not yet know its file system, and a mounter may still be at work:
+  // after a change, ask lsblk again for a few ticks until it has settled.
+  if not FSideMenuOpen and (GetTickCount64 - FSideMenuClosed > 2000) then
+    if DriveSignature <> FDriveSig then
+    begin
+      RebuildPlaces;
+      FDriveSettle := 6;                  // about 9 seconds
+    end
+    else if FDriveSettle > 0 then
+    begin
+      Dec(FDriveSettle);
+      if UnmountedVolumesText <> FVolumeSig then
+        RebuildPlaces;
+    end;
   for I := 0 to 1 do
     if FPanes[I].Visible or (I = FActive) then
       FPanes[I].CheckForChanges;

@@ -46,59 +46,9 @@ function RunScript(const AScript, ADir: string; APaths: TStrings;
 
 implementation
 
-function MyfiScriptsDir(const AConfigDir: string): string;
+function CompareNames(List: TStringList; I1, I2: Integer): Integer;
 begin
-  Result := CombinePath(AConfigDir, 'scripts');
-end;
-
-procedure WriteScriptsReadme(const ADir: string);
-var
-  F: string;
-begin
-  F := CombinePath(ADir, 'README.txt');
-  if PathExistsL(F) then Exit;
-  AtomicWriteText(F,
-    'myfi scripts' + LineEnding +
-    '============' + LineEnding + LineEnding +
-    {$IFDEF WINDOWS}
-    'Each .bat, .cmd, .ps1 or .exe file in this folder appears in the Scripts' + LineEnding +
-    {$ELSE}
-    'Each executable file in this folder (chmod +x) appears in the Scripts' + LineEnding +
-    {$ENDIF}
-    'submenu of the right-click menu; subfolders become submenus. Names' + LineEnding +
-    'starting with "." are hidden.' + LineEnding + LineEnding +
-    'A script runs in the current folder, with the full paths of the selected' + LineEnding +
-    'items as its arguments. As in Nautilus, it also gets:' + LineEnding +
-    '  NAUTILUS_SCRIPT_SELECTED_FILE_PATHS  the paths, one per line' + LineEnding +
-    '  NAUTILUS_SCRIPT_SELECTED_URIS        the same as file:// URIs' + LineEnding +
-    '  NAUTILUS_SCRIPT_CURRENT_URI          the current folder''s URI' + LineEnding +
-    '  NAUTILUS_SCRIPT_WINDOW_GEOMETRY      the window as WxH+X+Y' + LineEnding +
-    {$IFDEF UNIX}
-    LineEnding + 'Scripts in ~/.local/share/nautilus/scripts are listed too.' + LineEnding +
-    LineEnding + 'Example (save as "Show selection", then chmod +x it):' + LineEnding +
-    LineEnding +
-    '  #!/bin/sh' + LineEnding +
-    '  zenity --info --text="$NAUTILUS_SCRIPT_SELECTED_FILE_PATHS"' + LineEnding +
-    {$ENDIF}
-    '');
-end;
-
-function ScriptDirs(const AConfigDir: string): TStringList;
-{$IFDEF UNIX}
-var
-  D: string;
-{$ENDIF}
-begin
-  Result := TStringList.Create;
-  if DirectoryExists(MyfiScriptsDir(AConfigDir)) then
-    Result.Add(MyfiScriptsDir(AConfigDir));
-  {$IFDEF UNIX}
-  D := GetEnvironmentVariable('XDG_DATA_HOME');
-  if D = '' then D := CombinePath(HomeDir, '.local/share');
-  D := CombinePath(D, 'nautilus/scripts');
-  if DirectoryExists(D) and not SamePath(D, MyfiScriptsDir(AConfigDir)) then
-    Result.Add(D);
-  {$ENDIF}
+  Result := NaturalCompare(ExtractFileName(List[I1]), ExtractFileName(List[I2]));
 end;
 
 function IsScript(const APath: string; const AInfo: TFileInfo): Boolean;
@@ -114,11 +64,6 @@ begin
   {$ELSE}
   Result := (AInfo.Mode and &111) <> 0;
   {$ENDIF}
-end;
-
-function CompareNames(List: TStringList; I1, I2: Integer): Integer;
-begin
-  Result := NaturalCompare(ExtractFileName(List[I1]), ExtractFileName(List[I2]));
 end;
 
 procedure ListScripts(const ADir: string; ADirs, AScripts: TStrings);
@@ -153,6 +98,11 @@ begin
     Scripts.Free;
     Dirs.Free;
   end;
+end;
+
+function MyfiScriptsDir(const AConfigDir: string): string;
+begin
+  Result := CombinePath(AConfigDir, 'scripts');
 end;
 
 function RunScript(const AScript, ADir: string; APaths: TStrings;
@@ -228,6 +178,56 @@ begin
       Result := nil;
     end;
   end;
+end;
+
+function ScriptDirs(const AConfigDir: string): TStringList;
+{$IFDEF UNIX}
+var
+  D: string;
+{$ENDIF}
+begin
+  Result := TStringList.Create;
+  if DirectoryExists(MyfiScriptsDir(AConfigDir)) then
+    Result.Add(MyfiScriptsDir(AConfigDir));
+  {$IFDEF UNIX}
+  D := GetEnvironmentVariable('XDG_DATA_HOME');
+  if D = '' then D := CombinePath(HomeDir, '.local/share');
+  D := CombinePath(D, 'nautilus/scripts');
+  if DirectoryExists(D) and not SamePath(D, MyfiScriptsDir(AConfigDir)) then
+    Result.Add(D);
+  {$ENDIF}
+end;
+
+procedure WriteScriptsReadme(const ADir: string);
+var
+  F: string;
+begin
+  F := CombinePath(ADir, 'README.txt');
+  if PathExistsL(F) then Exit;
+  AtomicWriteText(F,
+    'myfi scripts' + LineEnding +
+    '============' + LineEnding + LineEnding +
+    {$IFDEF WINDOWS}
+    'Each .bat, .cmd, .ps1 or .exe file in this folder appears in the Scripts' + LineEnding +
+    {$ELSE}
+    'Each executable file in this folder (chmod +x) appears in the Scripts' + LineEnding +
+    {$ENDIF}
+    'submenu of the right-click menu; subfolders become submenus. Names' + LineEnding +
+    'starting with "." are hidden.' + LineEnding + LineEnding +
+    'A script runs in the current folder, with the full paths of the selected' + LineEnding +
+    'items as its arguments. As in Nautilus, it also gets:' + LineEnding +
+    '  NAUTILUS_SCRIPT_SELECTED_FILE_PATHS  the paths, one per line' + LineEnding +
+    '  NAUTILUS_SCRIPT_SELECTED_URIS        the same as file:// URIs' + LineEnding +
+    '  NAUTILUS_SCRIPT_CURRENT_URI          the current folder''s URI' + LineEnding +
+    '  NAUTILUS_SCRIPT_WINDOW_GEOMETRY      the window as WxH+X+Y' + LineEnding +
+    {$IFDEF UNIX}
+    LineEnding + 'Scripts in ~/.local/share/nautilus/scripts are listed too.' + LineEnding +
+    LineEnding + 'Example (save as "Show selection", then chmod +x it):' + LineEnding +
+    LineEnding +
+    '  #!/bin/sh' + LineEnding +
+    '  zenity --info --text="$NAUTILUS_SCRIPT_SELECTED_FILE_PATHS"' + LineEnding +
+    {$ENDIF}
+    '');
 end;
 
 end.
