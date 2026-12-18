@@ -2315,8 +2315,8 @@ begin
   FSidebar := TListBox.Create(Self);
   FSidebar.Parent := Self;
   FSidebar.Style := lbOwnerDrawFixed;
-  // SidebarDrawItem draws the keyboard cursor itself: the dotted focus
-  // rectangle is too faint to see, and misses rows that open nothing.
+  // SidebarDrawItem draws the keyboard cursor itself (as the blue row): the
+  // dotted focus rectangle is too faint to see.
   FSidebar.Options := FSidebar.Options - [lboDrawFocusRect];
   FSidebar.OnDrawItem := @SidebarDrawItem;
   FSidebar.OnMouseUp := @SidebarMouseUp;
@@ -4082,24 +4082,30 @@ procedure TMainForm.SidebarDrawItem(Control: TWinControl; Index: Integer; ARect:
 var
   C: TCanvas;
   P: TPlace;
-  Current: Boolean;
+  Shown, Blue: Boolean;
   TS: TTextStyle;
-  W: Integer;
 begin
   C := FSidebar.Canvas;
   P := TPlace(FSidebar.Items.Objects[Index]);
-  Current := (P.Kind <> plHeader) and (P.Path <> '') and (ActivePane <> nil) and
-    (ActivePane.Dir = P.Path) or (Index = FSideDrop);
-  if Current then
+  Shown := (P.Kind <> plHeader) and (P.Path <> '') and (ActivePane <> nil) and
+    (ActivePane.Dir = P.Path);
+  // One blue row: the keyboard cursor while the sidebar has the focus
+  // (the folder being shown gets a pale tint then), else the folder shown.
+  if FSidebar.Focused and (FSideCursor >= 0) then
+    Blue := Index = FSideCursor
+  else
+    Blue := Shown;
+  Blue := Blue or (Index = FSideDrop);
+  C.Font.Color := clWindowText;
+  if Blue then
   begin
     C.Brush.Color := clHighlight;
     C.Font.Color := clHighlightText;
   end
+  else if Shown then
+    C.Brush.Color := TColor(BlendColorRGB(ColorToRGB(clWindow), ColorToRGB(clHighlight), 0.18))
   else
-  begin
     C.Brush.Color := clWindow;
-    C.Font.Color := clWindowText;
-  end;
   C.FillRect(ARect);
   TS := C.TextStyle;
   TS.Layout := tlCenter;
@@ -4122,23 +4128,11 @@ begin
   end
   else
   begin
-    if ((P.Kind = plBookmark) and (P.Path = '')) or (P.Kind = plVolume) then
+    if not Blue and (((P.Kind = plBookmark) and (P.Path = '')) or (P.Kind = plVolume)) then
       C.Font.Color := TColor(BlendColorRGB(ColorToRGB(clWindow), ColorToRGB(clWindowText), 0.55));
     if FTrashFull and IsTrashPlace(P) then C.Font.Style := [fsBold];
     C.TextRect(ARect, ARect.Left + FEm + FEm div 2, ARect.Top, P.Caption, TS);
     C.Font.Style := [];
-    // The keyboard cursor, while the sidebar has the focus: a frame, so it
-    // shows on rows the arrows do not open (Recycle Bin, unmounted disks).
-    if (Index = FSideCursor) and FSidebar.Focused then
-    begin
-      W := Max(1, FEm div 8);
-      if Current then C.Pen.Color := clHighlightText else C.Pen.Color := clHighlight;
-      C.Pen.Width := W;
-      C.Brush.Style := bsClear;
-      C.Rectangle(ARect.Left + W, ARect.Top + W, ARect.Right - W + 1, ARect.Bottom - W + 1);
-      C.Brush.Style := bsSolid;
-      C.Pen.Width := 1;
-    end;
   end;
 end;
 
@@ -4301,7 +4295,7 @@ begin
     Inc(AIndex, Step);
   if (AIndex < 0) or (AIndex >= N) then Exit;    // only headings that way
   FSideCursor := AIndex;
-  // The list's own item follows the cursor; SidebarDrawItem draws the frame.
+  // The list's own item follows the cursor; SidebarDrawItem paints it blue.
   FSidebar.ItemIndex := AIndex;
   Rows := Max(1, FSidebar.ClientHeight div Max(1, FSidebar.ItemHeight));
   if AIndex < FSidebar.TopIndex then
