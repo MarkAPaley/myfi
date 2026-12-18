@@ -2315,6 +2315,9 @@ begin
   FSidebar := TListBox.Create(Self);
   FSidebar.Parent := Self;
   FSidebar.Style := lbOwnerDrawFixed;
+  // SidebarDrawItem draws the keyboard cursor itself: the dotted focus
+  // rectangle is too faint to see, and misses rows that open nothing.
+  FSidebar.Options := FSidebar.Options - [lboDrawFocusRect];
   FSidebar.OnDrawItem := @SidebarDrawItem;
   FSidebar.OnMouseUp := @SidebarMouseUp;
   FSidebar.OnDragOver := @SidebarDragOver;
@@ -4081,6 +4084,7 @@ var
   P: TPlace;
   Current: Boolean;
   TS: TTextStyle;
+  W: Integer;
 begin
   C := FSidebar.Canvas;
   P := TPlace(FSidebar.Items.Objects[Index]);
@@ -4123,6 +4127,18 @@ begin
     if FTrashFull and IsTrashPlace(P) then C.Font.Style := [fsBold];
     C.TextRect(ARect, ARect.Left + FEm + FEm div 2, ARect.Top, P.Caption, TS);
     C.Font.Style := [];
+    // The keyboard cursor, while the sidebar has the focus: a frame, so it
+    // shows on rows the arrows do not open (Recycle Bin, unmounted disks).
+    if (Index = FSideCursor) and FSidebar.Focused then
+    begin
+      W := Max(1, FEm div 8);
+      if Current then C.Pen.Color := clHighlightText else C.Pen.Color := clHighlight;
+      C.Pen.Width := W;
+      C.Brush.Style := bsClear;
+      C.Rectangle(ARect.Left + W, ARect.Top + W, ARect.Right - W + 1, ARect.Bottom - W + 1);
+      C.Brush.Style := bsSolid;
+      C.Pen.Width := 1;
+    end;
   end;
 end;
 
@@ -4285,7 +4301,7 @@ begin
     Inc(AIndex, Step);
   if (AIndex < 0) or (AIndex >= N) then Exit;    // only headings that way
   FSideCursor := AIndex;
-  // The list's own item is the keyboard cursor: it draws the focus frame.
+  // The list's own item follows the cursor; SidebarDrawItem draws the frame.
   FSidebar.ItemIndex := AIndex;
   Rows := Max(1, FSidebar.ClientHeight div Max(1, FSidebar.ItemHeight));
   if AIndex < FSidebar.TopIndex then

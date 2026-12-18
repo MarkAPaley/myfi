@@ -115,8 +115,8 @@ type
     procedure GridMouseWheel(Sender: TObject; Shift: TShiftState; WheelDelta: Integer;
       MousePos: TPoint; var Handled: Boolean);
     procedure GridResize(Sender: TObject);
-    procedure GridShowHint(Sender: TObject; HintInfo: PHintInfo);
     procedure GridSelectCell(Sender: TObject; ACol, ARow: Integer; var CanSelect: Boolean);
+    procedure GridShowHint(Sender: TObject; HintInfo: PHintInfo);
     procedure GridUTF8KeyPress(Sender: TObject; var UTF8Key: TUTF8Char);
     procedure HeaderClick(ACol: Integer);
     procedure HeaderKindClick(Sender: TObject);
@@ -1109,28 +1109,6 @@ begin
   if Old > 0 then FGrid.InvalidateRow(Old);
 end;
 
-{ Each column title's hint names its sort key; the rows have none. The LCL
-  asks just before it shows a hint, and asks again once the mouse leaves
-  CursorRect (the title it was for), so the text always fits the place. }
-procedure TFilePane.GridShowHint(Sender: TObject; HintInfo: PHintInfo);
-var
-  C, R: Integer;
-begin
-  HintInfo^.HintStr := '';
-  if RowOfY(HintInfo^.CursorPos.Y) <> 0 then Exit;
-  if FGrid.OnSizableBorder(HintInfo^.CursorPos.X) then Exit;
-  FGrid.MouseToCell(HintInfo^.CursorPos.X, HintInfo^.CursorPos.Y, C, R);
-  if (C < 0) or (C > High(FCols)) then Exit;
-  case FCols[C] of
-    ciName: HintInfo^.HintStr := 'Sort by Name (Ctrl+1; again reverses)';
-    ciType: HintInfo^.HintStr := 'Sort by Type (Ctrl+2; again reverses). Right-click: sort Type by Kind';
-    ciSize: HintInfo^.HintStr := 'Sort by Size (Ctrl+3; again reverses)';
-  else
-    HintInfo^.HintStr := 'Sort by Modified (Ctrl+4; again reverses)';
-  end;
-  HintInfo^.CursorRect := FGrid.CellRect(C, R);
-end;
-
 procedure TFilePane.GridMouseMove(Sender: TObject; Shift: TShiftState; X, Y: Integer);
 var
   R, Old: Integer;
@@ -1191,6 +1169,28 @@ begin
   CanSelect := True;
   FGrid.Invalidate;
   Changed;
+end;
+
+{ Each column title's hint names its sort key; the rows have none. The LCL
+  asks just before it shows a hint, and asks again once the mouse leaves
+  CursorRect (the title it was for), so the text always fits the place. }
+procedure TFilePane.GridShowHint(Sender: TObject; HintInfo: PHintInfo);
+var
+  C, R: Integer;
+begin
+  HintInfo^.HintStr := '';
+  if RowOfY(HintInfo^.CursorPos.Y) <> 0 then Exit;
+  if FGrid.OnSizableBorder(HintInfo^.CursorPos.X) then Exit;
+  FGrid.MouseToCell(HintInfo^.CursorPos.X, HintInfo^.CursorPos.Y, C, R);
+  if (C < 0) or (C > High(FCols)) then Exit;
+  case FCols[C] of
+    ciName: HintInfo^.HintStr := 'Sort by Name (Ctrl+1; again reverses)';
+    ciType: HintInfo^.HintStr := 'Sort by Type (Ctrl+2; again reverses). Right-click: sort Type by Kind';
+    ciSize: HintInfo^.HintStr := 'Sort by Size (Ctrl+3; again reverses)';
+  else
+    HintInfo^.HintStr := 'Sort by Modified (Ctrl+4; again reverses)';
+  end;
+  HintInfo^.CursorRect := FGrid.CellRect(C, R);
 end;
 
 procedure TFilePane.GridUTF8KeyPress(Sender: TObject; var UTF8Key: TUTF8Char);
