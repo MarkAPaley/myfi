@@ -180,6 +180,7 @@ type
     procedure SetActive(AValue: Boolean);
     procedure ShowDropRow(ARow: Integer);
     procedure ShowFilter;
+    procedure SortBy(ACol: TSortColumn);
     function StatusText: string;
     destructor Destroy; override;
     property Active: Boolean read FActive;
@@ -1201,27 +1202,31 @@ begin
 end;
 
 procedure TFilePane.HeaderClick(ACol: Integer);
-var
-  NewCol: TSortColumn;
 begin
   if (ACol < 0) or (ACol > High(FCols)) then Exit;
   case FCols[ACol] of
-    ciName: NewCol := scName;
-    ciType: NewCol := scType;
-    ciSize: NewCol := scSize;
+    ciName: SortBy(scName);
+    ciType: SortBy(scType);
+    ciSize: SortBy(scSize);
   else
-    NewCol := scDate;
+    SortBy(scDate);
   end;
-  if NewCol = SortCol then
+end;
+
+{ Sorts by ACol; asked again for the column already sorted on, reverses it
+  (a header click, or Ctrl+1 to Ctrl+4). }
+procedure TFilePane.SortBy(ACol: TSortColumn);
+begin
+  if ACol = SortCol then
     SortDesc := not SortDesc
   else
   begin
-    SortCol := NewCol;
+    SortCol := ACol;
     SortDesc := False;
   end;
   Settings.Panes[FIndex].SortCol := SortCol;
   Settings.Panes[FIndex].SortDesc := SortDesc;
-  if FCols[ACol] = ciName then FNameDragW := 0;   // re-fit to the names on screen
+  if ACol = scName then FNameDragW := 0;   // re-fit to the names on screen
   ReloadWait;
 end;
 

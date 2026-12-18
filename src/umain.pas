@@ -70,9 +70,8 @@ type
     FDragOutTimer: TTimer;          // hands a drag leaving the window to the desktop
     FDragPaths: TStringList;        // what an in-app drag carries, or nil
     FDriveBusy: Boolean;       // a TDriveThread is running
-    FDriveSig: string;         // the drive list last shown, to notice changes
     FDriveSettle: Integer;     // watch ticks left to recheck lsblk after a change
-    FVolumeSig: string;        // the unmounted volumes last shown
+    FDriveSig: string;         // the drive list last shown, to notice changes
     FDualEffective: Boolean;
     FEm: Integer;
     FJobsList: TListBox;
@@ -80,7 +79,6 @@ type
     FJobTimer, FWatchTimer: TTimer;
     FLastJobCount: Integer;
     FMenuBtn, FBackBtn, FFwdBtn, FUpBtn, FSideBtn, FDualBtn: TSpeedButton;
-    FSideForced: Boolean;      // shown by request: stays however narrow the window
     FPanes: array[0..1] of TFilePane;
     FPauseBtn, FCancelBtn, FClearBtn: TButton;
     FPlaces: TList;
@@ -94,6 +92,7 @@ type
     FSideCursor: Integer;      // sidebar row under the keyboard, or -1
     FSideDragging: Boolean;    // the sidebar's edge is being dragged
     FSideDrop: Integer;             // sidebar row under a drag, or -1
+    FSideForced: Boolean;      // shown by request: stays however narrow the window
     FSideIndex: Integer;
     FSideMenuClosed: QWord;    // when it closed (its command runs just after)
     FSideMenuOpen: Boolean;    // the sidebar menu is up: keep the list still
@@ -105,6 +104,7 @@ type
     FTrashFull: Boolean;       // the Trash holds something: shown in bold
     FUndo: TUndoStack;
     FUriFormat: TClipboardFormat;
+    FVolumeSig: string;        // the unmounted volumes last shown
     procedure ActAbout(Sender: TObject);
     procedure ActAllFolderSizes(Sender: TObject);
     procedure ActBatchRename(Sender: TObject);
@@ -1649,6 +1649,7 @@ begin
     SL.Add('Ctrl+Z'#9'undo the last rename, move, copy, trash or new item');
     SL.Add('Shift+Ctrl+D'#9'duplicate (name (copy).ext beside it)');
     SL.Add('Space'#9'folder size');
+    SL.Add('Ctrl+1 / 2 / 3 / 4'#9'sort by Name / Type / Size / Modified (again: reverse)');
     SL.Add('type letters'#9'jump to matching name');
     SL.Add('F2'#9'rename (again: whole name); several selected: batch rename');
     SL.Add('Shift+F2'#9'batch rename (counter, find/replace, case)');
@@ -1662,6 +1663,11 @@ begin
     SL.Add('Ctrl+B'#9'go to the sidebar (arrows, Enter; Tab or Esc back)');
     SL.Add('Del / Shift+Del'#9'move to the ' + TrashName + ' / delete permanently');
     SL.Add('Alt+Enter'#9'properties');
+    SL.Add('F10'#9'menu');
+    SL.Add('F1'#9'keyboard shortcuts');
+    SL.Add('Shift+Ctrl+P'#9'pause / resume the selected job, else all');
+    SL.Add('Shift+Ctrl+X'#9'cancel the selected job, else all');
+    SL.Add('Shift+Ctrl+L'#9'clear finished jobs');
     SL.Add('Ctrl+C / X / V'#9'copy / cut / paste (works with ' + {$IFDEF WINDOWS}'Explorer'{$ELSE}'Nautilus'{$ENDIF} + ')');
     SL.Add('Shift+Ctrl+C'#9'copy path');
     SL.Add('Ctrl+;'#9'type date and time (in a text field)');
@@ -2277,7 +2283,7 @@ begin
   AddItem(FAppMenu.Items, 'Show copy log', @ActShowCopyLog);
   AddItem(FAppMenu.Items, 'Create desktop shortcut…', @ActDesktopShortcut);
   AddSeparator(FAppMenu.Items);
-  AddItem(FAppMenu.Items, 'Keyboard shortcuts', @ActShortcuts);
+  AddItem(FAppMenu.Items, 'Keyboard shortcuts', @ActShortcuts, 'F1');
   AddItem(FAppMenu.Items, 'About myfi', @ActAbout);
   AddItem(FAppMenu.Items, 'Quit', @ActQuit);
 end;
@@ -2291,14 +2297,14 @@ begin
   FTopBar.BevelOuter := bvNone;
   {$IFDEF WINDOWS}
   // Windows UI fonts carry the WGL4 symbols only; GDI does not borrow others.
-  FMenuBtn := MakeSpeed(FTopBar, '≡', 'Menu', @MenuBtnClick);
+  FMenuBtn := MakeSpeed(FTopBar, '≡', 'Menu (F10)', @MenuBtnClick);
   FBackBtn := MakeSpeed(FTopBar, '◄', 'Back (Alt+Left)', @BackClick);
   FFwdBtn := MakeSpeed(FTopBar, '►', 'Forward (Alt+Right)', @FwdClick);
   FUpBtn := MakeSpeed(FTopBar, '▲', 'Up (Backspace)', @UpClick);
   FSideBtn := MakeSpeed(FTopBar, '▌', 'Show / hide sidebar (F9)', @ActToggleSidebar);
   FDualBtn := MakeSpeed(FTopBar, '║', 'Single / dual pane (F3)', @DualClick);
   {$ELSE}
-  FMenuBtn := MakeSpeed(FTopBar, '☰', 'Menu', @MenuBtnClick);
+  FMenuBtn := MakeSpeed(FTopBar, '☰', 'Menu (F10)', @MenuBtnClick);
   FBackBtn := MakeSpeed(FTopBar, '◀', 'Back (Alt+Left)', @BackClick);
   FFwdBtn := MakeSpeed(FTopBar, '▶', 'Forward (Alt+Right)', @FwdClick);
   FUpBtn := MakeSpeed(FTopBar, '▲', 'Up (Backspace)', @UpClick);
@@ -2374,16 +2380,22 @@ begin
   FPauseBtn.Caption := 'Pause';
   FPauseBtn.OnClick := @PauseClick;
   FPauseBtn.TabStop := False;
+  FPauseBtn.Hint := 'Pause or resume the selected job, else all (Shift+Ctrl+P)';
+  FPauseBtn.ShowHint := True;
   FCancelBtn := TButton.Create(FJobsPanel);
   FCancelBtn.Parent := FJobsPanel;
   FCancelBtn.Caption := 'Cancel';
   FCancelBtn.OnClick := @CancelClick;
   FCancelBtn.TabStop := False;
+  FCancelBtn.Hint := 'Cancel the selected job, else all (Shift+Ctrl+X)';
+  FCancelBtn.ShowHint := True;
   FClearBtn := TButton.Create(FJobsPanel);
   FClearBtn.Parent := FJobsPanel;
   FClearBtn.Caption := 'Clear finished';
   FClearBtn.OnClick := @ClearClick;
   FClearBtn.TabStop := False;
+  FClearBtn.Hint := 'Clear finished jobs from the list (Shift+Ctrl+L)';
+  FClearBtn.ShowHint := True;
 
   FStatusBar := TPanel.Create(Self);
   FStatusBar.Parent := Self;
@@ -2881,6 +2893,26 @@ begin
     ActFind(nil); Key := 0; Exit;
   end;
 
+  // The menu, this list and the job buttons work wherever the focus is.
+  if (Shift = []) and (Key = VK_F10) then
+  begin
+    MenuBtnClick(nil); Key := 0; Exit;
+  end;
+  if (Shift = []) and (Key = VK_F1) then
+  begin
+    ActShortcuts(nil); Key := 0; Exit;
+  end;
+  if (Shift = [ssCtrl, ssShift]) and (Key in [VK_P, VK_X, VK_L]) then
+  begin
+    if Jobs.Count > 0 then
+      case Key of
+        VK_P: PauseClick(nil);
+        VK_X: CancelClick(nil);
+        VK_L: ClearClick(nil);
+      end;
+    Key := 0; Exit;
+  end;
+
   if (ActiveControl = FSidebar) and SidebarKey(Key, Shift) then
   begin
     Key := 0; Exit;
@@ -2969,6 +3001,11 @@ begin
     VK_W: if Shift = [ssCtrl] then begin ActCloseTab(nil); Key := 0; end;
     VK_N: if Shift = [ssCtrl, ssShift] then begin ActNewFolder(nil); Key := 0; end;
     VK_Z: if Shift = [ssCtrl] then begin ActUndo(nil); Key := 0; end;
+    // Sort by Name, Type, Size, Modified; again reverses.
+    VK_1: if Shift = [ssCtrl] then begin ActivePane.SortBy(scName); Key := 0; end;
+    VK_2: if Shift = [ssCtrl] then begin ActivePane.SortBy(scType); Key := 0; end;
+    VK_3: if Shift = [ssCtrl] then begin ActivePane.SortBy(scSize); Key := 0; end;
+    VK_4: if Shift = [ssCtrl] then begin ActivePane.SortBy(scDate); Key := 0; end;
     // Numpad + - *, as in Total Commander: select, deselect by pattern; invert.
     VK_ADD, VK_SUBTRACT, VK_MULTIPLY:
       if Shift = [] then
