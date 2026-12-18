@@ -79,7 +79,8 @@ type
     FJobsPanel: TPanel;
     FJobTimer, FWatchTimer: TTimer;
     FLastJobCount: Integer;
-    FMenuBtn, FBackBtn, FFwdBtn, FUpBtn, FDualBtn: TSpeedButton;
+    FMenuBtn, FBackBtn, FFwdBtn, FUpBtn, FSideBtn, FDualBtn: TSpeedButton;
+    FSideForced: Boolean;      // shown by request: stays however narrow the window
     FPanes: array[0..1] of TFilePane;
     FPauseBtn, FCancelBtn, FClearBtn: TButton;
     FPlaces: TList;
@@ -1987,10 +1988,15 @@ begin
   end;
 end;
 
+{ Hides the sidebar if it is showing, else shows it even when the window is
+  too narrow for it to come by itself. }
 procedure TMainForm.ActToggleSidebar(Sender: TObject);
 begin
-  Settings.ShowSidebar := not Settings.ShowSidebar;
+  Settings.ShowSidebar := not FSidebar.Visible;
+  FSideForced := Settings.ShowSidebar;
   DoLayout;
+  if (Sender = FSideBtn) or not FSidebar.Visible then
+    ActivePane.FocusGrid;
 end;
 
 procedure TMainForm.ActTrash(Sender: TObject);
@@ -2289,12 +2295,14 @@ begin
   FBackBtn := MakeSpeed(FTopBar, '◄', 'Back (Alt+Left)', @BackClick);
   FFwdBtn := MakeSpeed(FTopBar, '►', 'Forward (Alt+Right)', @FwdClick);
   FUpBtn := MakeSpeed(FTopBar, '▲', 'Up (Backspace)', @UpClick);
+  FSideBtn := MakeSpeed(FTopBar, '▌', 'Show / hide sidebar (F9)', @ActToggleSidebar);
   FDualBtn := MakeSpeed(FTopBar, '║', 'Single / dual pane (F3)', @DualClick);
   {$ELSE}
   FMenuBtn := MakeSpeed(FTopBar, '☰', 'Menu', @MenuBtnClick);
   FBackBtn := MakeSpeed(FTopBar, '◀', 'Back (Alt+Left)', @BackClick);
   FFwdBtn := MakeSpeed(FTopBar, '▶', 'Forward (Alt+Right)', @FwdClick);
   FUpBtn := MakeSpeed(FTopBar, '▲', 'Up (Backspace)', @UpClick);
+  FSideBtn := MakeSpeed(FTopBar, '◧', 'Show / hide sidebar (F9)', @ActToggleSidebar);
   FDualBtn := MakeSpeed(FTopBar, '◫', 'Single / dual pane (F3)', @DualClick);
   {$ENDIF}
 
@@ -2560,11 +2568,12 @@ begin
   FBackBtn.SetBounds(Pad + BtnW + Pad * 2, 0, BtnW, TopH);
   FFwdBtn.SetBounds(Pad + 2 * BtnW + Pad * 2, 0, BtnW, TopH);
   FUpBtn.SetBounds(Pad + 3 * BtnW + Pad * 2, 0, BtnW, TopH);
+  FSideBtn.SetBounds(Pad + 4 * BtnW + Pad * 4, 0, BtnW, TopH);
   FDualBtn.SetBounds(W - Pad - BtnW, 0, BtnW, TopH);
 
   // Sidebar width is the user's, else that of its widest item. It collapses
   // only when the pane would no longer fit its Name and Type columns (and
-  // never below 26 em).
+  // never below 26 em), and never when shown by request (F9 or its button).
   DivW := Max(4, FEm div 3);
   if Settings.ShowSidebar then
   begin
@@ -2575,7 +2584,7 @@ begin
     SideW := Max(6 * FEm, Min(SideW, W - DivW - 26 * FEm));
     if Assigned(FPanes[FActive]) then
       FSideContentW := FPanes[FActive].ContentWidth;
-    if W - SideW - DivW < Max(26 * FEm, FSideContentW) then
+    if not FSideForced and (W - SideW - DivW < Max(26 * FEm, FSideContentW)) then
       SideW := 0;
   end
   else
