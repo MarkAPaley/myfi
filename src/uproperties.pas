@@ -256,6 +256,7 @@ end;
 procedure TGeneralTab.Build;
 var
   St, LSt: TFileInfo;
+  Born: TDateTime;
   Y, LW, VW: Integer;
   FreeB, TotalB: Int64;
   Mime, Kind, S: string;
@@ -311,6 +312,10 @@ begin
     Row('Kind', S);
     Row('Size', FormatSize(St.Size) + '  (' + FormatCount(St.Size) + ' bytes)');
   end;
+  if CreatedTime(FPath, Born) then
+    Row('Created', FormatDateTime('yyyy-mm-dd hh:nn:ss', Born))
+  else
+    Row('Created', 'not recorded');
   Row('Modified', FormatDateTime('yyyy-mm-dd hh:nn:ss', St.MTime));
   Row('Accessed', FormatDateTime('yyyy-mm-dd hh:nn:ss', St.ATime));
   {$IFDEF UNIX}

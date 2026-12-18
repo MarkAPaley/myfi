@@ -60,6 +60,9 @@ const
 function LInfo(const APath: string; out AInfo: TFileInfo; AWantDev: Boolean = True): Boolean;
 { Status of what APath leads to (links followed); False for a broken link. }
 function FileInfo(const APath: string; out AInfo: TFileInfo): Boolean;
+{ When what APath leads to was created, in local time; False where the
+  filesystem keeps no such date (many on Linux, network shares often). }
+function CreatedTime(const APath: string; out ATime: TDateTime): Boolean;
 { True when anything is at APath, a broken link included. }
 function PathExistsL(const APath: string): Boolean;
 { The entries of ADir, without . and .., each with its LInfo. }
@@ -164,7 +167,7 @@ function EjectDrive(const ARoot: string; out AError: string): Boolean;
 implementation
 
 uses
-  {$IFDEF UNIX}BaseUnix, Unix{$ENDIF}
+  {$IFDEF LINUX}Linux, {$ENDIF}{$IFDEF UNIX}BaseUnix, Unix{$ENDIF}
   {$IFDEF WINDOWS}Windows, ShellApi, ShlObj, ActiveX{$ENDIF};
 
 {$IFDEF UNIX}
@@ -272,6 +275,27 @@ begin
   else
     AInfo := Default(TFileInfo);
 end;
+
+function CreatedTime(const APath: string; out ATime: TDateTime): Boolean;
+{$IFDEF LINUX}
+const
+  AT_FDCWD_ = -100;   // relative to the current folder: APath is absolute anyway
+var
+  X: Linux.TStatx;
+begin
+  ATime := 0;
+  X := Default(Linux.TStatx);
+  Result := (Linux.statx(AT_FDCWD_, PAnsiChar(APath), 0, Linux.STATX_BTIME, X) = 0)
+    and ((X.stx_mask and Linux.STATX_BTIME) <> 0) and (X.stx_btime.tv_sec <> 0);
+  if Result then
+    ATime := FileDateToDateTime(X.stx_btime.tv_sec);
+end;
+{$ELSE}
+begin
+  ATime := 0;
+  Result := False;
+end;
+{$ENDIF}
 
 function PathExistsL(const APath: string): Boolean;
 var
@@ -1261,6 +1285,34 @@ begin
   finally
     CloseHandle(H);
   end;
+end;
+
+function CreatedTime(const APath: string; out ATime: TDateTime): Boolean;
+var
+  H: THandle;
+  BI: TByHandleFileInformation;
+  AD: TWin32FileAttributeData;
+  P: UnicodeString;
+begin
+  ATime := 0;
+  P := W(StripSep(APath));
+  if P = '' then Exit(False);
+  // By handle, so a link gives what it leads to, as FileInfo does.
+  H := CreateFileW(PWideChar(P), FILE_READ_ATTRIBUTES,
+    FILE_SHARE_READ or FILE_SHARE_WRITE or FILE_SHARE_DELETE, nil, OPEN_EXISTING,
+    FILE_FLAG_BACKUP_SEMANTICS_, 0);
+  if H <> INVALID_HANDLE_VALUE then
+  begin
+    try
+      if GetFileInformationByHandle(H, BI) then
+        ATime := FileTimeToLocal(BI.ftCreationTime);
+    finally
+      CloseHandle(H);
+    end;
+  end
+  else if GetFileAttributesExW(PWideChar(P), GetFileExInfoStandard, @AD) then
+    ATime := FileTimeToLocal(AD.ftCreationTime);
+  Result := ATime <> 0;
 end;
 
 function PathExistsL(const APath: string): Boolean;
