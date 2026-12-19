@@ -147,6 +147,7 @@
           </Linking>
           <Other>
             <CustomOptions Value="-OWall
+        -B
         -CX
         -XX
         -Xs-
@@ -234,6 +235,7 @@
           </Linking>
           <Other>
             <CustomOptions Value="-OWDEVIRTCALLS,OPTVMTS
+        -B
         -CX
         -XX
         -Xs
@@ -358,6 +360,7 @@
           </Linking>
           <Other>
             <CustomOptions Value="-OWDEVIRTCALLS,OPTVMTS
+        -B
         -CX
         -XX
         -Xs
