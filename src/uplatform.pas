@@ -73,10 +73,13 @@ function MakeDir(const APath: string; AMode: LongWord = &777): Boolean;
 function RemoveEmptyDir(const APath: string): Boolean;
 { Deletes a file or a link (a read-only file on Windows too). }
 function DeleteEntry(const APath: string): Boolean;
-{ Renames; an existing file at ANew is replaced. }
+{ Renames; an existing file at ANew is replaced.  Inside a phone or camera
+  (see RenameWorksIn) only a new name in the same folder works, through
+  GIO, and never onto a name that is already there. }
 function RenameEntry(const AOld, ANew: string): Boolean;
 { False inside a phone or camera reached through GVFS (MTP or PTP), where
-  nothing can be renamed: a copy there is written straight to its name. }
+  the file system cannot rename or move anything: a copy there is written
+  straight to its name, and RenameEntry renames through GIO. }
 function RenameWorksIn(const ADir: string): Boolean;
 function ReadLinkTarget(const APath: string): string;
 function MakeLink(const ATarget, ALink: string; AToDir: Boolean): Boolean;
@@ -170,7 +173,7 @@ function EjectDrive(const ARoot: string; out AError: string): Boolean;
 implementation
 
 uses
-  {$IFDEF LINUX}Linux, {$ENDIF}{$IFDEF UNIX}BaseUnix, Unix{$ENDIF}
+  {$IFDEF LINUX}Linux, {$ENDIF}{$IFDEF UNIX}BaseUnix, Unix, dynlibs{$ENDIF}
   {$IFDEF WINDOWS}Windows, ShellApi, ShlObj, ActiveX{$ENDIF};
 
 {$IFDEF UNIX}
@@ -374,9 +377,110 @@ begin
   Result := FpUnlink(APath) = 0;
 end;
 
-function RenameEntry(const AOld, ANew: string): Boolean;
+type
+  PGError = ^TGError;
+  TGError = record
+    Domain: LongWord;
+    Code: LongInt;
+    Message: PChar;
+  end;
+
+var
+  GioTried: Boolean = False;
+  g_file_new_for_path: function(APath: PChar): Pointer; cdecl = nil;
+  g_file_set_display_name: function(AFile: Pointer; AName: PChar; ACancellable: Pointer;
+    AError: Pointer): Pointer; cdecl = nil;
+  g_object_unref: procedure(AObject: Pointer); cdecl = nil;
+  g_error_free: procedure(AError: PGError); cdecl = nil;
+
+{ GIO is loaded when first needed: wherever GVFS mounts a phone, it is
+  there. }
+function GioLoaded: Boolean;
+var
+  Lib: TLibHandle;
 begin
-  Result := FpRename(AOld, ANew) = 0;
+  if not GioTried then
+  begin
+    GioTried := True;
+    Lib := LoadLibrary('libgio-2.0.so.0');
+    if Lib <> NilHandle then
+    begin
+      Pointer(g_file_new_for_path) := GetProcAddress(Lib, 'g_file_new_for_path');
+      Pointer(g_file_set_display_name) := GetProcAddress(Lib, 'g_file_set_display_name');
+      Pointer(g_object_unref) := GetProcAddress(Lib, 'g_object_unref');
+      Pointer(g_error_free) := GetProcAddress(Lib, 'g_error_free');
+    end;
+  end;
+  Result := Assigned(g_file_new_for_path) and Assigned(g_file_set_display_name) and
+    Assigned(g_object_unref) and Assigned(g_error_free);
+end;
+
+{ Renames within one folder of a phone, as Nautilus does: GIO maps the
+  /run/user/N/gvfs path back to its mtp:// location. }
+function GioRename(const APath, ANewName: string): Boolean;
+var
+  F, NewF: Pointer;
+  Err: PGError;
+begin
+  Result := False;
+  if not GioLoaded then
+  begin
+    FpSetErrno(ESysENOSYS);
+    Exit;
+  end;
+  F := g_file_new_for_path(PChar(APath));
+  if F = nil then
+  begin
+    FpSetErrno(ESysEIO);
+    Exit;
+  end;
+  Err := nil;
+  NewF := g_file_set_display_name(F, PChar(ANewName), nil, @Err);
+  g_object_unref(F);
+  if NewF <> nil then
+  begin
+    g_object_unref(NewF);
+    Result := True;
+  end
+  else
+  begin
+    if Err <> nil then g_error_free(Err);
+    FpSetErrno(ESysEIO);
+  end;
+end;
+
+function RenameEntry(const AOld, ANew: string): Boolean;
+var
+  OldP, NewP, Spare: string;
+  N: Integer;
+begin
+  OldP := ExcludeTrailingPathDelimiter(AOld);
+  NewP := ExcludeTrailingPathDelimiter(ANew);
+  if RenameWorksIn(OldP) then
+    Exit(FpRename(OldP, NewP) = 0);
+  // A phone: a new name in the same folder only.  Renaming onto a name
+  // that is there, or changing only the case of a name in one step, leaves
+  // GVFS listing a file that is not there (until the phone is mounted
+  // again), so the first is refused and the second goes by a spare name.
+  Result := False;
+  if ExtractFileDir(OldP) <> ExtractFileDir(NewP) then
+    FpSetErrno(ESysEXDEV)
+  else if SameText(OldP, NewP) then
+  begin
+    if OldP = NewP then Exit(True);
+    N := 0;
+    repeat
+      Spare := IncludeTrailingPathDelimiter(ExtractFileDir(OldP)) + Format('.myfi-case-%d', [N]);
+      Inc(N);
+    until not PathExistsL(Spare);
+    if not GioRename(OldP, ExtractFileName(Spare)) then Exit;
+    Result := GioRename(Spare, ExtractFileName(NewP));
+    if not Result then GioRename(Spare, ExtractFileName(OldP));
+  end
+  else if PathExistsL(NewP) then
+    FpSetErrno(ESysEEXIST)
+  else
+    Result := GioRename(OldP, ExtractFileName(NewP));
 end;
 
 function RenameWorksIn(const ADir: string): Boolean;
