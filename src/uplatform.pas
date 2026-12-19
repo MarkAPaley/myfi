@@ -75,6 +75,9 @@ function RemoveEmptyDir(const APath: string): Boolean;
 function DeleteEntry(const APath: string): Boolean;
 { Renames; an existing file at ANew is replaced. }
 function RenameEntry(const AOld, ANew: string): Boolean;
+{ False inside a phone or camera reached through GVFS (MTP or PTP), where
+  nothing can be renamed: a copy there is written straight to its name. }
+function RenameWorksIn(const ADir: string): Boolean;
 function ReadLinkTarget(const APath: string): string;
 function MakeLink(const ATarget, ALink: string; AToDir: Boolean): Boolean;
 { Puts AInfo's permissions (Linux) or attributes (Windows) on APath. }
@@ -374,6 +377,12 @@ end;
 function RenameEntry(const AOld, ANew: string): Boolean;
 begin
   Result := FpRename(AOld, ANew) = 0;
+end;
+
+function RenameWorksIn(const ADir: string): Boolean;
+begin
+  // gvfsd-fuse answers every rename on these with EIO.
+  Result := (Pos('/gvfs/mtp:', ADir) = 0) and (Pos('/gvfs/gphoto2:', ADir) = 0);
 end;
 
 function ReadLinkTarget(const APath: string): string;
@@ -1401,6 +1410,12 @@ function RenameEntry(const AOld, ANew: string): Boolean;
 begin
   Result := MoveFileExW(PWideChar(W(StripSep(AOld))), PWideChar(W(StripSep(ANew))),
     MOVEFILE_REPLACE_EXISTING);
+end;
+
+function RenameWorksIn(const ADir: string): Boolean;
+begin
+  // A phone on Windows is a shell folder, not a path myfi can copy to.
+  Result := True;
 end;
 
 function ReadLinkTarget(const APath: string): string;

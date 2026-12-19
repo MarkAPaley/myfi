@@ -336,6 +336,7 @@ var
   Bufs: array[0..1] of PByte;   // used in turn: one is hashed while the other fills
   Pipe: TPipedHasher;
   Overwrote: Boolean;      // set by Resolve: the last answer was Overwrite
+  InPlace: Boolean;        // DestDir cannot rename (a phone): no .myfi-part
 
   procedure AddPlan(AKind: TPlanKind; const ASrc, ADst: string; const St: TFileInfo);
   begin
@@ -464,7 +465,12 @@ var
 
   begin
     Result := False;
-    Tmp := CombinePath(ExtractFileDir(ADst), '.' + ExtractFileName(ADst) + '.myfi-part');
+    // Where nothing can be renamed, the copy is written under its own name,
+    // and a failed or mismatched copy is removed all the same.
+    if InPlace then
+      Tmp := ADst
+    else
+      Tmp := CombinePath(ExtractFileDir(ADst), '.' + ExtractFileName(ADst) + '.myfi-part');
     FIn := OpenRead(AEntry.Src);
     if FIn = feInvalidHandle then
     begin
@@ -473,8 +479,15 @@ var
     end;
     H := TMultiHasher.Create([haSHA256]);
     K := 0;
-    FOut := CreateWrite(Tmp, &600);
+    FOut := feInvalidHandle;
     try
+      // Overwrite chosen: in place, the old file has to go first.
+      if InPlace and PathExistsL(ADst) and not DeleteEntry(ADst) then
+      begin
+        AddError('Cannot replace ' + ADst + ': ' + LastErrorText);
+        Exit;
+      end;
+      FOut := CreateWrite(Tmp, &600);
       if FOut = feInvalidHandle then
       begin
         AddError('Cannot write ' + ADst + ': ' + LastErrorText);
@@ -554,13 +567,17 @@ var
         Inc(VerifiedCount);
       end;
       // Dates before permissions: a read-only file may refuse new dates.
-      SetRawTimes(Tmp, AEntry.Info.RawATime, AEntry.Info.RawMTime);
-      ApplyModeAndAttrs(Tmp, AEntry.Info);
-      if not RenameEntry(Tmp, ADst) then
+      // A phone takes neither, and the copy is already in place.
+      if not InPlace then
       begin
-        AddError('Cannot put ' + ADst + ' in place: ' + LastErrorText);
-        DeleteEntry(Tmp);
-        Exit;
+        SetRawTimes(Tmp, AEntry.Info.RawATime, AEntry.Info.RawMTime);
+        ApplyModeAndAttrs(Tmp, AEntry.Info);
+        if not RenameEntry(Tmp, ADst) then
+        begin
+          AddError('Cannot put ' + ADst + ' in place: ' + LastErrorText);
+          DeleteEntry(Tmp);
+          Exit;
+        end;
       end;
       LogLines.Add(Format('%s'#9'%s'#9'%d'#9'%s'#9'%s -> %s',
         [FormatDateTime('yyyy-mm-dd hh:nn:ss', Now), Status, AEntry.Size, SrcHash, AEntry.Src, ADst]));
@@ -627,6 +644,7 @@ begin
   Pipe := TPipedHasher.Create;
   try
     DstDev := StatDev(DestDir);
+    InPlace := not RenameWorksIn(DestDir);
     for I := 0 to Sources.Count - 1 do
     begin
       if PathIsUnder(NormalizeDir(DestDir), NormalizeDir(Sources[I])) then
@@ -645,8 +663,8 @@ begin
         Top.AddObject(Sources[I], TObject(PtrInt(-1)));
     end;
 
-    // Fast path: a move within one device is just a rename.
-    if IsMove then
+    // Fast path: a move within one device is just a rename (not on a phone).
+    if IsMove and not InPlace then
     begin
       for I := Top.Count - 1 downto 0 do
       begin
@@ -760,7 +778,7 @@ begin
     // contents changes a folder's date, and a read-only folder would block
     // its own contents.
     for I := PlanCount - 1 downto 0 do
-      if (Plan[I].Kind = pkDir) and Plan[I].Copied then
+      if (Plan[I].Kind = pkDir) and Plan[I].Copied and not InPlace then
       begin
         SetRawTimes(Plan[I].Dst, Plan[I].Info.RawATime, Plan[I].Info.RawMTime);
         ApplyModeAndAttrs(Plan[I].Dst, Plan[I].Info);
