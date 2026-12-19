@@ -2,7 +2,7 @@
 
 Adapted from pasmembersort's make_store_listing.py, but where that one
 writes every row itself, this one keeps a real Partner Center export as
-its template: windows/store-listing/myfi-0.8-listing-import.csv keeps its rows, IDs, types
+its template: windows/store-listing/myfi-0.9-listing-import.csv keeps its rows, IDs, types
 and the fields set below are filled in (UTF-8 with BOM, CRLF, as the
 export is). Fields not set here keep what the file already holds.
 
@@ -21,7 +21,7 @@ from pathlib import Path
 here = Path(__file__).resolve().parent
 repo = here.parent
 out = here / "store-listing"
-CSV = "myfi-0.8-listing-import.csv"
+CSV = "myfi-0.9-listing-import.csv"
 ROOT = out.name  # paths in the CSV must start with the imported folder's name
 
 description = """myfi is a fast, keyboard-friendly, dual-pane file manager for people who move a lot of files and want to know that every copy arrived intact.
@@ -55,7 +55,7 @@ AT HOME IN WINDOWS
 
 Compressing and extracting archives needs 7-Zip, which is free from 7-zip.org."""
 
-release_notes = """myfi 0.8, the first Microsoft Store release.
+release_notes = """myfi 0.9, the first Microsoft Store release.
 • Verified copy and move, with a log of every transfer.
 • Batch rename, undo, Find files and folder filtering.
 • SHA-256 checksum files: copy, save and verify, with a tick or a cross for every file.
