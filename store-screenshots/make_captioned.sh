@@ -44,6 +44,8 @@ MADE=0
 for S in "${SHOTS[@]}"; do
     IFS='|' read -r SRC HEAD SUB <<< "$S"
     [[ -f "$IN/$SRC" ]] || { echo "skipped: no $IN/$SRC" >&2; continue; }
+    # (No date or time chunks in the result: an unchanged shot gives the same
+    # bytes, so git sees only the shots that really changed.)
     # Fit within 1800x830 below the caption, with a thin frame and a shadow.
     convert "$IN/$SRC" -resize '1800x830>' -bordercolor '#c9ced6' -border 1 -alpha set \
         \( +clone -background black -shadow 45x14+0+10 \) +swap -background none \
@@ -52,7 +54,7 @@ for S in "${SHOTS[@]}"; do
         -font "$BOLD" -fill '#1b2a3a' -pointsize 54 -gravity north -annotate +0+38 "$HEAD" \
         -font "$REG" -fill '#4a5868' -pointsize 28 -annotate +0+118 "$SUB" \
         "$TMP/shot.png" -gravity north -geometry +0+190 -composite \
-        -depth 8 "PNG24:$OUT/$SRC"
+        -depth 8 -define png:exclude-chunks=date,time "PNG24:$OUT/$SRC"
     echo "made $OUT/$SRC"
     MADE=$((MADE + 1))
 done
