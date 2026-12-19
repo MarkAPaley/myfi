@@ -63,7 +63,8 @@ release_notes = """myfi 0.9, the first Microsoft Store release.
 • Open in Terminal types the command for a program, script or installer, ready to run.
 • Find and remove empty folders, with protection for important folders.
 • Swap the two panes, or show the same folder in both, with one key; reopen a tab you closed by mistake.
-• A sidebar you can resize, scroll and walk with the arrow keys.
+• A sidebar you can resize, scroll and walk with the arrow keys, and a button beside Up that shows or hides it, even in a narrow window.
+• Properties shows when a file or folder was created, as well as when it was last modified.
 • Nearly every command has a key: F1 lists them all, and you can filter the list as you type."""
 
 short_description = 'The dual-pane file manager that verifies every copy.'
