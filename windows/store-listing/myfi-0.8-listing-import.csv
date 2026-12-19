@@ -6,13 +6,14 @@ Two panes sit side by side, each with its own tabs and history. Copy or move fro
 NOTHING HIDDEN, NOTHING BURIED
 • Hidden files and file extensions always show.
 • Commands live on the keyboard and in plain menus, not three levels deep in a right-click menu.
+• Press F1 for every keyboard shortcut, and type to filter the list.
 • One clean Details view, laid out from your font so it stays sharp at any zoom.
 
 BUILT FOR REAL WORK
 • A job queue copies to different drives in parallel, with a progress bar for each job, pause, cancel and clear conflict choices: overwrite, skip, keep both, or apply to all.
 • Batch rename with templates, counters, dates, find and replace (regular expressions too), and a live preview that flags clashes before anything changes.
 • Undo up to 50 steps: renames, moves, new folders and more. Undo never overwrites something that has since taken the old place.
-• Find files in the background by name, wildcard or text inside files, with results appearing as they are found.
+• Find files in the background by name, wildcard, regular expression or text inside files, with results appearing as they are found.
 • Filter the current folder as you type.
 • Swap the two panes or show the same folder in both with one key, and reopen a tab you closed by mistake, history and all.
 • SHA-256 checksums on the right-click menu: copy a hash, save a checksum file in the standard sha256sum format, or verify files against one and see every file ticked or crossed. Hashing uses Windows' own cryptography for speed. The Hashes tab in Properties adds MD5, SHA-1, SHA-512 and CRC32, and compares against a hash on the clipboard.
@@ -23,7 +24,7 @@ AT HOME IN WINDOWS
 • Copy, Cut and Paste share Explorer's clipboard, so you can paste between myfi and Explorer in either direction.
 • Drag files in from Explorer, the desktop and other apps, and drag them back out.
 • Delete sends files to the Recycle Bin.
-• A sidebar with your folders, drives and bookmarks, sized to fit them, resizable, and easy to walk with the arrow keys.
+• A sidebar with your folders, drives, bookmarks and the Recycle Bin, sized to fit them, resizable, and easy to walk with the arrow keys.
 • Open in Terminal (Windows Terminal): on a program, script or installer, the command to run it is already typed at the prompt, ready for Enter.
 • Your own custom right-click commands, and a font and zoom of your choosing.
 
@@ -36,7 +37,8 @@ ReleaseNotes,3,Text,,"myfi 0.8, the first Microsoft Store release.
 • Open in Terminal types the command for a program, script or installer, ready to run.
 • Find and remove empty folders, with protection for important folders.
 • Swap the two panes, or show the same folder in both, with one key; reopen a tab you closed by mistake.
-• A sidebar you can resize, scroll and walk with the arrow keys."
+• A sidebar you can resize, scroll and walk with the arrow keys.
+• Nearly every command has a key: F1 lists them all, and you can filter the list as you type."
 Title,4,Text,,myfi (My File Manager)
 ShortTitle,5,Text,,myfi
 SortTitle,6,Text,,
@@ -45,16 +47,16 @@ ShortDescription,8,Text,,The dual-pane file manager that verifies every copy.
 DevStudio,9,Text,,
 CopyrightTrademarkInformation,12,Text,,Copyright: (C) 2026 Mark A Paley
 AdditionalLicenseTerms,13,Text,,"License: MIT. myfi is provided ""as is"", without warranty of any kind. It moves, renames and deletes files: keep backups of anything you cannot afford to lose."
-DesktopScreenshot1,100,Relative path (or URL to file in Partner Center),,
-DesktopScreenshot2,101,Relative path (or URL to file in Partner Center),,
-DesktopScreenshot3,102,Relative path (or URL to file in Partner Center),,
-DesktopScreenshot4,103,Relative path (or URL to file in Partner Center),,
-DesktopScreenshot5,104,Relative path (or URL to file in Partner Center),,
-DesktopScreenshot6,105,Relative path (or URL to file in Partner Center),,
-DesktopScreenshot7,106,Relative path (or URL to file in Partner Center),,
-DesktopScreenshot8,107,Relative path (or URL to file in Partner Center),,
-DesktopScreenshot9,108,Relative path (or URL to file in Partner Center),,
-DesktopScreenshot10,109,Relative path (or URL to file in Partner Center),,
+DesktopScreenshot1,100,Relative path (or URL to file in Partner Center),,store-listing/screenshots/01.png
+DesktopScreenshot2,101,Relative path (or URL to file in Partner Center),,store-listing/screenshots/02.png
+DesktopScreenshot3,102,Relative path (or URL to file in Partner Center),,store-listing/screenshots/03.png
+DesktopScreenshot4,103,Relative path (or URL to file in Partner Center),,store-listing/screenshots/04.png
+DesktopScreenshot5,104,Relative path (or URL to file in Partner Center),,store-listing/screenshots/05.png
+DesktopScreenshot6,105,Relative path (or URL to file in Partner Center),,store-listing/screenshots/06.png
+DesktopScreenshot7,106,Relative path (or URL to file in Partner Center),,store-listing/screenshots/07.png
+DesktopScreenshot8,107,Relative path (or URL to file in Partner Center),,store-listing/screenshots/08.png
+DesktopScreenshot9,108,Relative path (or URL to file in Partner Center),,store-listing/screenshots/09.png
+DesktopScreenshot10,109,Relative path (or URL to file in Partner Center),,store-listing/screenshots/10.png
 DesktopScreenshot11,110,Relative path (or URL to file in Partner Center),,
 DesktopScreenshot12,111,Relative path (or URL to file in Partner Center),,
 DesktopScreenshot13,112,Relative path (or URL to file in Partner Center),,
@@ -75,16 +77,16 @@ DesktopScreenshot27,126,Relative path (or URL to file in Partner Center),,
 DesktopScreenshot28,127,Relative path (or URL to file in Partner Center),,
 DesktopScreenshot29,128,Relative path (or URL to file in Partner Center),,
 DesktopScreenshot30,129,Relative path (or URL to file in Partner Center),,
-DesktopScreenshotCaption1,150,Text,,
-DesktopScreenshotCaption2,151,Text,,
-DesktopScreenshotCaption3,152,Text,,
-DesktopScreenshotCaption4,153,Text,,
-DesktopScreenshotCaption5,154,Text,,
-DesktopScreenshotCaption6,155,Text,,
-DesktopScreenshotCaption7,156,Text,,
-DesktopScreenshotCaption8,157,Text,,
-DesktopScreenshotCaption9,158,Text,,
-DesktopScreenshotCaption10,159,Text,,
+DesktopScreenshotCaption1,150,Text,,"Two folders side by side. Places and drives on the left; copy and move between panes, all from the keyboard."
+DesktopScreenshotCaption2,151,Text,,Copies you can trust. Tick Verify and every copy is read back and checked against its original.
+DesktopScreenshotCaption3,152,Text,,Big jobs run in the background. Keep working while thousands of files copy and verify; pause or cancel at any time.
+DesktopScreenshotCaption4,153,Text,,"Copied and verified. Each copy's SHA-256 is checked against the original's, and the result is shown."
+DesktopScreenshotCaption5,154,Text,,"Changed your mind? Ctrl+Z. Undo a copy, move, rename, new item or move to the Recycle Bin."
+DesktopScreenshotCaption6,155,Text,,"Find files across folders. Search by name or by text inside files, then double-click a result to show it."
+DesktopScreenshotCaption7,156,Text,,"Rename many files at once. Counters, find and replace, and case, with every new name shown before anything changes."
+DesktopScreenshotCaption8,157,Text,,Check a download's checksum. Paste the published checksum and see at once whether it matches.
+DesktopScreenshotCaption9,158,Text,,"Everything for a file, one right-click away. Most commands show their keys, and Enter opens the file in its own program."
+DesktopScreenshotCaption10,159,Text,,"Every key, one F1 away. Type to filter the full list of keyboard shortcuts."
 DesktopScreenshotCaption11,160,Text,,
 DesktopScreenshotCaption12,161,Text,,
 DesktopScreenshotCaption13,162,Text,,
@@ -344,7 +346,7 @@ Feature2,701,Text,,Dual pane with tabs and history in each pane; single-key copy
 Feature3,702,Text,,"Job queue: parallel copies across drives, with pause, cancel and clear conflict choices"
 Feature4,703,Text,,"Batch rename with templates, counters, dates, regular expressions and a live clash preview"
 Feature5,704,Text,,Undo up to 50 steps that never overwrites anything
-Feature6,705,Text,,"Background Find files by name, wildcard or text inside files"
+Feature6,705,Text,,"Background Find files by name, wildcard, regular expression or text inside files"
 Feature7,706,Text,,"SHA-256 checksum files: copy, save and verify, with a tick or cross for every file"
 Feature8,707,Text,,"Hashes tab: MD5, SHA-1, SHA-256, SHA-512 and CRC32, compared with the clipboard"
 Feature9,708,Text,,"Zip and 7z archives in one click, with AES passwords and smart extract (needs 7-Zip)"
@@ -352,7 +354,7 @@ Feature10,709,Text,,"Finds and removes empty folders, protecting your main folde
 Feature11,710,Text,,"Shares Explorer's clipboard and drag and drop, and deletes to the Recycle Bin"
 Feature12,711,Text,,"Hidden files and extensions always shown; keyboard first, with adjustable font and zoom"
 Feature13,712,Text,,"Open in Terminal with the command for a program, script or installer already typed"
-Feature14,713,Text,,
+Feature14,713,Text,,"Nearly every command has a key; F1 lists them all, filtered as you type"
 Feature15,714,Text,,
 Feature16,715,Text,,
 Feature17,716,Text,,
