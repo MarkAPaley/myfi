@@ -14,9 +14,12 @@
 #
 # Options:
 #   --notes FILE   the release notes (Markdown). Without it,
-#                  bin/release/myfi-<version>-notes.md is used if it
-#                  exists; otherwise the Release gets a one-line note you
-#                  can edit on GitHub afterwards.
+#                  release-notes/myfi-<version>-notes.md is used if it
+#                  exists (commit it before publishing: the check for
+#                  uncommitted files counts it), then
+#                  bin/release/myfi-<version>-notes.md; otherwise the
+#                  Release gets a one-line note you can edit on GitHub
+#                  afterwards.
 #   --title TEXT   the Release's title (default: "myfi <version>").
 #   --draft        make it a draft: nothing is public until you press
 #                  "Publish release" on GitHub. A draft creates its tag only
@@ -136,9 +139,9 @@ echo "Checking checksums..."
   die "a file doesn't match $SUMS - rebuild with bundleme.sh"
 
 # --- Release notes -----------------------------------------------------------
-if [ -z "$NOTES" ] && [ -f "$RELEASES/myfi-$VERSION-notes.md" ]; then
-  NOTES="$RELEASES/myfi-$VERSION-notes.md"
-fi
+for f in "$ROOT/release-notes/myfi-$VERSION-notes.md" "$RELEASES/myfi-$VERSION-notes.md"; do
+  if [ -z "$NOTES" ] && [ -f "$f" ]; then NOTES="$f"; fi
+done
 if [ -n "$NOTES" ]; then
   [ -f "$NOTES" ] || die "no such notes file: $NOTES"
   NOTES_ARGS=(--notes-file "$NOTES")
