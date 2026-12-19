@@ -307,7 +307,7 @@ uses
 
 const
   AppTitle = 'myfi';
-  AppVersion = '0.9';
+  AppVersion = '0.10';
   // Set by the build modes in myfi.lpi: -dWPO in the WPO passes, -dDEBUG in
   // Default and Win64 Debug. Release builds show nothing.
   {$IF defined(WPO)}
