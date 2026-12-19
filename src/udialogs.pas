@@ -625,6 +625,7 @@ type
     procedure Fill;
     procedure FilterChange(Sender: TObject);
     procedure FilterKeyDown(Sender: TObject; var Key: Word; Shift: TShiftState);
+    procedure FormKeyDown(Sender: TObject; var Key: Word; Shift: TShiftState);
     procedure ListUTF8KeyPress(Sender: TObject; var UTF8Key: TUTF8Char);
     destructor Destroy; override;
   end;
@@ -659,7 +660,7 @@ begin
   Fill;
 end;
 
-{ Down goes to the list; Esc clears the filter first, then closes. }
+{ Down goes to the list. }
 procedure TPairsForm.FilterKeyDown(Sender: TObject; var Key: Word; Shift: TShiftState);
 begin
   if (Key = VK_DOWN) and (Shift = []) and (List.Items.Count > 0) then
@@ -671,12 +672,24 @@ begin
       List.ItemFocused := List.Items[0];
     end;
     Key := 0;
-  end
-  else if (Key = VK_ESCAPE) and (Filter.Text <> '') then
+  end;
+end;
+
+{ Esc clears the filter first, then closes. Handled here, on key down,
+  because LCL's Esc-for-Cancel runs on key up and only when the key down was
+  not handled: once the first Esc had cleared the filter, Windows ignored the
+  next one. }
+procedure TPairsForm.FormKeyDown(Sender: TObject; var Key: Word; Shift: TShiftState);
+begin
+  if (Key <> VK_ESCAPE) or (Shift <> []) then Exit;
+  Key := 0;
+  if (Filter <> nil) and (Filter.Text <> '') then
   begin
     Filter.Text := '';
-    Key := 0;
-  end;
+    Filter.SetFocus;
+  end
+  else
+    ModalResult := mrClose;
 end;
 
 { Typing in the list goes on in the filter box. }
@@ -773,6 +786,8 @@ begin
     if F.Filter <> nil then F.Filter.Anchors := [akLeft, akTop, akRight];
     F.Constraints.MinWidth := 30 * Em;
     F.Constraints.MinHeight := 14 * Em;
+    F.KeyPreview := True;
+    F.OnKeyDown := @F.FormKeyDown;
     if F.Filter <> nil then F.ActiveControl := F.Filter else F.ActiveControl := List;
     F.ShowModal;
   finally
