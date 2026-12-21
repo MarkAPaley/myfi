@@ -18,7 +18,7 @@ uses
   Buttons, Menus, Dialogs, Grids, LCLType, LCLIntf, LCLProc, Clipbrd, LazUTF8, StrUtils,
   uUtils, uPlatform, uSettings, uFileItems, uFilePane, uJobs, uBookmarks, uEmptyDirs,
   uDialogs, uArchive, uProperties, uFontDialog, uDesktopShortcut, uDragOut, uUndo, uBatchRename, uFind, uChecksum,
-  uMenuItems, uWait, uScripts, Process, base64;
+  uMenuItems, uWait, uScripts, uEditMenuFix, Process, base64;
 
 type
   TPlaceKind = (plHeader, plPlace, plBookmark, plDrive, plVolume);  // plVolume: not mounted
@@ -365,6 +365,8 @@ begin
   OnMouseWheel := @FormMouseWheelEvent;
   // Before any form or control: Ctrl+; works in every text field, dialogs too.
   Application.AddOnKeyDownBeforeHandler(@AppKeyDownBefore);
+  // Cut, Copy, Paste and Delete in a text field's own right-click menu.
+  InstallEditMenuFix;
   // Files dropped from other programs (Nautilus, the desktop, a browser).
   AllowDropFiles := True;
   OnDropFiles := @FormDropFilesEvent;
