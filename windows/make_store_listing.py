@@ -28,6 +28,8 @@ description = """myfi is a fast, keyboard-friendly, dual-pane file manager for p
 
 Two panes sit side by side, each with its own tabs and history. Copy or move from one to the other with a single key. Every copy is verified: myfi hashes each file while reading it, flushes the copy to disk, reads it back with the cache bypassed and compares the two. Only then does the copy get its real name, so a damaged copy can never pass for the original. Every copy and move goes into a log with its size and SHA-256.
 
+When a move leaves folders empty behind it, myfi notices and offers to remove them in one click, so you are not left hunting down empty folders afterwards. Your main folders and anything you protect are never offered.
+
 NOTHING HIDDEN, NOTHING BURIED
 • Hidden files and file extensions always show.
 • Commands live on the keyboard and in plain menus, not three levels deep in a right-click menu.
@@ -72,6 +74,7 @@ short_description = 'The dual-pane file manager that verifies every copy.'
 features = [
     'Verified copy: every file is hashed, read back from disk and compared before it gets its real name',
     'Dual pane with tabs and history in each pane; single-key copy and move between them',
+    'Tidy moves: offers to remove the folders a move leaves empty, in one click',
     'Job queue: parallel copies across drives, with pause, cancel and clear conflict choices',
     'Batch rename with templates, counters, dates, regular expressions and a live clash preview',
     'Undo up to 50 steps that never overwrites anything',

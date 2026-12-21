@@ -2,7 +2,7 @@
 
 A personal, dual-pane, Detail-view file browser for Ubuntu (and Windows), written in
 Lazarus / Free Pascal (`{$mode objfpc}`, UTF-8 throughout, no Delphi-only
-extensions). Current version: 0.9.
+extensions). Current version: 0.11.
 
 Guiding rules: nothing hidden (dotfiles and extensions always show, with no
 option to hide them), nothing buried in the right-click menu, and every copy
@@ -174,6 +174,13 @@ Useful `settings.ini` switches in `[Behaviour]`: `TerminalCommand`,
   into place only after it verifies. File and folder dates and permissions are
   preserved. A move on the same drive is a rename; across drives it is copy,
   verify, then delete.
+- Tidy moves: when a move leaves its source folders empty, myfi lists them
+  and offers to remove them in one click (junk such as Thumbs.db or
+  desktop.ini still counts as empty, and is sent to Trash). Protected
+  folders are never offered, and every removal is written to
+  `empty-folders.log`. Set `AutoRemoveEmptySource=true` to remove them
+  without asking. Few file managers do this; most leave you to find and
+  delete the empty shells by hand.
 - Archives: compress to zip/7z in one click or with options (level, password
   with AES / hidden names, split size); smart extract (single top item lands
   directly, loose files get a folder); extract to folder or to the other pane;
@@ -222,7 +229,8 @@ Useful `settings.ini` switches in `[Behaviour]`: `TerminalCommand`,
   empty folder here and below (in the background, skipping `.git`, settings
   folders and other drives; "N+" when a very large tree is cut short) with a
   one-click Remove, pruned deepest first with `rmdir`, junk files (Thumbs.db,
-  desktop.ini …) sent to Trash, offered after a move empties its source.
+  desktop.ini …) sent to Trash. Also offered after a move empties its
+  source (see Tidy moves above).
   Protected: XDG folders (from `user-dirs.dirs`), mount points, `.git`,
   application data (every hidden folder directly in home, such as `.steam`
   or `.wine`, and all inside it; Steam libraries, which hold `steamapps`;

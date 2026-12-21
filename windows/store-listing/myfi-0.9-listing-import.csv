@@ -3,6 +3,8 @@ Description,2,Text,,"myfi is a fast, keyboard-friendly, dual-pane file manager f
 
 Two panes sit side by side, each with its own tabs and history. Copy or move from one to the other with a single key. Every copy is verified: myfi hashes each file while reading it, flushes the copy to disk, reads it back with the cache bypassed and compares the two. Only then does the copy get its real name, so a damaged copy can never pass for the original. Every copy and move goes into a log with its size and SHA-256.
 
+When a move leaves folders empty behind it, myfi notices and offers to remove them in one click, so you are not left hunting down empty folders afterwards. Your main folders and anything you protect are never offered.
+
 NOTHING HIDDEN, NOTHING BURIED
 • Hidden files and file extensions always show.
 • Commands live on the keyboard and in plain menus, not three levels deep in a right-click menu.
@@ -344,19 +346,19 @@ OptionalPromo1000x800,612,Relative path (or URL to file in Partner Center),,
 OptionalPromo414x180,613,Relative path (or URL to file in Partner Center),,
 Feature1,700,Text,,"Verified copy: every file is hashed, read back from disk and compared before it gets its real name"
 Feature2,701,Text,,Dual pane with tabs and history in each pane; single-key copy and move between them
-Feature3,702,Text,,"Job queue: parallel copies across drives, with pause, cancel and clear conflict choices"
-Feature4,703,Text,,"Batch rename with templates, counters, dates, regular expressions and a live clash preview"
-Feature5,704,Text,,Undo up to 50 steps that never overwrites anything
-Feature6,705,Text,,"Background Find files by name, wildcard, regular expression or text inside files"
-Feature7,706,Text,,"SHA-256 checksum files: copy, save and verify, with a tick or cross for every file"
-Feature8,707,Text,,"Hashes tab: MD5, SHA-1, SHA-256, SHA-512 and CRC32, compared with the clipboard"
-Feature9,708,Text,,"Zip and 7z archives in one click, with AES passwords and smart extract (needs 7-Zip)"
-Feature10,709,Text,,"Finds and removes empty folders, protecting your main folders and app data"
-Feature11,710,Text,,"Shares Explorer's clipboard and drag and drop, and deletes to the Recycle Bin"
-Feature12,711,Text,,"Hidden files and extensions always shown; keyboard first, with adjustable font and zoom"
-Feature13,712,Text,,"Open in Terminal with the command for a program, script or installer already typed"
-Feature14,713,Text,,"Nearly every command has a key; F1 lists them all, filtered as you type"
-Feature15,714,Text,,
+Feature3,702,Text,,"Tidy moves: offers to remove the folders a move leaves empty, in one click"
+Feature4,703,Text,,"Job queue: parallel copies across drives, with pause, cancel and clear conflict choices"
+Feature5,704,Text,,"Batch rename with templates, counters, dates, regular expressions and a live clash preview"
+Feature6,705,Text,,Undo up to 50 steps that never overwrites anything
+Feature7,706,Text,,"Background Find files by name, wildcard, regular expression or text inside files"
+Feature8,707,Text,,"SHA-256 checksum files: copy, save and verify, with a tick or cross for every file"
+Feature9,708,Text,,"Hashes tab: MD5, SHA-1, SHA-256, SHA-512 and CRC32, compared with the clipboard"
+Feature10,709,Text,,"Zip and 7z archives in one click, with AES passwords and smart extract (needs 7-Zip)"
+Feature11,710,Text,,"Finds and removes empty folders, protecting your main folders and app data"
+Feature12,711,Text,,"Shares Explorer's clipboard and drag and drop, and deletes to the Recycle Bin"
+Feature13,712,Text,,"Hidden files and extensions always shown; keyboard first, with adjustable font and zoom"
+Feature14,713,Text,,"Open in Terminal with the command for a program, script or installer already typed"
+Feature15,714,Text,,"Nearly every command has a key; F1 lists them all, filtered as you type"
 Feature16,715,Text,,
 Feature17,716,Text,,
 Feature18,717,Text,,
