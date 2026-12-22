@@ -1,4 +1,5 @@
 myfi 0.12, with the panes kept up to date after every file operation.
 
 - After a copy, move, delete or Move to Trash, both panes are read again, as F5 does. Before, a pane showing a phone (MTP) did not show a copy to it or a delete there until F5, and Move to Trash reloaded only its own pane. The same now goes for removing empty folders.
+- Open in Terminal (F4) on a script types the command that runs it: `python name.py` for a .py file (`python3` where there is no `python`), and the interpreter for Perl, Ruby, Node, PHP, Java, PowerShell, Lua and R files when it is installed. On Linux, .snap, .flatpak, .flatpakref and .msi files get the command that installs them, a Makefile gets `make`, a CMakeLists.txt gets `cmake -B build`, and .html opens with xdg-open as .md does.
 - On Linux, Cut, Copy, Paste and Delete in a text field's right-click menu (the path bar, the filter box, rename and every dialog) now act on the selected text. Before, Copy copied nothing, and Cut and Delete did nothing. (This came in 0.11, which was not released on its own.)

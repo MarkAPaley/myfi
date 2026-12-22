@@ -60,6 +60,7 @@ Compressing and extracting archives needs 7-Zip, which is free from 7-zip.org.""
 
 release_notes = """myfi 0.12 keeps both panes up to date after every file operation.
 • After a copy, move or delete, both panes are read again, just as F5 does, so new and removed files show straight away in either pane. Removing empty folders now does the same.
+• Open in Terminal (F4) on a script types the command that runs it: python name.py for a .py file, and the interpreter for Perl, Ruby, Node, PHP, Java, PowerShell, Lua and R files when it is installed.
 • Versions 0.10 and 0.11 changed only the Linux version, so this is the first Windows update since 0.9."""
 
 short_description = 'The dual-pane file manager that verifies every copy.'
