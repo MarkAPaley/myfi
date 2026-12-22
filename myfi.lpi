@@ -471,6 +471,10 @@
         <UnitName Value="uScripts"/>
       </Unit>
       <Unit>
+        <Filename Value="src/usidebar.pas"/>
+        <UnitName Value="uSidebar"/>
+      </Unit>
+      <Unit>
         <Filename Value="src/uchecksum.pas"/>
         <UnitName Value="uChecksum"/>
       </Unit>
