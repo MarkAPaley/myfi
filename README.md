@@ -282,6 +282,7 @@ Useful `settings.ini` switches in `[Behaviour]`: `TerminalCommand`,
 | `uDesktopShortcut` | desktop shortcut for Linux, Windows and Wine (adapted from OpenWP) |
 | `uDragOut` | dragging files out of myfi into other programs (GTK2 drag, Windows shell drag) |
 | `uProperties` | Properties dialog and its registered tabs |
+| `uOpenWith` | Linux Open With (GIO's apps, mimeapps.list, the applications picker) and Allow launching |
 | `uScripts` | the Scripts submenu: finding scripts (myfi's and Nautilus's) and running them |
 | `uMenuItems` | menu items with a little room around the text on Windows, where the LCL draws rows that hug their caption |
 | `uWait` | the hourglass cursor while folders load and other blocking work runs |

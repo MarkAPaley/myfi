@@ -26,7 +26,7 @@ interface
 uses
   Classes, LCLType, SysUtils, Types, Math, SyncObjs, Forms, Controls, StdCtrls, ExtCtrls,
   Grids, Graphics, Buttons, Menus, Clipbrd, Masks, LazUTF8, RegExpr,
-  LCLProc, uUtils, uPlatform, uDialogs, uFilePane, uProperties, uMenuItems;
+  LCLProc, uUtils, uPlatform, uDialogs, uFilePane, uProperties, uOpenWith, uMenuItems;
 
 type
   TFindShowEvent = procedure(const APath: string) of object;

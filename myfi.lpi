@@ -471,6 +471,10 @@
         <UnitName Value="uScripts"/>
       </Unit>
       <Unit>
+        <Filename Value="src/uopenwith.pas"/>
+        <UnitName Value="uOpenWith"/>
+      </Unit>
+      <Unit>
         <Filename Value="src/usidebar.pas"/>
         <UnitName Value="uSidebar"/>
       </Unit>
