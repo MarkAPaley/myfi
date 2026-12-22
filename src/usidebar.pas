@@ -55,12 +55,12 @@ type
   TSidebar = class(TListBox)
   private
     FBookmarks: TBookmarkList;
-    FKeyRow: Integer;          // row under the keyboard, or -1
     FDriveBusy: Boolean;       // a TDriveThread is running
     FDriveSettle: Integer;     // CheckDrives calls left to recheck lsblk after a change
     FDriveSig: string;         // the drive list last shown, to notice changes
     FDropIndex: Integer;       // row under a drag, or -1
     FEm: Integer;
+    FKeyRow: Integer;          // row under the keyboard, or -1
     FMenu: TPopupMenu;
     FMenuClosed: QWord;        // when it closed (its command runs just after)
     FMenuIndex: Integer;       // the row the menu (or Enter) acts on
@@ -100,7 +100,6 @@ type
 
   public
     constructor Create(AOwner: TComponent); override;
-    destructor Destroy; override;
     procedure CheckDrives;
     function FitWidth(ACanvas: TCanvas): Integer;
     procedure FocusPlaceOf(const ADir: string);
@@ -108,6 +107,7 @@ type
     function PlaceAt(X, Y: Integer): TPlace;
     procedure Rebuild;
     procedure UpdateTrashState;
+    destructor Destroy; override;
     property Bookmarks: TBookmarkList read FBookmarks;
     property DriveBusy: Boolean read FDriveBusy;
     property DropIndex: Integer read FDropIndex write SetDropIndex;
@@ -129,26 +129,6 @@ function IsTrashPlace(P: TPlace): Boolean;
 
 implementation
 
-function IsTrashPlace(P: TPlace): Boolean;
-begin
-  {$IFDEF WINDOWS}
-  Result := (P.Kind = plPlace) and (P.Path = RecycleBinPlace);
-  {$ELSE}
-  Result := (P.Kind = plPlace) and (P.Path <> '') and (P.Path = TrashFilesFolder);
-  {$ENDIF}
-end;
-
-{ The folder a sidebar entry's Properties shows, or '' when it has none:
-  not a heading, a drive that is not mounted, an unmounted network bookmark,
-  or the Trash (its files folder would only confuse). }
-function SidePropertiesPath(P: TPlace): string;
-begin
-  Result := '';
-  if (P = nil) or not (P.Kind in [plPlace, plBookmark, plDrive]) then Exit;
-  if (P.Path = '') or IsTrashPlace(P) or not DirectoryExists(P.Path) then Exit;
-  Result := P.Path;
-end;
-
 { Caption=Path (or Caption=Device) lines in natural order of the caption. }
 function CompareDriveNames(List: TStringList; Index1, Index2: Integer): Integer;
 begin
@@ -167,6 +147,26 @@ begin
   finally
     L.Free;
   end;
+end;
+
+function IsTrashPlace(P: TPlace): Boolean;
+begin
+  {$IFDEF WINDOWS}
+  Result := (P.Kind = plPlace) and (P.Path = RecycleBinPlace);
+  {$ELSE}
+  Result := (P.Kind = plPlace) and (P.Path <> '') and (P.Path = TrashFilesFolder);
+  {$ENDIF}
+end;
+
+{ The folder a sidebar entry's Properties shows, or '' when it has none:
+  not a heading, a drive that is not mounted, an unmounted network bookmark,
+  or the Trash (its files folder would only confuse). }
+function SidePropertiesPath(P: TPlace): string;
+begin
+  Result := '';
+  if (P = nil) or not (P.Kind in [plPlace, plBookmark, plDrive]) then Exit;
+  if (P.Path = '') or IsTrashPlace(P) or not DirectoryExists(P.Path) then Exit;
+  Result := P.Path;
 end;
 
 { The unmounted volumes as Rebuild records them. }
@@ -256,18 +256,6 @@ begin
   AddItem(FMenu.Items, 'Mount', @MountClick);                           // 10
   AddItem(FMenu.Items, '-', nil);                                       // 11
   AddItem(FMenu.Items, 'Properties', @PropertiesClick, 'Alt+Enter');    // 12
-end;
-
-destructor TSidebar.Destroy;
-var
-  I: Integer;
-begin
-  inherited Destroy;
-  // After the list is gone, so nothing paints a freed place.
-  for I := 0 to FPlaces.Count - 1 do
-    TPlace(FPlaces[I]).Free;
-  FPlaces.Free;
-  FBookmarks.Free;
 end;
 
 function TSidebar.ActivePane: TFilePane;
@@ -927,6 +915,18 @@ begin
     FTrashFull := Full;
     Invalidate;
   end;
+end;
+
+destructor TSidebar.Destroy;
+var
+  I: Integer;
+begin
+  inherited Destroy;
+  // After the list is gone, so nothing paints a freed place.
+  for I := 0 to FPlaces.Count - 1 do
+    TPlace(FPlaces[I]).Free;
+  FPlaces.Free;
+  FBookmarks.Free;
 end;
 
 end.

@@ -212,10 +212,10 @@ type
     procedure SetClipboardPaths(APaths: TStrings; ACut: Boolean);
     procedure ShowMenuAtCursor;
     procedure ShowNote(const AText: string);
-    procedure SideChanged(Sender: TObject);
     procedure SidebarDragDrop(Sender, Source: TObject; X, Y: Integer);
     procedure SidebarDragOver(Sender, Source: TObject; X, Y: Integer; State: TDragState;
       var Accept: Boolean);
+    procedure SideChanged(Sender: TObject);
     procedure SideNote(const AText: string; AHold: Boolean);
     procedure SidePathChanged(const APath: string);
     procedure SideReleasePath(const APath: string);
