@@ -32,17 +32,9 @@ AT HOME IN WINDOWS
 • Your own custom right-click commands, and a font and zoom of your choosing.
 
 Compressing and extracting archives needs 7-Zip, which is free from 7-zip.org."
-ReleaseNotes,3,Text,,"myfi 0.9, the first Microsoft Store release.
-• Verified copy and move, with a log of every transfer.
-• Batch rename, undo, Find files and folder filtering.
-• SHA-256 checksum files: copy, save and verify, with a tick or a cross for every file.
-• Faster hashing through Windows' own cryptography, and a progress bar for each running job.
-• Open in Terminal types the command for a program, script or installer, ready to run.
-• Find and remove empty folders, with protection for important folders.
-• Swap the two panes, or show the same folder in both, with one key; reopen a tab you closed by mistake.
-• A sidebar you can resize, scroll and walk with the arrow keys, and a button beside Up that shows or hides it, even in a narrow window.
-• Properties shows when a file or folder was created, as well as when it was last modified.
-• Nearly every command has a key: F1 lists them all, and you can filter the list as you type."
+ReleaseNotes,3,Text,,"myfi 0.12 keeps both panes up to date after every file operation.
+• After a copy, move or delete, both panes are read again, just as F5 does, so new and removed files show straight away in either pane. Removing empty folders now does the same.
+• Versions 0.10 and 0.11 changed only the Linux version, so this is the first Windows update since 0.9."
 Title,4,Text,,myfi (My File Manager)
 ShortTitle,5,Text,,myfi
 SortTitle,6,Text,,
