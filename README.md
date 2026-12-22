@@ -287,6 +287,7 @@ Useful `settings.ini` switches in `[Behaviour]`: `TerminalCommand`,
 | `uWait` | the hourglass cursor while folders load and other blocking work runs |
 | `uEditMenuFix` | GTK2 only: makes right-click Cut, Copy, Paste and Delete in text fields work |
 | `uFilePane` | one pane: tabs, path bar, owner-drawn grid, column layout |
+| `uSidebar` | the sidebar: places, bookmarks and drives, its menu and keys, mounting, unmounting and ejecting |
 | `uMain` | main window, `DoLayout`, menus, keyboard, actions |
 
 ## License
