@@ -136,6 +136,7 @@ myfi offers this once at start-up when there is no shortcut.
 | `settings.ini` | window, zoom, split ratio, tabs, sort, recent folders, terminal command, behaviour switches |
 | `kinds.ini` | Kind groups (Text, Document, Ebook, Image, Video, Archive, Source): edit freely |
 | `actions.ini` | your own context-menu commands, with `%d %p %n %f` placeholders and optional shortcuts |
+| `scripts/` | your scripts for the right-click Scripts submenu |
 | `copy.log` | every copy and move: size, SHA-256, VERIFIED / MISMATCH |
 | `empty-folders.log` | every empty folder removed and junk file trashed |
 
@@ -238,6 +239,15 @@ Useful `settings.ini` switches in `[Behaviour]`: `TerminalCommand`,
   Folders you may not remove (the folder holding them is read-only, or
   sticky and not yours) are not offered or counted; any kept during a
   removal are listed afterwards with the reason.
+- Scripts on the right-click menu, as in Nautilus: every program in myfi's
+  `scripts` folder, and on Linux every script already in
+  `~/.local/share/nautilus/scripts`, is listed in a Scripts submenu
+  (subfolders become submenus). A script runs in the current folder with
+  the selected items as its arguments and Nautilus's `NAUTILUS_SCRIPT_*`
+  variables set; the folder reloads when it ends. A script is a file with an
+  execute bit on Linux, or a `.bat`, `.cmd`, `.ps1` or `.exe` on Windows.
+  *Scripts → Open scripts folder* makes the folder (with a README.txt) and
+  opens it.
 - New document from `~/Templates`, Open in Terminal (auto-detects Ptyxis,
   GNOME Terminal, Console, Konsole, Xfce, kitty), custom actions, settings
   persistence.
@@ -272,6 +282,10 @@ Useful `settings.ini` switches in `[Behaviour]`: `TerminalCommand`,
 | `uDesktopShortcut` | desktop shortcut for Linux, Windows and Wine (adapted from OpenWP) |
 | `uDragOut` | dragging files out of myfi into other programs (GTK2 drag, Windows shell drag) |
 | `uProperties` | Properties dialog and its registered tabs |
+| `uScripts` | the Scripts submenu: finding scripts (myfi's and Nautilus's) and running them |
+| `uMenuItems` | menu items with a little room around the text on Windows, where the LCL draws rows that hug their caption |
+| `uWait` | the hourglass cursor while folders load and other blocking work runs |
+| `uEditMenuFix` | GTK2 only: makes right-click Cut, Copy, Paste and Delete in text fields work |
 | `uFilePane` | one pane: tabs, path bar, owner-drawn grid, column layout |
 | `uMain` | main window, `DoLayout`, menus, keyboard, actions |
 
