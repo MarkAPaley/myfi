@@ -1697,19 +1697,44 @@ begin
     MessageDlg('No copies have been logged yet.', mtInformation, [mbOK], 0);
 end;
 
+{ The interpreter for a script file of another language, by its extension
+  (lower case), or '' when it has none or the interpreter is not installed:
+  a command that cannot run is not worth typing. }
+function ScriptRunner(const AExt: string): string;
+begin
+  case AExt of
+    '.pl': Result := 'perl';
+    '.rb': Result := 'ruby';
+    '.js', '.mjs': Result := 'node';
+    '.php': Result := 'php';
+    '.java': Result := 'java';   // Java 11+ runs a single source file
+    '.ps1': Result := 'pwsh';
+    '.lua': Result := 'lua';
+    '.r': Result := 'Rscript';
+  else
+    Result := '';
+  end;
+  if (Result <> '') and (FindExe(Result) = '') then Result := '';
+end;
+
 {$IFNDEF WINDOWS}
 { The line to leave typed at the prompt for a file opened in a terminal,
   or '' for a file with nothing to run. Programs and scripts are told by
   their first bytes (an ELF header or a "#!" line), not the executable bit:
   on NTFS and FAT mounts every file has that.
 
-  A script (.sh, or any file starting "#!") runs as ./name when it can be
+  A .py file always gets python (or python3) in front of it; Perl, Ruby,
+  Node, PHP, Java, PowerShell, Lua and R files get theirs when it is
+  installed (ScriptRunner). Installers (.deb, .snap, .flatpak, .flatpakref,
+  .msi), a Makefile and a CMakeLists.txt get the command that installs or
+  builds them; .md and .html files open in their default program. Any other
+  script (.sh, or any file starting "#!") runs as ./name when it can be
   run as it is. When it cannot (no execute permission, or a noexec mount),
   the program its #! line names is typed in front of it: "bash name.sh",
-  "python3 name.py"; with no #! line, bash. }
+  "perl name.pl"; with no #! line, bash. }
 function TerminalTypeAhead(const APath: string): string;
 var
-  Name, Ext, Head, Laz: string;
+  Name, Ext, Head, Laz, Base, Runner: string;
   FS: TFileStream;
   I, N: Integer;
   Safe: Boolean;
@@ -1749,6 +1774,7 @@ var
 begin
   Result := '';
   Name := ExtractFileName(APath);
+  Base := Name;
   Ext := LowerCase(ExtractFileExt(Name));
   Safe := True;
   for I := 1 to Length(Name) do
@@ -1758,7 +1784,27 @@ begin
   if Ext = '.exe' then Exit('q4wine ./' + Name);
   if Ext = '.deb' then Exit('sudo apt install ./' + Name);
   if Ext = '.jar' then Exit('java -jar ' + Name);
-  if Ext = '.md' then Exit('xdg-open ' + Name);
+  if (Ext = '.md') or (Ext = '.html') or (Ext = '.htm') then Exit('xdg-open ' + Name);
+  if (Ext = '.snap') and (FindExe('snap') <> '') then
+    Exit('sudo snap install --dangerous ./' + Name);   // a local snap is unsigned
+  if (Ext = '.flatpak') and (FindExe('flatpak') <> '') then
+    Exit('flatpak install --bundle ' + Name);
+  if (Ext = '.flatpakref') and (FindExe('flatpak') <> '') then
+    Exit('flatpak install ' + Name);
+  if (Ext = '.msi') and (FindExe('wine') <> '') then
+    Exit('wine msiexec /i ' + Name);
+  if ((Base = 'Makefile') or (Base = 'makefile') or (Base = 'GNUmakefile')) and
+     (FindExe('make') <> '') then
+    Exit('make');
+  if (Base = 'CMakeLists.txt') and (FindExe('cmake') <> '') then
+    Exit('cmake -B build');
+  Runner := ScriptRunner(Ext);
+  if Runner <> '' then Exit(Runner + ' ' + Name);
+  // A Python file through Python, executable or not: python where it is
+  // installed (python-is-python3), else python3, as plain Ubuntu has.
+  if Ext = '.py' then
+    if FindExe('python') <> '' then Exit('python ' + Name)
+    else Exit('python3 ' + Name);
   if Ext = '.lpi' then
   begin
     // lazbuild from PATH, else an fpcupdeluxe install, which needs its
@@ -1850,7 +1896,7 @@ end;
   else for cmd, which quotes with "". }
 function TerminalTypeAhead(const APath: string; APowerShell: Boolean): string;
 var
-  Name, Ext, Q, Run: string;
+  Name, Ext, Q, Run, Runner: string;
   I: Integer;
   Safe: Boolean;
 begin
@@ -1884,6 +1930,10 @@ begin
   if Ext = '.msi' then Exit('msiexec /i ' + Q);
   if Ext = '.jar' then Exit('java -jar ' + Q);
   if Ext = '.py' then Exit('python ' + Q);
+  // Perl, Ruby, Node, PHP, Java, Lua and R files, when installed.
+  // (.ps1 is handled above, by PowerShell itself.)
+  Runner := ScriptRunner(Ext);
+  if Runner <> '' then Exit(Runner + ' ' + Q);
   if Ext = '.lpi' then Exit('lazbuild ' + Q);
   if (Ext = '.sh') and (FindExe('bash') <> '') then Exit('bash ' + Q);
   if Ext = '.md' then
