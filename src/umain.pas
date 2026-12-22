@@ -2021,7 +2021,8 @@ begin
   try
     if Paths.Count = 0 then Exit;
     TrashList(Paths);
-    FCtxPane.ReloadWait;
+    FPanes[0].ReloadWait;   // both, as F5: the other may show the same folder
+    FPanes[1].ReloadWait;
   finally
     Paths.Free;
   end;
@@ -2082,7 +2083,7 @@ begin
       else ToTrash.Add(APaths[I]);
     if ToTrash.Count > 0 then TrashList(ToTrash);
     if ToDelete.Count > 0 then FindDelete(ToDelete);
-    RefreshPanesFor('');
+    RefreshPanesFor('', True);
   finally
     ToTrash.Free;
     ToDelete.Free;
@@ -3162,13 +3163,18 @@ end;
 procedure TMainForm.JobFinished(AJob: TJob);
 var
   Msg: string;
-  I, J: Integer;
+  I: Integer;
   ShownVerify: Boolean;
 begin
   ShownVerify := False;
+  // A job that changed files reads both panes again outright, as F5 does:
+  // a folder's date does not always show the change (a phone reached
+  // through MTP keeps its folders' dates; coarse file system clocks; a
+  // check that ran while the job was under way).
+  if not ((AJob is TChecksumJob) and (TChecksumJob(AJob).Mode <> cmSave)) then
+    RefreshPanesFor('', True);
   if AJob.ResultDir <> '' then
   begin
-    RefreshPanesFor(AJob.ResultDir);
     if (AJob.ResultName <> '') and SamePath(ActivePane.Dir, AJob.ResultDir) then
       ActivePane.SelectName(AJob.ResultName)
     else if (AJob.ResultName <> '') and SamePath(OtherPane.Dir, AJob.ResultDir) then
@@ -3218,18 +3224,6 @@ begin
   if (AJob is TCopyJob) and TCopyJob(AJob).IsMove then
     for I := 0 to TCopyJob(AJob).Sources.Count - 1 do
       ForgetTrashed(TCopyJob(AJob).Sources[I]);
-  // A pane showing the folder things were moved out of is read again
-  // outright: its folder's date may not show the change (coarse file
-  // system clocks, or a check that ran while the move was under way).
-  if (AJob is TCopyJob) and TCopyJob(AJob).IsMove then
-    for J := 0 to 1 do
-      for I := 0 to TCopyJob(AJob).Sources.Count - 1 do
-        if SamePath(FPanes[J].Dir,
-          ExtractFileDir(NormalizeDir(TCopyJob(AJob).Sources[I]))) then
-        begin
-          FPanes[J].Reload;
-          Break;
-        end;
   RefreshPanesFor('');
   if (AJob.State = jsFailed) and not ShownVerify then
   begin
@@ -3350,7 +3344,7 @@ begin
          'The move left these folders empty. Remove them?', Candidates, 'Remove') then
     begin
       RemoveEmptyTrees(AllDirs, AllJunk);
-      RefreshPanesFor('');
+      RefreshPanesFor('', True);
     end;
   finally
     AllJunk.Free;
@@ -3678,7 +3672,7 @@ begin
     end;
     FStatusLabel.Caption := Format('Removed %d empty folder(s)%s.', [R.Removed,
       IfThen(R.Failed > 0, Format(', %d kept', [R.Failed]), '')]);
-    RefreshPanesFor('');
+    RefreshPanesFor('', True);
     if Kept.Count > 0 then
       PairsDialog(Format('%d folder(s) kept', [R.Failed]), Kept, 'Folder', 'Why');
   finally
@@ -4843,7 +4837,7 @@ begin
   if IsTrashPlace(P) then
   begin
     TrashList(FDragPaths);
-    RefreshPanesFor('');
+    RefreshPanesFor('', True);
     UpdateTrashState;
     Exit;
   end;
