@@ -53,6 +53,7 @@ AT HOME IN WINDOWS
 • Delete sends files to the Recycle Bin.
 • A sidebar with your folders, drives, bookmarks and the Recycle Bin, sized to fit them, resizable, and easy to walk with the arrow keys.
 • Open in Terminal (Windows Terminal): on a program, script or installer, the command to run it is already typed at the prompt, ready for Enter.
+• A Scripts submenu on the right-click menu: drop a .bat, .cmd, .ps1 or .exe into myfi's scripts folder and run it on the selected files, in the current folder. Subfolders become submenus, and the folder reloads when the script ends.
 • Your own custom right-click commands, and a font and zoom of your choosing.
 
 Compressing and extracting archives needs 7-Zip, which is free from 7-zip.org."""
@@ -86,6 +87,7 @@ features = [
     "Shares Explorer's clipboard and drag and drop, and deletes to the Recycle Bin",
     'Hidden files and extensions always shown; keyboard first, with adjustable font and zoom',
     'Open in Terminal with the command for a program, script or installer already typed',
+    'Scripts submenu: run your own .bat, .cmd, .ps1 or .exe on the selected files from the right-click menu',
     'Nearly every command has a key; F1 lists them all, filtered as you type',
 ]
 
