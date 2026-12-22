@@ -4,10 +4,10 @@
 # tag v<version> on the commit you have checked out, and a GitHub Release
 # for it with the release files attached as downloads.
 #
-# Run it after bundleme.sh, once the files are in bin/release/ and the
+# Run it after bundleme.sh, once the files are in releases/ and the
 # commit the release was built from is pushed:
 #
-#   ./publish-release.sh                 # the newest version in bin/release/
+#   ./publish-release.sh                 # the newest version in releases/
 #   ./publish-release.sh 0.8             # a given version
 #   ./publish-release.sh --draft         # a draft, to check on GitHub first
 #   ./publish-release.sh --dry-run       # check everything, publish nothing
@@ -17,7 +17,7 @@
 #                  release-notes/myfi-<version>-notes.md is used if it
 #                  exists (commit it before publishing: the check for
 #                  uncommitted files counts it), then
-#                  bin/release/myfi-<version>-notes.md; otherwise the
+#                  releases/myfi-<version>-notes.md; otherwise the
 #                  Release gets a one-line note you can edit on GitHub
 #                  afterwards.
 #   --title TEXT   the Release's title (default: "myfi <version>").
@@ -31,7 +31,7 @@
 #                  files were built from the commit alone.
 #
 # What is published: the files listed in
-# bin/release/myfi-<version>-SHA256SUMS.txt (written by bundleme.sh: the
+# releases/myfi-<version>-SHA256SUMS.txt (written by bundleme.sh: the
 # AppImage and its .zsync, the win64 and win32 setup .exe installers and
 # portable zips), an AppImage's .zsync even if it isn't listed there, and
 # the SHA256SUMS file itself. The .zsync is what AppImageUpdate reads,
@@ -65,7 +65,7 @@
 set -euo pipefail
 
 ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
-RELEASES="$ROOT/bin/release"
+RELEASES="$ROOT/releases"
 
 VERSION=""
 NOTES=""
@@ -116,7 +116,7 @@ while read -r _ name; do
   [ -n "${name:-}" ] || continue
   name="${name#\*}" # sha256sum's binary-mode marker
   case "$name" in
-    */*) die "$SUMS names a file outside bin/release/: $name" ;;
+    */*) die "$SUMS names a file outside releases/: $name" ;;
   esac
   [ -f "$RELEASES/$name" ] || die "listed in $SUMS but missing: $name"
   case "$name" in
@@ -232,7 +232,7 @@ if [ $DRY_RUN -eq 1 ]; then
 fi
 
 # Typing the tag, not just "y": a reflex can't publish, and it makes you
-# read the version (the newest in bin/release/ unless you named one).
+# read the version (the newest in releases/ unless you named one).
 read -r -p "Type $TAG to publish these ${#ASSETS[@]} files on $REPO (anything else cancels): " answer
 [ "$answer" = "$TAG" ] || { echo "Nothing published."; exit 1; }
 

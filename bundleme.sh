@@ -1,6 +1,6 @@
 #!/bin/bash
 #
-# bundleme.sh -- packages a myfi release into bin/release/:
+# bundleme.sh -- packages a myfi release into releases/:
 #   * myfi-<version>-x86_64.AppImage: the Linux build with the GTK2
 #     libraries it uses, so it also runs where GTK2 is no longer installed;
 #     with its .zsync file, for AppImageUpdate (see UPDATE_INFORMATION);
@@ -119,7 +119,7 @@ done
 APP_SUMMARY="A dual-pane file manager: Detail view, nothing hidden"
 APP_DEVELOPER="Mark A Paley Software"
 
-OUTDIR="bin/release"
+OUTDIR="releases"
 LINEXE="bin/x86_64-linux/myfi"
 WINEXE64="bin/x86_64-win64/myfi.exe"
 WINEXE32="bin/i386-win32/myfi.exe"

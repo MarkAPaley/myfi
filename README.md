@@ -38,7 +38,7 @@ rebuilds everything with it.
 ### Release packages
 
 `./bundleme.sh` builds every WPO pair and packages the results in
-`bin/release/`: a Linux AppImage, Windows installers (Inno Setup under
+`releases/`: a Linux AppImage, Windows installers (Inno Setup under
 Wine) and portable zips for Win64 and Win32, an MSIX package for the
 Microsoft Store, and a SHA256SUMS file. `--help` lists the options for
 leaving parts out; the notes at the top of the script list the tools it
