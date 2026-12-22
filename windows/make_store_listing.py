@@ -65,6 +65,11 @@ release_notes = """myfi 0.12 keeps both panes up to date after every file operat
 
 short_description = 'The dual-pane file manager that verifies every copy.'
 
+# Partner Center asks for this on the Properties page, not in the listing CSV.
+# It is PRIVACY.md's page in the public repository (update PRIVACY.md and
+# PRIVACY.html together when what myfi stores or sends changes).
+privacy_url = "https://github.com/MarkAPaley/myfi/blob/main/PRIVACY.md"
+
 features = [
     'Verified copy: every file is hashed, read back from disk and compared before it gets its real name',
     'Dual pane with tabs and history in each pane; single-key copy and move between them',
@@ -161,3 +166,4 @@ with open(template, "w", encoding="utf-8-sig", newline="") as f:
 print(f"{len(body)} rows, description {len(description)} chars, release notes "
       f"{len(release_notes)} chars, {len(features)} features, {len(screenshots)} "
       f"screenshots from {shots_src.relative_to(repo)} -> {out.relative_to(repo)}")
+print(f"Privacy policy URL (Partner Center > Properties): {privacy_url}")
