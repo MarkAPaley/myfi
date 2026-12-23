@@ -2,7 +2,7 @@
 
 Adapted from pasmembersort's make_store_listing.py, but where that one
 writes every row itself, this one keeps a real Partner Center export as
-its template: windows/store-listing/myfi-listing-import.csv keeps its rows, IDs, types
+its template: store-listing/myfi-listing-import.csv keeps its rows, IDs, types
 and the fields set below are filled in (UTF-8 with BOM, CRLF, as the
 export is). Fields not set here keep what the file already holds.
 
@@ -10,7 +10,7 @@ export is). Fields not set here keep what the file already holds.
 
 reads the captioned screenshots from store-screenshots/<newest date>/captioned/
 (store-screenshots/make_captioned.sh makes them, and its SHOTS list gives
-the captions) and writes windows/store-listing/screenshots/01.png ... and
+the captions) and writes store-listing/screenshots/01.png ... and
 the CSV. In Partner Center: the app's submission -> Store listings ->
 Import and export Store listings -> Import, and choose the store-listing
 folder.
@@ -20,7 +20,7 @@ from pathlib import Path
 
 here = Path(__file__).resolve().parent
 repo = here.parent
-out = here / "store-listing"
+out = repo / "store-listing"
 CSV = "myfi-listing-import.csv"
 ROOT = out.name  # paths in the CSV must start with the imported folder's name
 
