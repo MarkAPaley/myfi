@@ -32,10 +32,9 @@ AT HOME IN WINDOWS
 • Your own custom right-click commands, and a font and zoom of your choosing.
 
 Compressing and extracting archives needs 7-Zip, which is free from 7-zip.org."
-ReleaseNotes,3,Text,,"myfi 0.12 keeps both panes up to date after every file operation.
-• After a copy, move or delete, both panes are read again, just as F5 does, so new and removed files show straight away in either pane. Removing empty folders now does the same.
-• Open in Terminal (F4) on a script types the command that runs it: python name.py for a .py file, and the interpreter for Perl, Ruby, Node, PHP, Java, PowerShell, Lua and R files when it is installed.
-• Versions 0.10 and 0.11 changed only the Linux version, so this is the first Windows update since 0.9."
+ReleaseNotes,3,Text,,"myfi 0.13 fixes an important problem with Rename. Updating is recommended.
+• Rename (F2) could rename the wrong file or folder if something else changed the folder while the Rename dialog was open, such as a download finishing. It now always renames the item you picked.
+• Batch Rename could go wrong in the same way, and is fixed too."
 Title,4,Text,,myfi (My File Manager)
 ShortTitle,5,Text,,myfi
 SortTitle,6,Text,,

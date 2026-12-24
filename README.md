@@ -2,7 +2,7 @@
 
 A personal, dual-pane, Detail-view file browser for Ubuntu (and Windows), written in
 Lazarus / Free Pascal (`{$mode objfpc}`, UTF-8 throughout, no Delphi-only
-extensions). Current version: 0.12.
+extensions). Current version: 0.13.
 
 Guiding rules: nothing hidden (dotfiles and extensions always show, with no
 option to hide them), nothing buried in the right-click menu, and every copy
@@ -285,6 +285,7 @@ Useful `settings.ini` switches in `[Behaviour]`: `TerminalCommand`,
 | `uOpenWith` | Linux Open With (GIO's apps, mimeapps.list, the applications picker) and Allow launching |
 | `uScripts` | the Scripts submenu: finding scripts (myfi's and Nautilus's) and running them |
 | `uMenuItems` | menu items with a little room around the text on Windows, where the LCL draws rows that hug their caption |
+| `uOwned` | records that free an object, or leave a lock, when the routine ends |
 | `uWait` | the hourglass cursor while folders load and other blocking work runs |
 | `uEditMenuFix` | GTK2 only: makes right-click Cut, Copy, Paste and Delete in text fields work |
 | `uFilePane` | one pane: tabs, path bar, owner-drawn grid, column layout |
