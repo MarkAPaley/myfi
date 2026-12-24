@@ -20,7 +20,7 @@ unit uFontDialog;
 interface
 
 uses
-  Classes, SysUtils, Math, Forms, Controls, StdCtrls, ExtCtrls, Graphics, LCLType;
+  Classes, SysUtils, Math, Forms, Controls, StdCtrls, ExtCtrls, Graphics, LCLType, uOwned;
 
 { AName and ASize hold the current choice and receive the new one; '' and 0
   mean the system's font.  ADefaultSize is the system's size, shown when
@@ -91,6 +91,7 @@ var
   Ok, Cancel: TBitBtn;
   Def: TButton;
   Families: TStringList;
+  FamiliesOwner: specialize TOwned<TStringList>;
   I: Integer;
 begin
   inherited CreateNew(nil);
@@ -127,13 +128,9 @@ begin
   FList.ItemHeight := Max(RowH, FList.Canvas.TextHeight('Ag') + 10);
   ListH := FList.ItemHeight * 9 + 4;
   FList.SetBounds(Em, Y, W - 2 * Em, ListH);
-  Families := TStringList.Create;
-  try
-    CollectFontFamilies(Families);
-    FList.Items.Assign(Families);
-  finally
-    Families.Free;
-  end;
+  Families := FamiliesOwner.Own(TStringList.Create);
+  CollectFontFamilies(Families);
+  FList.Items.Assign(Families);
   FList.OnDrawItem := @DrawFontItem;
   FList.OnClick := @ListClicked;
   Inc(Y, ListH + Em);
@@ -318,31 +315,28 @@ end;
 function AskFont(var AName: string; var ASize: Integer; ADefaultSize: Integer): Boolean;
 var
   F: TFontForm;
+  FormOwner: specialize TOwned<TFontForm>;
   NewSize: Integer;
 begin
   Result := False;
-  F := TFontForm.Make(AName, ASize, ADefaultSize);
-  try
-    if F.ShowModal <> mrOk then
-      Exit;
-    if F.IsDefault then
-    begin
-      AName := '';
-      ASize := 0;
-    end
-    else
-    begin
-      AName := Trim(F.FamilyText.Text);
-      NewSize := F.ChosenSize;
-      { The system's own size is kept as "default", so it follows the system. }
-      if NewSize = ADefaultSize then
-        NewSize := 0;
-      ASize := NewSize;
-    end;
-    Result := True;
-  finally
-    F.Free;
+  F := FormOwner.Own(TFontForm.Make(AName, ASize, ADefaultSize));
+  if F.ShowModal <> mrOk then
+    Exit;
+  if F.IsDefault then
+  begin
+    AName := '';
+    ASize := 0;
+  end
+  else
+  begin
+    AName := Trim(F.FamilyText.Text);
+    NewSize := F.ChosenSize;
+    { The system's own size is kept as "default", so it follows the system. }
+    if NewSize = ADefaultSize then
+      NewSize := 0;
+    ASize := NewSize;
   end;
+  Result := True;
 end;
 
 end.

@@ -17,7 +17,7 @@ unit uPlatform;
 interface
 
 uses
-  Classes, SysUtils, Process;
+  Classes, SysUtils, Process, uOwned;
 
 type
   TFileInfo = record
@@ -192,29 +192,26 @@ procedure LoadProcFile(const AFileName: string; AList: TStrings);
 var
   F: TFileStream;
   M: TStringStream;
+  MOwner: specialize TOwned<TStringStream>;
   Buf: array[0..65535] of Byte;
   N: LongInt;
 begin
   AList.Clear;
-  M := TStringStream.Create('');
+  M := MOwner.Own(TStringStream.Create(''));
   try
+    F := TFileStream.Create(AFileName, fmOpenRead or fmShareDenyNone);
     try
-      F := TFileStream.Create(AFileName, fmOpenRead or fmShareDenyNone);
-      try
-        repeat
-          N := F.Read(Buf, SizeOf(Buf));
-          if N > 0 then M.WriteBuffer(Buf, N);
-        until N <= 0;
-      finally
-        F.Free;
-      end;
-    except
-      Exit;
+      repeat
+        N := F.Read(Buf, SizeOf(Buf));
+        if N > 0 then M.WriteBuffer(Buf, N);
+      until N <= 0;
+    finally
+      F.Free;
     end;
-    AList.Text := M.DataString;
-  finally
-    M.Free;
+  except
+    Exit;
   end;
+  AList.Text := M.DataString;
 end;
 {$ENDIF}
 
@@ -578,6 +575,7 @@ var
 function Mounts: TStringList;
 var
   SL: TStringList;
+  SLOwner: specialize TOwned<TStringList>;
   I: Integer;
   Parts: TStringArray;
 begin
@@ -586,22 +584,18 @@ begin
   if MountCache = nil then
     MountCache := TStringList.Create;
   MountCache.Clear;
-  SL := TStringList.Create;
+  SL := SLOwner.Own(TStringList.Create);
   try
-    try
-      LoadProcFile('/proc/self/mounts', SL);
-    except
-      SL.Clear;
-    end;
-    for I := 0 to SL.Count - 1 do
-    begin
-      Parts := SL[I].Split([' ']);
-      if Length(Parts) >= 2 then
-        // /proc/mounts escapes spaces as \040
-        MountCache.Add(StringReplace(Parts[1], '\040', ' ', [rfReplaceAll]));
-    end;
-  finally
-    SL.Free;
+    LoadProcFile('/proc/self/mounts', SL);
+  except
+    SL.Clear;
+  end;
+  for I := 0 to SL.Count - 1 do
+  begin
+    Parts := SL[I].Split([' ']);
+    if Length(Parts) >= 2 then
+      // /proc/mounts escapes spaces as \040
+      MountCache.Add(StringReplace(Parts[1], '\040', ' ', [rfReplaceAll]));
   end;
   MountCacheTime := GetTickCount64;
   Result := MountCache;
@@ -644,6 +638,7 @@ end;
 function VolumeDetails(const ARoot: string; out ADevice, AFsType, ALabel: string): Boolean;
 var
   SL: TStringList;
+  SLOwner: specialize TOwned<TStringList>;
   Parts: TStringArray;
   I: Integer;
   Root, Dev, Target: string;
@@ -657,26 +652,22 @@ begin
   Result := False;
   Root := ARoot;
   if (Length(Root) > 1) and (Root[Length(Root)] = '/') then Delete(Root, Length(Root), 1);
-  SL := TStringList.Create;
+  SL := SLOwner.Own(TStringList.Create);
   try
-    try
-      LoadProcFile('/proc/self/mounts', SL);
-    except
-      Exit;
-    end;
-    // The last line for a mount point wins: a later mount hides an earlier one.
-    for I := 0 to SL.Count - 1 do
+    LoadProcFile('/proc/self/mounts', SL);
+  except
+    Exit;
+  end;
+  // The last line for a mount point wins: a later mount hides an earlier one.
+  for I := 0 to SL.Count - 1 do
+  begin
+    Parts := SL[I].Split([' ']);
+    if (Length(Parts) >= 3) and (UnescapeMountName(Parts[1]) = Root) then
     begin
-      Parts := SL[I].Split([' ']);
-      if (Length(Parts) >= 3) and (UnescapeMountName(Parts[1]) = Root) then
-      begin
-        ADevice := UnescapeMountName(Parts[0]);
-        AFsType := Parts[2];
-        Result := True;
-      end;
+      ADevice := UnescapeMountName(Parts[0]);
+      AFsType := Parts[2];
+      Result := True;
     end;
-  finally
-    SL.Free;
   end;
   if not Result or (Copy(ADevice, 1, 5) <> '/dev/') then Exit;
   // /dev/mapper/… and the like are links themselves: compare their targets.
@@ -798,6 +789,7 @@ end;
 procedure ListDrives(ADrives: TStrings);
 var
   SL, Labels: TStringList;
+  SLOwner, LabelsOwner: specialize TOwned<TStringList>;
   I: Integer;
   D, Dev, Caption: string;
   Parts: TStringArray;
@@ -807,30 +799,25 @@ begin
   ADrives.Clear;
   // Named by the file system's label, as other file managers do, and by
   // the mount folder only when it has none (fstab often mounts by UUID).
-  SL := TStringList.Create;
-  Labels := TStringList.Create;
+  SL := SLOwner.Own(TStringList.Create);
+  Labels := LabelsOwner.Own(TStringList.Create);
+  ReadDeviceLabels(Labels);
   try
-    ReadDeviceLabels(Labels);
-    try
-      LoadProcFile('/proc/mounts', SL);
-    except
-      SL.Clear;
-    end;
-    for I := 0 to SL.Count - 1 do
-    begin
-      Parts := SL[I].Split([' ']);
-      if Length(Parts) < 2 then Continue;
-      Dev := StringReplace(Parts[0], '\040', ' ', [rfReplaceAll]);
-      D := StringReplace(Parts[1], '\040', ' ', [rfReplaceAll]);
-      if not (Under(D, '/media') or Under(D, '/run/media') or Under(D, '/mnt')) then
-        Continue;
-      Caption := Labels.Values[Dev];
-      if Caption = '' then Caption := ExtractFileName(D);
-      ADrives.Add(StringReplace(Caption, '=', ' ', [rfReplaceAll]) + '=' + D);
-    end;
-  finally
-    Labels.Free;
-    SL.Free;
+    LoadProcFile('/proc/mounts', SL);
+  except
+    SL.Clear;
+  end;
+  for I := 0 to SL.Count - 1 do
+  begin
+    Parts := SL[I].Split([' ']);
+    if Length(Parts) < 2 then Continue;
+    Dev := StringReplace(Parts[0], '\040', ' ', [rfReplaceAll]);
+    D := StringReplace(Parts[1], '\040', ' ', [rfReplaceAll]);
+    if not (Under(D, '/media') or Under(D, '/run/media') or Under(D, '/mnt')) then
+      Continue;
+    Caption := Labels.Values[Dev];
+    if Caption = '' then Caption := ExtractFileName(D);
+    ADrives.Add(StringReplace(Caption, '=', ' ', [rfReplaceAll]) + '=' + D);
   end;
   // Phones (MTP) and network locations (sftp, smb …) mounted by GNOME
   // appear here as folders.
@@ -849,29 +836,26 @@ end;
 function RunQuiet(const AExe: string; const AArgs: array of string; out AOutput: string): Integer;
 var
   P: TProcess;
+  POwner: specialize TOwned<TProcess>;
   I: Integer;
   SL: TStringList;
+  SLOwner: specialize TOwned<TStringList>;
 begin
   AOutput := '';
-  P := TProcess.Create(nil);
-  SL := TStringList.Create;
+  P := POwner.Own(TProcess.Create(nil));
+  SL := SLOwner.Own(TStringList.Create);
+  P.Executable := AExe;
+  for I := Low(AArgs) to High(AArgs) do
+    P.Parameters.Add(AArgs[I]);
+  P.Options := [poUsePipes, poStderrToOutPut, poWaitOnExit];
   try
-    P.Executable := AExe;
-    for I := Low(AArgs) to High(AArgs) do
-      P.Parameters.Add(AArgs[I]);
-    P.Options := [poUsePipes, poStderrToOutPut, poWaitOnExit];
-    try
-      P.Execute;
-    except
-      Exit(-1);
-    end;
-    SL.LoadFromStream(P.Output);
-    AOutput := SL.Text;
-    Result := P.ExitStatus;
-  finally
-    SL.Free;
-    P.Free;
+    P.Execute;
+  except
+    Exit(-1);
   end;
+  SL.LoadFromStream(P.Output);
+  AOutput := SL.Text;
+  Result := P.ExitStatus;
 end;
 
 { One line of "lsblk -P" output (KEY="value" KEY="value" ...) into
@@ -935,40 +919,36 @@ const
 var
   Output, Fs, Kind, PartType, Caption: string;
   Lines, Pairs: TStringList;
+  LinesOwner, PairsOwner: specialize TOwned<TStringList>;
   I: Integer;
   Skip: Boolean;
 begin
   AVolumes.Clear;
   if RunQuiet('lsblk', ['-P', '-b', '-o',
     'PATH,LABEL,FSTYPE,MOUNTPOINT,TYPE,SIZE,PARTTYPENAME'], Output) <> 0 then Exit;
-  Lines := TStringList.Create;
-  Pairs := TStringList.Create;
-  try
-    Lines.Text := Output;
-    for I := 0 to Lines.Count - 1 do
-    begin
-      ParseLsblkLine(Lines[I], Pairs);
-      Fs := Pairs.Values['FSTYPE'];
-      Kind := Pairs.Values['TYPE'];
-      PartType := Pairs.Values['PARTTYPENAME'];
-      if (Fs = '') or (Pairs.Values['MOUNTPOINT'] <> '') or (Pairs.Values['PATH'] = '') then
-        Continue;
-      if (Kind <> 'part') and (Kind <> 'disk') and (Kind <> 'rom') then Continue;
-      Skip := Pos('recovery', LowerCase(PartType)) > 0;
-      for Caption in NoFs do
-        if Fs = Caption then Skip := True;
-      for Caption in SysParts do
-        if PartType = Caption then Skip := True;
-      if Skip then Continue;
-      Caption := Pairs.Values['LABEL'];
-      if Caption = '' then
-        Caption := VolumeSizeText(StrToInt64Def(Pairs.Values['SIZE'], 0));
-      AVolumes.Add(StringReplace(Caption, '=', ' ', [rfReplaceAll]) + '=' +
-        Pairs.Values['PATH']);
-    end;
-  finally
-    Pairs.Free;
-    Lines.Free;
+  Lines := LinesOwner.Own(TStringList.Create);
+  Pairs := PairsOwner.Own(TStringList.Create);
+  Lines.Text := Output;
+  for I := 0 to Lines.Count - 1 do
+  begin
+    ParseLsblkLine(Lines[I], Pairs);
+    Fs := Pairs.Values['FSTYPE'];
+    Kind := Pairs.Values['TYPE'];
+    PartType := Pairs.Values['PARTTYPENAME'];
+    if (Fs = '') or (Pairs.Values['MOUNTPOINT'] <> '') or (Pairs.Values['PATH'] = '') then
+      Continue;
+    if (Kind <> 'part') and (Kind <> 'disk') and (Kind <> 'rom') then Continue;
+    Skip := Pos('recovery', LowerCase(PartType)) > 0;
+    for Caption in NoFs do
+      if Fs = Caption then Skip := True;
+    for Caption in SysParts do
+      if PartType = Caption then Skip := True;
+    if Skip then Continue;
+    Caption := Pairs.Values['LABEL'];
+    if Caption = '' then
+      Caption := VolumeSizeText(StrToInt64Def(Pairs.Values['SIZE'], 0));
+    AVolumes.Add(StringReplace(Caption, '=', ' ', [rfReplaceAll]) + '=' +
+      Pairs.Values['PATH']);
   end;
 end;
 
@@ -1179,27 +1159,24 @@ end;
 function OpenWithDefault(const APath, ADir: string): Boolean;
 var
   P: TProcess;
+  POwner: specialize TOwned<TProcess>;
 begin
   // sh starts xdg-open in the background and exits at once, so the program
   // is re-parented to init and never becomes our zombie.
   Result := True;
-  P := TProcess.Create(nil);
+  P := POwner.Own(TProcess.Create(nil));
+  P.Executable := '/bin/sh';
+  P.Parameters.Add('-c');
+  P.Parameters.Add('setsid "$0" "$@" >/dev/null 2>&1 </dev/null &');
+  P.Parameters.Add('xdg-open');
+  P.Parameters.Add(APath);
+  if ADir <> '' then
+    P.CurrentDirectory := ADir;
+  P.Options := [poWaitOnExit];
   try
-    P.Executable := '/bin/sh';
-    P.Parameters.Add('-c');
-    P.Parameters.Add('setsid "$0" "$@" >/dev/null 2>&1 </dev/null &');
-    P.Parameters.Add('xdg-open');
-    P.Parameters.Add(APath);
-    if ADir <> '' then
-      P.CurrentDirectory := ADir;
-    P.Options := [poWaitOnExit];
-    try
-      P.Execute;
-    except
-      Result := False;
-    end;
-  finally
-    P.Free;
+    P.Execute;
+  except
+    Result := False;
   end;
 end;
 

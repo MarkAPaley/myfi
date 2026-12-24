@@ -9,7 +9,7 @@ unit uUtils;
 interface
 
 uses
-  Classes, SysUtils, Process, LazUTF8, LazFileUtils, uPlatform;
+  Classes, SysUtils, Process, LazUTF8, LazFileUtils, uOwned, uPlatform;
 
 type
   TFilePath = record
@@ -102,6 +102,7 @@ class function TFilePath.Combine(const ADir, AName: string): string;
 var
   N: string;
   SB: TStringBuilder;
+  SBOwner: specialize TOwned<TStringBuilder>;
 begin
   if AName = '' then
     Exit(ADir);
@@ -113,16 +114,12 @@ begin
   {$ENDIF}
   while (Length(N) > 0) and (N[1] = PathDelim) do
     Delete(N, 1, 1);
-  SB := TStringBuilder.Create(Length(ADir) + Length(N) + 1);
-  try
-    SB.Append(ADir);
-    if not (ADir[Length(ADir)] in AllowDirectorySeparators) then
-      SB.Append(PathDelim);
-    SB.Append(N);
-    Result := SB.ToString;
-  finally
-    SB.Free;
-  end;
+  SB := SBOwner.Own(TStringBuilder.Create(Length(ADir) + Length(N) + 1));
+  SB.Append(ADir);
+  if not (ADir[Length(ADir)] in AllowDirectorySeparators) then
+    SB.Append(PathDelim);
+  SB.Append(N);
+  Result := SB.ToString;
 end;
 
 function CombinePath(const ADir, AName: string): string;
@@ -372,50 +369,46 @@ end;
 function FindExe(const AName: string): string;
 var
   Dirs, Exts: TStringList;
+  DirsOwner, ExtsOwner: specialize TOwned<TStringList>;
   I, J: Integer;
   Candidate: string;
 begin
   Result := '';
-  Exts := TStringList.Create;
-  Dirs := TStringList.Create;
-  try
-    Exts.Add('');
-    {$IFDEF WINDOWS}
-    // "7z" means 7z.exe; a name that already has an extension is taken as is.
-    if ExtractFileExt(AName) = '' then
+  Exts := ExtsOwner.Own(TStringList.Create);
+  Dirs := DirsOwner.Own(TStringList.Create);
+  Exts.Add('');
+  {$IFDEF WINDOWS}
+  // "7z" means 7z.exe; a name that already has an extension is taken as is.
+  if ExtractFileExt(AName) = '' then
+  begin
+    Exts.Delimiter := ';';
+    Exts.StrictDelimiter := True;
+    Exts.DelimitedText := GetEnvironmentVariable('PATHEXT');
+    if Exts.Count = 0 then Exts.DelimitedText := '.COM;.EXE;.BAT;.CMD';
+    Exts.Insert(0, '.exe');
+  end;
+  {$ENDIF}
+  if (Pos(PathDelim, AName) > 0) {$IFDEF WINDOWS}or (Pos('/', AName) > 0){$ENDIF} then
+  begin
+    for J := 0 to Exts.Count - 1 do
+      if IsRunnable(AName + Exts[J]) then Exit(AName + Exts[J]);
+    Exit;
+  end;
+  Dirs.Delimiter := PathSeparator;
+  Dirs.StrictDelimiter := True;
+  Dirs.DelimitedText := GetEnvironmentVariable('PATH');
+  {$IFDEF WINDOWS}
+  Dirs.Insert(0, ExtractFileDir(ParamStr(0)));   // tools shipped beside myfi
+  {$ENDIF}
+  for I := 0 to Dirs.Count - 1 do
+  begin
+    if Dirs[I] = '' then Continue;
+    for J := 0 to Exts.Count - 1 do
     begin
-      Exts.Delimiter := ';';
-      Exts.StrictDelimiter := True;
-      Exts.DelimitedText := GetEnvironmentVariable('PATHEXT');
-      if Exts.Count = 0 then Exts.DelimitedText := '.COM;.EXE;.BAT;.CMD';
-      Exts.Insert(0, '.exe');
+      Candidate := CombinePath(Trim(Dirs[I]), AName + Exts[J]);
+      if IsRunnable(Candidate) then
+        Exit(Candidate);
     end;
-    {$ENDIF}
-    if (Pos(PathDelim, AName) > 0) {$IFDEF WINDOWS}or (Pos('/', AName) > 0){$ENDIF} then
-    begin
-      for J := 0 to Exts.Count - 1 do
-        if IsRunnable(AName + Exts[J]) then Exit(AName + Exts[J]);
-      Exit;
-    end;
-    Dirs.Delimiter := PathSeparator;
-    Dirs.StrictDelimiter := True;
-    Dirs.DelimitedText := GetEnvironmentVariable('PATH');
-    {$IFDEF WINDOWS}
-    Dirs.Insert(0, ExtractFileDir(ParamStr(0)));   // tools shipped beside myfi
-    {$ENDIF}
-    for I := 0 to Dirs.Count - 1 do
-    begin
-      if Dirs[I] = '' then Continue;
-      for J := 0 to Exts.Count - 1 do
-      begin
-        Candidate := CombinePath(Trim(Dirs[I]), AName + Exts[J]);
-        if IsRunnable(Candidate) then
-          Exit(Candidate);
-      end;
-    end;
-  finally
-    Dirs.Free;
-    Exts.Free;
   end;
 end;
 
@@ -491,43 +484,41 @@ procedure LaunchDetached(const AExe: string; const AArgs: array of string;
   const ADir: string);
 var
   P: TProcess;
+  POwner: specialize TOwned<TProcess>;
   I: Integer;
 begin
-  P := TProcess.Create(nil);
-  try
-    {$IFDEF WINDOWS}
-    // Windows processes never become zombies: start it and let go.
-    P.Executable := AExe;
-    if FindExe(AExe) <> '' then P.Executable := FindExe(AExe);
-    for I := Low(AArgs) to High(AArgs) do
-      P.Parameters.Add(AArgs[I]);
-    if ADir <> '' then
-      P.CurrentDirectory := ADir;
-    P.Options := [];
-    P.ShowWindow := swoShowNormal;
-    {$ELSE}
-    // sh starts the program in the background and exits at once, so the
-    // program is re-parented to init and never becomes our zombie.
-    P.Executable := '/bin/sh';
-    P.Parameters.Add('-c');
-    P.Parameters.Add('setsid "$0" "$@" >/dev/null 2>&1 </dev/null &');
-    P.Parameters.Add(AExe);
-    for I := Low(AArgs) to High(AArgs) do
-      P.Parameters.Add(AArgs[I]);
-    if ADir <> '' then
-      P.CurrentDirectory := ADir;
-    P.Options := [poWaitOnExit];
-    {$ENDIF}
-    P.Execute;
-  finally
-    P.Free;
-  end;
+  P := POwner.Own(TProcess.Create(nil));
+  {$IFDEF WINDOWS}
+  // Windows processes never become zombies: start it and let go.
+  P.Executable := AExe;
+  if FindExe(AExe) <> '' then P.Executable := FindExe(AExe);
+  for I := Low(AArgs) to High(AArgs) do
+    P.Parameters.Add(AArgs[I]);
+  if ADir <> '' then
+    P.CurrentDirectory := ADir;
+  P.Options := [];
+  P.ShowWindow := swoShowNormal;
+  {$ELSE}
+  // sh starts the program in the background and exits at once, so the
+  // program is re-parented to init and never becomes our zombie.
+  P.Executable := '/bin/sh';
+  P.Parameters.Add('-c');
+  P.Parameters.Add('setsid "$0" "$@" >/dev/null 2>&1 </dev/null &');
+  P.Parameters.Add(AExe);
+  for I := Low(AArgs) to High(AArgs) do
+    P.Parameters.Add(AArgs[I]);
+  if ADir <> '' then
+    P.CurrentDirectory := ADir;
+  P.Options := [poWaitOnExit];
+  {$ENDIF}
+  P.Execute;
 end;
 
 procedure LaunchShell(const ACommand, ADir: string);
 {$IFDEF WINDOWS}
 var
   P: TProcess;
+  POwner: specialize TOwned<TProcess>;
   Shell: string;
 begin
   // cmd /S /C "…" strips exactly the outer quotes, so the command keeps its
@@ -535,20 +526,16 @@ begin
   // terminal, "start") opens it.
   Shell := GetEnvironmentVariable('ComSpec');
   if Shell = '' then Shell := 'cmd.exe';
-  P := TProcess.Create(nil);
-  try
-    P.Executable := Shell;
-    P.SkipCommandLineQuotes := True;
-    P.Parameters.Add('/S');
-    P.Parameters.Add('/C');
-    P.Parameters.Add('"' + ACommand + '"');
-    if ADir <> '' then
-      P.CurrentDirectory := ADir;
-    P.Options := [poNoConsole];
-    P.Execute;
-  finally
-    P.Free;
-  end;
+  P := POwner.Own(TProcess.Create(nil));
+  P.Executable := Shell;
+  P.SkipCommandLineQuotes := True;
+  P.Parameters.Add('/S');
+  P.Parameters.Add('/C');
+  P.Parameters.Add('"' + ACommand + '"');
+  if ADir <> '' then
+    P.CurrentDirectory := ADir;
+  P.Options := [poNoConsole];
+  P.Execute;
 end;
 {$ELSE}
 begin
@@ -578,63 +565,60 @@ function RunCapture(const AExe: string; const AArgs: array of string;
   out AOutput: string; AMergeErr: Boolean; const ADir: string): Integer;
 var
   P: TProcess;
+  POwner: specialize TOwned<TProcess>;
   Buf: array[0..65535] of Byte;
   N: LongInt;
   OutS: TMemoryStream;
+  OutSOwner: specialize TOwned<TMemoryStream>;
   S: RawByteString;
   I: Integer;
 begin
   AOutput := '';
   Result := -1;
-  P := TProcess.Create(nil);
-  OutS := TMemoryStream.Create;
+  P := POwner.Own(TProcess.Create(nil));
+  OutS := OutSOwner.Own(TMemoryStream.Create);
+  P.Executable := AExe;
+  for I := Low(AArgs) to High(AArgs) do
+    P.Parameters.Add(AArgs[I]);
+  if ADir <> '' then
+    P.CurrentDirectory := ADir;
+  {$IFDEF WINDOWS}
+  if FindExe(AExe) <> '' then P.Executable := FindExe(AExe);
+  P.Options := [poUsePipes, poNoConsole];
+  {$ELSE}
+  P.Options := [poUsePipes];
+  {$ENDIF}
+  if AMergeErr then
+    P.Options := P.Options + [poStderrToOutPut];
   try
-    P.Executable := AExe;
-    for I := Low(AArgs) to High(AArgs) do
-      P.Parameters.Add(AArgs[I]);
-    if ADir <> '' then
-      P.CurrentDirectory := ADir;
-    {$IFDEF WINDOWS}
-    if FindExe(AExe) <> '' then P.Executable := FindExe(AExe);
-    P.Options := [poUsePipes, poNoConsole];
-    {$ELSE}
-    P.Options := [poUsePipes];
-    {$ENDIF}
-    if AMergeErr then
-      P.Options := P.Options + [poStderrToOutPut];
-    try
-      P.Execute;
-    except
-      Exit(-1);
-    end;
-    P.CloseInput;
-    repeat
-      N := 0;
-      if P.Output.NumBytesAvailable > 0 then
-      begin
-        N := P.Output.Read(Buf, SizeOf(Buf));
-        if N > 0 then OutS.WriteBuffer(Buf, N);
-      end
-      else if not AMergeErr and (P.Stderr.NumBytesAvailable > 0) then
-        P.Stderr.Read(Buf, SizeOf(Buf))
-      else if P.Running then
-        Sleep(5);
-    until (N = 0) and not P.Running;
-    repeat
+    P.Execute;
+  except
+    Exit(-1);
+  end;
+  P.CloseInput;
+  repeat
+    N := 0;
+    if P.Output.NumBytesAvailable > 0 then
+    begin
       N := P.Output.Read(Buf, SizeOf(Buf));
       if N > 0 then OutS.WriteBuffer(Buf, N);
-    until N <= 0;
-    P.WaitOnExit;
-    Result := P.ExitStatus;
-    SetLength(S, OutS.Size);
-    if OutS.Size > 0 then
-      Move(OutS.Memory^, S[1], OutS.Size);
-    SetCodePage(S, CP_UTF8, False);
-    AOutput := S;
-  finally
-    OutS.Free;
-    P.Free;
-  end;
+    end
+    else if not AMergeErr and (P.Stderr.NumBytesAvailable > 0) then
+      P.Stderr.Read(Buf, SizeOf(Buf))
+    else if P.Running then
+      Sleep(5);
+  until (N = 0) and not P.Running;
+  repeat
+    N := P.Output.Read(Buf, SizeOf(Buf));
+    if N > 0 then OutS.WriteBuffer(Buf, N);
+  until N <= 0;
+  P.WaitOnExit;
+  Result := P.ExitStatus;
+  SetLength(S, OutS.Size);
+  if OutS.Size > 0 then
+    Move(OutS.Memory^, S[1], OutS.Size);
+  SetCodePage(S, CP_UTF8, False);
+  AOutput := S;
 end;
 
 function ShellQuote(const S: string): string;
@@ -760,6 +744,7 @@ const
   Safe = ['A'..'Z', 'a'..'z', '0'..'9', '-', '_', '.', '~', '/'];
 var
   SB: TStringBuilder;
+  SBOwner: specialize TOwned<TStringBuilder>;
   I: Integer;
   P: string;
 begin
@@ -772,18 +757,14 @@ begin
   else
     P := '/' + P;
   {$ENDIF}
-  SB := TStringBuilder.Create(Length(P) + 16);
-  try
-    SB.Append('file://');
-    for I := 1 to Length(P) do
-      if (P[I] in Safe) {$IFDEF WINDOWS}or ((I = 3) and (P[I] = ':')){$ENDIF} then
-        SB.Append(P[I])
-      else
-        SB.Append('%' + IntToHex(Ord(P[I]), 2));
-    Result := SB.ToString;
-  finally
-    SB.Free;
-  end;
+  SB := SBOwner.Own(TStringBuilder.Create(Length(P) + 16));
+  SB.Append('file://');
+  for I := 1 to Length(P) do
+    if (P[I] in Safe) {$IFDEF WINDOWS}or ((I = 3) and (P[I] = ':')){$ENDIF} then
+      SB.Append(P[I])
+    else
+      SB.Append('%' + IntToHex(Ord(P[I]), 2));
+  Result := SB.ToString;
 end;
 
 function URIToPath(const AURI: string): string;
@@ -803,18 +784,16 @@ end;
 function XdgUserDir(const AKey: string): string;
 var
   SL: TStringList;
+  SLOwner: specialize TOwned<TStringList>;
 begin
-  SL := XdgUserDirs;
-  try
-    Result := SL.Values[AKey];
-  finally
-    SL.Free;
-  end;
+  SL := SLOwner.Own(XdgUserDirs);
+  Result := SL.Values[AKey];
 end;
 
 function XdgUserDirs: TStringList;
 var
   SL: TStringList;
+  SLOwner: specialize TOwned<TStringList>;
   I, Eq: Integer;
   Line, Key, Val, FileName: string;
 begin
@@ -826,31 +805,27 @@ begin
   FileName := CombinePath(CombinePath(HomeDir, '.config'), 'user-dirs.dirs');
   if not FileExists(FileName) then
     Exit;
-  SL := TStringList.Create;
-  try
-    SL.LoadFromFile(FileName);
-    for I := 0 to SL.Count - 1 do
-    begin
-      Line := Trim(SL[I]);
-      if (Line = '') or (Line[1] = '#') then
-        Continue;
-      Eq := Pos('=', Line);
-      if (Eq = 0) or (Copy(Line, 1, 4) <> 'XDG_') then
-        Continue;
-      Key := Copy(Line, 5, Eq - 5);
-      if Copy(Key, Length(Key) - 3, 4) = '_DIR' then
-        Key := Copy(Key, 1, Length(Key) - 4);
-      Val := Trim(Copy(Line, Eq + 1, MaxInt));
-      if (Length(Val) >= 2) and (Val[1] = '"') and (Val[Length(Val)] = '"') then
-        Val := Copy(Val, 2, Length(Val) - 2);
-      if Copy(Val, 1, 5) = '$HOME' then
-        Val := HomeDir + Copy(Val, 6, MaxInt);
-      Val := NormalizeDir(Val);
-      if Val <> HomeDir then   // an entry pointing at ~ means "not set"
-        Result.Values[Key] := Val;
-    end;
-  finally
-    SL.Free;
+  SL := SLOwner.Own(TStringList.Create);
+  SL.LoadFromFile(FileName);
+  for I := 0 to SL.Count - 1 do
+  begin
+    Line := Trim(SL[I]);
+    if (Line = '') or (Line[1] = '#') then
+      Continue;
+    Eq := Pos('=', Line);
+    if (Eq = 0) or (Copy(Line, 1, 4) <> 'XDG_') then
+      Continue;
+    Key := Copy(Line, 5, Eq - 5);
+    if Copy(Key, Length(Key) - 3, 4) = '_DIR' then
+      Key := Copy(Key, 1, Length(Key) - 4);
+    Val := Trim(Copy(Line, Eq + 1, MaxInt));
+    if (Length(Val) >= 2) and (Val[1] = '"') and (Val[Length(Val)] = '"') then
+      Val := Copy(Val, 2, Length(Val) - 2);
+    if Copy(Val, 1, 5) = '$HOME' then
+      Val := HomeDir + Copy(Val, 6, MaxInt);
+    Val := NormalizeDir(Val);
+    if Val <> HomeDir then   // an entry pointing at ~ means "not set"
+      Result.Values[Key] := Val;
   end;
 end;
 

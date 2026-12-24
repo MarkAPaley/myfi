@@ -26,7 +26,7 @@ interface
 uses
   Classes, LCLType, SysUtils, Types, Math, SyncObjs, Forms, Controls, StdCtrls, ExtCtrls,
   Grids, Graphics, Buttons, Menus, Clipbrd, Masks, LazUTF8, RegExpr,
-  LCLProc, uUtils, uPlatform, uDialogs, uFilePane, uProperties, uOpenWith, uMenuItems;
+  LCLProc, uOwned, uUtils, uPlatform, uDialogs, uFilePane, uProperties, uOpenWith, uMenuItems;
 
 type
   TFindShowEvent = procedure(const APath: string) of object;
@@ -204,15 +204,13 @@ begin
 end;
 
 procedure TFindThread.Drain(AInto: TStrings; out ACurrent: string);
+var
+  Lock: TLockGuard;
 begin
-  FLock.Enter;
-  try
-    AInto.AddStrings(FFound);
-    FFound.Clear;
-    ACurrent := FCurrent;
-  finally
-    FLock.Leave;
-  end;
+  Lock.Enter(FLock);
+  AInto.AddStrings(FFound);
+  FFound.Clear;
+  ACurrent := FCurrent;
 end;
 
 procedure TFindThread.Execute;
@@ -862,28 +860,22 @@ end;
 procedure TFindForm.MenuDelete(Sender: TObject);
 var
   L: TStringList;
+  LOwner: specialize TOwned<TStringList>;
 begin
   if not Assigned(OnDelete) then Exit;
-  L := SelectedPaths;
-  try
-    if L.Count > 0 then OnDelete(L);   // runs as a job: DropMissing follows it
-  finally
-    L.Free;
-  end;
+  L := LOwner.Own(SelectedPaths);
+  if L.Count > 0 then OnDelete(L);   // runs as a job: DropMissing follows it
 end;
 
 procedure TFindForm.MenuTrash(Sender: TObject);
 var
   L: TStringList;
+  LOwner: specialize TOwned<TStringList>;
 begin
   if not Assigned(OnTrash) then Exit;
-  L := SelectedPaths;
-  try
-    if L.Count = 0 then Exit;
-    OnTrash(L);
-  finally
-    L.Free;
-  end;
+  L := LOwner.Own(SelectedPaths);
+  if L.Count = 0 then Exit;
+  OnTrash(L);
   DropMissing;
 end;
 
@@ -910,6 +902,7 @@ var
 var
   Sub: TMenuItem;
   Ids, Names: TStringList;
+  IdsOwner, NamesOwner: specialize TOwned<TStringList>;
   Mime, Def: string;
   I: Integer;
 {$ENDIF}
@@ -928,19 +921,14 @@ begin
   if (N <= 1) and (FHits[FGrid.Row - 1].Size >= 0) then
   begin
     Sub := Add(FMenu.Items, 'Open With', nil);
-    Ids := TStringList.Create;
-    Names := TStringList.Create;
-    try
-      ListOpenWithApps(P, Mime, Def, Ids, FApps, Names);
-      for I := 0 to Names.Count - 1 do
-        if Ids[I] = Def then
-          Add(Sub, Names[I] + '  (default)', @MenuOpenWithApp, I)
-        else
-          Add(Sub, Names[I], @MenuOpenWithApp, I);
-    finally
-      Ids.Free;
-      Names.Free;
-    end;
+    Ids := IdsOwner.Own(TStringList.Create);
+    Names := NamesOwner.Own(TStringList.Create);
+    ListOpenWithApps(P, Mime, Def, Ids, FApps, Names);
+    for I := 0 to Names.Count - 1 do
+      if Ids[I] = Def then
+        Add(Sub, Names[I] + '  (default)', @MenuOpenWithApp, I)
+      else
+        Add(Sub, Names[I], @MenuOpenWithApp, I);
     if FApps.Count > 0 then Sub.AddSeparator;
     Add(Sub, 'Other application / set default…', @MenuOpenWithOther);
   end;
@@ -1024,14 +1012,11 @@ end;
 procedure TFindForm.MenuCopyPath(Sender: TObject);
 var
   L: TStringList;
+  LOwner: specialize TOwned<TStringList>;
 begin
-  L := SelectedPaths;
-  try
-    L.LineBreak := #10;
-    if L.Count > 0 then Clipboard.AsText := TrimRight(L.Text);
-  finally
-    L.Free;
-  end;
+  L := LOwner.Own(SelectedPaths);
+  L.LineBreak := #10;
+  if L.Count > 0 then Clipboard.AsText := TrimRight(L.Text);
 end;
 
 procedure TFindForm.MenuOpen(Sender: TObject);
@@ -1143,41 +1128,38 @@ end;
 procedure TFindForm.Tick(Sender: TObject);
 var
   New: TStringList;
+  NewOwner: specialize TOwned<TStringList>;
   Cur, P, Rest: string;
   I, K, Old: Integer;
   Size: Int64;
   MT: Double;
 begin
   if FThread = nil then Exit;
-  New := TStringList.Create;
-  try
-    FThread.Drain(New, Cur);
-    if New.Count > 0 then
+  New := NewOwner.Own(TStringList.Create);
+  FThread.Drain(New, Cur);
+  if New.Count > 0 then
+  begin
+    Old := FCount;
+    if FCount + New.Count > Length(FHits) then
+      SetLength(FHits, Max(FCount + New.Count, 2 * Length(FHits)));
+    for I := 0 to New.Count - 1 do
     begin
-      Old := FCount;
-      if FCount + New.Count > Length(FHits) then
-        SetLength(FHits, Max(FCount + New.Count, 2 * Length(FHits)));
-      for I := 0 to New.Count - 1 do
-      begin
-        K := Pos(#1, New[I]);
-        P := Copy(New[I], 1, K - 1);
-        Rest := Copy(New[I], K + 1, MaxInt);
-        K := Pos(#1, Rest);
-        Size := StrToInt64Def(Copy(Rest, 1, K - 1), 0);
-        MT := StrToFloatDef(Copy(Rest, K + 1, MaxInt), 0);
-        FHits[FCount].Name := ExtractFileName(P);
-        FHits[FCount].Folder := ExtractFileDir(P);
-        FHits[FCount].Size := Size;
-        FHits[FCount].MTime := MT;
-        FHits[FCount].Selected := False;
-        Inc(FCount);
-      end;
-      FGrid.RowCount := 1 + FCount;
-      // Re-fit only when new names land on screen: scrolling keeps the width.
-      if Old <= LastVisibleIdx then LayoutColumns;
+      K := Pos(#1, New[I]);
+      P := Copy(New[I], 1, K - 1);
+      Rest := Copy(New[I], K + 1, MaxInt);
+      K := Pos(#1, Rest);
+      Size := StrToInt64Def(Copy(Rest, 1, K - 1), 0);
+      MT := StrToFloatDef(Copy(Rest, K + 1, MaxInt), 0);
+      FHits[FCount].Name := ExtractFileName(P);
+      FHits[FCount].Folder := ExtractFileDir(P);
+      FHits[FCount].Size := Size;
+      FHits[FCount].MTime := MT;
+      FHits[FCount].Selected := False;
+      Inc(FCount);
     end;
-  finally
-    New.Free;
+    FGrid.RowCount := 1 + FCount;
+    // Re-fit only when new names land on screen: scrolling keeps the width.
+    if Old <= LastVisibleIdx then LayoutColumns;
   end;
   if FThread.Finished then
     Finish(FThread.Terminated)

@@ -9,7 +9,7 @@ unit uArchive;
 interface
 
 uses
-  Classes, SysUtils, StrUtils, uUtils, uJobs;
+  Classes, SysUtils, StrUtils, uOwned, uUtils, uJobs;
 
 type
   TCompressOptions = record
@@ -172,35 +172,32 @@ end;
 function SevenZipError(const AOutput: string): string;
 var
   SL: TStringList;
+  SLOwner: specialize TOwned<TStringList>;
   I: Integer;
   L: string;
 begin
   Result := '';
-  SL := TStringList.Create;
-  try
-    SL.Text := StringReplace(AOutput, #8, '', [rfReplaceAll]);
-    for I := 0 to SL.Count - 1 do
+  SL := SLOwner.Own(TStringList.Create);
+  SL.Text := StringReplace(AOutput, #8, '', [rfReplaceAll]);
+  for I := 0 to SL.Count - 1 do
+  begin
+    L := Trim(SL[I]);
+    if AnsiStartsText('ERROR', L) or AnsiContainsText(L, 'Can not open') or
+       AnsiContainsText(L, 'is not archive') or AnsiContainsText(L, 'Unexpected end') or
+       AnsiContainsText(L, 'Data Error') or AnsiContainsText(L, 'CRC Failed') or
+       AnsiContainsText(L, 'Wrong password') then
     begin
-      L := Trim(SL[I]);
-      if AnsiStartsText('ERROR', L) or AnsiContainsText(L, 'Can not open') or
-         AnsiContainsText(L, 'is not archive') or AnsiContainsText(L, 'Unexpected end') or
-         AnsiContainsText(L, 'Data Error') or AnsiContainsText(L, 'CRC Failed') or
-         AnsiContainsText(L, 'Wrong password') then
-      begin
-        if Result <> '' then Result := Result + LineEnding;
-        Result := Result + L;
-      end;
+      if Result <> '' then Result := Result + LineEnding;
+      Result := Result + L;
     end;
-    if Result = '' then
-      for I := SL.Count - 1 downto 0 do
-        if Trim(SL[I]) <> '' then
-        begin
-          Result := Trim(SL[I]);
-          Break;
-        end;
-  finally
-    SL.Free;
   end;
+  if Result = '' then
+    for I := SL.Count - 1 downto 0 do
+      if Trim(SL[I]) <> '' then
+      begin
+        Result := Trim(SL[I]);
+        Break;
+      end;
 end;
 
 function TopComponent(const APath: string; out AUnsafe: Boolean): string;
@@ -238,6 +235,7 @@ function ListArchiveTop(const AArchive, APassword: string; ATop: TStrings;
 var
   Exe, Output, Line, T: string;
   Lines: TStringList;
+  LinesOwner: specialize TOwned<TStringList>;
   Code, I: Integer;
   InList, Bad: Boolean;
 begin
@@ -247,78 +245,74 @@ begin
   AUnsafe := False;
   AError := '';
   Result := False;
-  Lines := TStringList.Create;
-  try
-    if IsTarFamily(AArchive) then
-    begin
-      Code := RunCapture('tar', ['-tf', AArchive], Output, False);
-      if Code <> 0 then
-      begin
-        AError := 'tar could not read the archive.';
-        Exit;
-      end;
-      Lines.Text := Output;
-      for I := 0 to Lines.Count - 1 do
-      begin
-        if Trim(Lines[I]) = '' then Continue;
-        T := TopComponent(Lines[I], Bad);
-        if Bad then AUnsafe := True;
-        if (T <> '') and (ATop.IndexOf(T) < 0) then ATop.Add(T);
-      end;
-      Exit(True);
-    end;
-
-    Exe := Find7z;
-    if Exe = '' then
-    begin
-      {$IFDEF WINDOWS}
-      AError := 'The 7z command was not found. Install 7-Zip from https://www.7-zip.org';
-      {$ELSE}
-      AError := 'The 7z command was not found. Install it with: sudo apt install 7zip';
-      {$ENDIF}
-      Exit;
-    end;
-    if APassword <> '' then
-      Code := RunCapture(Exe, ['l', '-slt', {$IFDEF WINDOWS}'-sccUTF-8', {$ENDIF}'-p' + APassword, '--', AArchive], Output)
-    else
-      Code := RunCapture(Exe, ['l', '-slt', {$IFDEF WINDOWS}'-sccUTF-8', {$ENDIF}'--', AArchive], Output);
-    if (Code <> 0) and (Pos('password', LowerCase(Output)) > 0) then
-    begin
-      AEncrypted := True;
-      ANeedPassword := True;
-      Exit;
-    end;
+  Lines := LinesOwner.Own(TStringList.Create);
+  if IsTarFamily(AArchive) then
+  begin
+    Code := RunCapture('tar', ['-tf', AArchive], Output, False);
     if Code <> 0 then
     begin
-      AError := SevenZipError(Output);
+      AError := 'tar could not read the archive.';
       Exit;
     end;
     Lines.Text := Output;
-    InList := False;
     for I := 0 to Lines.Count - 1 do
     begin
-      Line := Lines[I];
-      if AnsiStartsStr('----------', Line) then
-      begin
-        InList := True;
-        Continue;
-      end;
-      if not InList then Continue;
-      if AnsiStartsStr('Path = ', Line) then
-      begin
-        T := TopComponent(Copy(Line, 8, MaxInt), Bad);
-        if Bad then AUnsafe := True;
-        if (T <> '') and (ATop.IndexOf(T) < 0) then ATop.Add(T);
-      end
-      else if Line = 'Encrypted = +' then
-        AEncrypted := True;
+      if Trim(Lines[I]) = '' then Continue;
+      T := TopComponent(Lines[I], Bad);
+      if Bad then AUnsafe := True;
+      if (T <> '') and (ATop.IndexOf(T) < 0) then ATop.Add(T);
     end;
-    if AEncrypted and (APassword = '') then
-      ANeedPassword := True;
-    Result := True;
-  finally
-    Lines.Free;
+    Exit(True);
   end;
+
+  Exe := Find7z;
+  if Exe = '' then
+  begin
+    {$IFDEF WINDOWS}
+    AError := 'The 7z command was not found. Install 7-Zip from https://www.7-zip.org';
+    {$ELSE}
+    AError := 'The 7z command was not found. Install it with: sudo apt install 7zip';
+    {$ENDIF}
+    Exit;
+  end;
+  if APassword <> '' then
+    Code := RunCapture(Exe, ['l', '-slt', {$IFDEF WINDOWS}'-sccUTF-8', {$ENDIF}'-p' + APassword, '--', AArchive], Output)
+  else
+    Code := RunCapture(Exe, ['l', '-slt', {$IFDEF WINDOWS}'-sccUTF-8', {$ENDIF}'--', AArchive], Output);
+  if (Code <> 0) and (Pos('password', LowerCase(Output)) > 0) then
+  begin
+    AEncrypted := True;
+    ANeedPassword := True;
+    Exit;
+  end;
+  if Code <> 0 then
+  begin
+    AError := SevenZipError(Output);
+    Exit;
+  end;
+  Lines.Text := Output;
+  InList := False;
+  for I := 0 to Lines.Count - 1 do
+  begin
+    Line := Lines[I];
+    if AnsiStartsStr('----------', Line) then
+    begin
+      InList := True;
+      Continue;
+    end;
+    if not InList then Continue;
+    if AnsiStartsStr('Path = ', Line) then
+    begin
+      T := TopComponent(Copy(Line, 8, MaxInt), Bad);
+      if Bad then AUnsafe := True;
+      if (T <> '') and (ATop.IndexOf(T) < 0) then ATop.Add(T);
+    end
+    else if Line = 'Encrypted = +' then
+      AEncrypted := True;
+  end;
+  if AEncrypted and (APassword = '') then
+    ANeedPassword := True;
+  Result := True;
 end;
 
 end.

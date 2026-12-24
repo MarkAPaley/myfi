@@ -19,7 +19,7 @@ unit uUndo;
 interface
 
 uses
-  Classes, SysUtils, DateUtils, uUtils, uPlatform, uFileItems;
+  Classes, SysUtils, DateUtils, uOwned, uUtils, uPlatform, uFileItems;
 
 type
   TUndoKind = (ukRename, ukMove, ukCopy, ukTrash, ukCreate, ukTouch);
@@ -133,79 +133,76 @@ end;
 function RenameSet(APairs, ADone, AErrors: TStrings): Boolean;
 var
   Olds, News, Temps: TStringList;
+  OldsOwner, NewsOwner, TempsOwner: specialize TOwned<TStringList>;
   I, K, Moved: Integer;
   O, N, T: string;
 begin
   Result := False;
-  Olds := TStringList.Create;
-  News := TStringList.Create;
-  Temps := TStringList.Create;
-  try
-    for I := 0 to APairs.Count - 1 do
-    begin
-      O := PairFirst(APairs[I]);
-      N := PairSecond(APairs[I]);
-      if O = N then Continue;
-      Olds.Add(O);
-      News.Add(N);
-    end;
-    // Every target must be free, or about to be freed by this same set.
-    for I := 0 to News.Count - 1 do
-    begin
-      if not PathExistsL(Olds[I]) then
-      begin
-        AErrors.Add('"' + ExtractFileName(Olds[I]) + '" is no longer there.');
-        Exit;
-      end;
-      if PathExistsL(News[I]) and (Olds.IndexOf(News[I]) < 0) and
-         not SameText(News[I], Olds[I]) then
-      begin
-        AErrors.Add('"' + ExtractFileName(News[I]) + '" already exists.');
-        Exit;
-      end;
-    end;
-    // Phase 1: every item to a temporary name beside it.
-    Moved := 0;
-    for I := 0 to Olds.Count - 1 do
-    begin
-      K := 0;
-      repeat
-        T := CombinePath(ExtractFileDir(Olds[I]), Format('.myfi-rename-%d-%d', [I, K]));
-        Inc(K);
-      until not PathExistsL(T);
-      if not RenameEntry(Olds[I], T) then
-      begin
-        AErrors.Add('Cannot rename "' + ExtractFileName(Olds[I]) + '": ' + LastErrorText);
-        for K := Moved - 1 downto 0 do RenameEntry(Temps[K], Olds[K]);
-        Exit;
-      end;
-      Temps.Add(T);
-      Inc(Moved);
-    end;
-    // Phase 2: temporary names to the new ones.
-    for I := 0 to Temps.Count - 1 do
-      if not RenameEntry(Temps[I], News[I]) then
-      begin
-        AErrors.Add('Cannot rename "' + ExtractFileName(Olds[I]) + '" to "' +
-          ExtractFileName(News[I]) + '": ' + LastErrorText);
-        for K := I - 1 downto 0 do RenameEntry(News[K], Temps[K]);
-        for K := 0 to Temps.Count - 1 do RenameEntry(Temps[K], Olds[K]);
-        Exit;
-      end;
-    for I := 0 to Olds.Count - 1 do
-      ADone.Add(MakePair(Olds[I], News[I]));
-    Result := True;
-  finally
-    Temps.Free;
-    News.Free;
-    Olds.Free;
+  Olds := OldsOwner.Own(TStringList.Create);
+  News := NewsOwner.Own(TStringList.Create);
+  Temps := TempsOwner.Own(TStringList.Create);
+  for I := 0 to APairs.Count - 1 do
+  begin
+    O := PairFirst(APairs[I]);
+    N := PairSecond(APairs[I]);
+    if O = N then Continue;
+    Olds.Add(O);
+    News.Add(N);
   end;
+  // Every target must be free, or about to be freed by this same set.
+  for I := 0 to News.Count - 1 do
+  begin
+    if not PathExistsL(Olds[I]) then
+    begin
+      AErrors.Add('"' + ExtractFileName(Olds[I]) + '" is no longer there.');
+      Exit;
+    end;
+    if PathExistsL(News[I]) and (Olds.IndexOf(News[I]) < 0) and
+       not SameText(News[I], Olds[I]) then
+    begin
+      AErrors.Add('"' + ExtractFileName(News[I]) + '" already exists.');
+      Exit;
+    end;
+  end;
+  // Phase 1: every item to a temporary name beside it.
+  Moved := 0;
+  for I := 0 to Olds.Count - 1 do
+  begin
+    K := 0;
+    repeat
+      T := CombinePath(ExtractFileDir(Olds[I]), Format('.myfi-rename-%d-%d', [I, K]));
+      Inc(K);
+    until not PathExistsL(T);
+    if not RenameEntry(Olds[I], T) then
+    begin
+      AErrors.Add('Cannot rename "' + ExtractFileName(Olds[I]) + '": ' + LastErrorText);
+      for K := Moved - 1 downto 0 do RenameEntry(Temps[K], Olds[K]);
+      Exit;
+    end;
+    Temps.Add(T);
+    Inc(Moved);
+  end;
+  // Phase 2: temporary names to the new ones.
+  for I := 0 to Temps.Count - 1 do
+    if not RenameEntry(Temps[I], News[I]) then
+    begin
+      AErrors.Add('Cannot rename "' + ExtractFileName(Olds[I]) + '" to "' +
+        ExtractFileName(News[I]) + '": ' + LastErrorText);
+      for K := I - 1 downto 0 do RenameEntry(News[K], Temps[K]);
+      for K := 0 to Temps.Count - 1 do RenameEntry(Temps[K], Olds[K]);
+      Exit;
+    end;
+  for I := 0 to Olds.Count - 1 do
+    ADone.Add(MakePair(Olds[I], News[I]));
+  Result := True;
 end;
 
 procedure UndoStep(AStep: TUndoStep; ADirs, AErrors, AMoveBack: TStrings);
 var
   Back, Done: TStringList;
+  BackOwner, DoneOwner: specialize TOwned<TStringList>;
   ToTrash: TStringList;
+  ToTrashOwner: specialize TOwned<TStringList>;
   I: Integer;
   A, B, T, Err: string;
 
@@ -251,85 +248,73 @@ var
   procedure UndoTouch(const AP, ATimes: string);
   var
     Parts: TStringList;
+    PartsOwner: specialize TOwned<TStringList>;
     Info: TFileInfo;
   begin
-    Parts := TStringList.Create;
-    try
-      Parts.StrictDelimiter := True;
-      Parts.CommaText := ATimes;
-      if Parts.Count <> 3 then Exit;
-      if not FileInfo(AP, Info) then
-        AErrors.Add(Name(AP) + ' is no longer in ' + ExtractFileDir(AP) + '.')
-      else if Info.RawMTime <> StrToInt64(Parts[2]) then
-        AErrors.Add(Name(AP) + ' has changed since; its time was left as it is.')
-      else if SetRawTimes(AP, StrToInt64(Parts[0]), StrToInt64(Parts[1])) then
-        Touched(AP)
-      else
-        AErrors.Add('Cannot set the time of ' + Name(AP) + ': ' + LastErrorText);
-    finally
-      Parts.Free;
-    end;
+    Parts := PartsOwner.Own(TStringList.Create);
+    Parts.StrictDelimiter := True;
+    Parts.CommaText := ATimes;
+    if Parts.Count <> 3 then Exit;
+    if not FileInfo(AP, Info) then
+      AErrors.Add(Name(AP) + ' is no longer in ' + ExtractFileDir(AP) + '.')
+    else if Info.RawMTime <> StrToInt64(Parts[2]) then
+      AErrors.Add(Name(AP) + ' has changed since; its time was left as it is.')
+    else if SetRawTimes(AP, StrToInt64(Parts[0]), StrToInt64(Parts[1])) then
+      Touched(AP)
+    else
+      AErrors.Add('Cannot set the time of ' + Name(AP) + ': ' + LastErrorText);
   end;
 
 begin
-  ToTrash := TStringList.Create;
-  try
-    // Renames go back all together, so a batch that swapped names undoes too.
-    if AStep.Kind = ukRename then
-    begin
-      Back := TStringList.Create;
-      Done := TStringList.Create;
-      try
-        for I := 0 to AStep.Pairs.Count - 1 do
-          Back.Add(MakePair(PairSecond(AStep.Pairs[I]), PairFirst(AStep.Pairs[I])));
-        if RenameSet(Back, Done, AErrors) then
-          for I := 0 to Done.Count - 1 do
-            Touched(PairFirst(Done[I]));
-      finally
-        Done.Free;
-        Back.Free;
-      end;
-      Exit;
-    end;
+  ToTrash := ToTrashOwner.Own(TStringList.Create);
+  // Renames go back all together, so a batch that swapped names undoes too.
+  if AStep.Kind = ukRename then
+  begin
+    Back := BackOwner.Own(TStringList.Create);
+    Done := DoneOwner.Own(TStringList.Create);
     for I := 0 to AStep.Pairs.Count - 1 do
-    begin
-      A := PairFirst(AStep.Pairs[I]);
-      B := PairSecond(AStep.Pairs[I]);
-      case AStep.Kind of
-        ukMove:
-          if not PathExistsL(B) then
-            AErrors.Add(Name(B) + ' is no longer in ' + ExtractFileDir(B) + '.')
+      Back.Add(MakePair(PairSecond(AStep.Pairs[I]), PairFirst(AStep.Pairs[I])));
+    if RenameSet(Back, Done, AErrors) then
+      for I := 0 to Done.Count - 1 do
+        Touched(PairFirst(Done[I]));
+    Exit;
+  end;
+  for I := 0 to AStep.Pairs.Count - 1 do
+  begin
+    A := PairFirst(AStep.Pairs[I]);
+    B := PairSecond(AStep.Pairs[I]);
+    case AStep.Kind of
+      ukMove:
+        if not PathExistsL(B) then
+          AErrors.Add(Name(B) + ' is no longer in ' + ExtractFileDir(B) + '.')
+        else
+          PutBack(B, A, AStep.Kind = ukMove);
+      ukCopy:
+        if PathExistsL(B) then
+          ToTrash.Add(B);
+      ukCreate:
+        if PathExistsL(A) then
+          ToTrash.Add(A);
+      ukTouch:
+        UndoTouch(A, B);
+      ukTrash:
+        begin
+          T := FindTrashed(A, AStep.When);
+          if T = '' then
+            AErrors.Add(Name(A) + ' is no longer in the Trash.')
           else
-            PutBack(B, A, AStep.Kind = ukMove);
-        ukCopy:
-          if PathExistsL(B) then
-            ToTrash.Add(B);
-        ukCreate:
-          if PathExistsL(A) then
-            ToTrash.Add(A);
-        ukTouch:
-          UndoTouch(A, B);
-        ukTrash:
-          begin
-            T := FindTrashed(A, AStep.When);
-            if T = '' then
-              AErrors.Add(Name(A) + ' is no longer in the Trash.')
-            else
-              PutBack(T, A, True);
-          end;
-      else ;   // ukRename was handled above
-      end;
+            PutBack(T, A, True);
+        end;
+    else ;   // ukRename was handled above
     end;
-    if ToTrash.Count > 0 then
-    begin
-      if TrashPaths(ToTrash, Err) then
-        for I := 0 to ToTrash.Count - 1 do
-          Touched(ToTrash[I])
-      else
-        AErrors.Add('Could not move to Trash: ' + Err);
-    end;
-  finally
-    ToTrash.Free;
+  end;
+  if ToTrash.Count > 0 then
+  begin
+    if TrashPaths(ToTrash, Err) then
+      for I := 0 to ToTrash.Count - 1 do
+        Touched(ToTrash[I])
+    else
+      AErrors.Add('Could not move to Trash: ' + Err);
   end;
 end;
 

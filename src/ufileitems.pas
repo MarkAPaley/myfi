@@ -7,7 +7,7 @@ unit uFileItems;
 interface
 
 uses
-  Classes, SysUtils, DateUtils, contnrs, LazUTF8, uUtils, uPlatform, uSettings;
+  Classes, SysUtils, DateUtils, contnrs, LazUTF8, uOwned, uUtils, uPlatform, uSettings;
 
 type
   TFileItem = class
@@ -131,6 +131,7 @@ end;
 procedure LoadMimeGlobs;
 var
   SL: TStringList;
+  SLOwner: specialize TOwned<TStringList>;
   I, P1, P2: Integer;
   Line, Mime, Pat: string;
   Files: array[0..1] of string;
@@ -140,36 +141,32 @@ begin
   MimeGlobs := TFPStringHashTable.Create;
   Files[0] := '/usr/share/mime/globs2';
   Files[1] := CombinePath(HomeDir, '.local/share/mime/globs2');
-  SL := TStringList.Create;
-  try
-    for F := 0 to 1 do
+  SL := SLOwner.Own(TStringList.Create);
+  for F := 0 to 1 do
+  begin
+    if not FileExists(Files[F]) then Continue;
+    SL.LoadFromFile(Files[F]);
+    for I := 0 to SL.Count - 1 do
     begin
-      if not FileExists(Files[F]) then Continue;
-      SL.LoadFromFile(Files[F]);
-      for I := 0 to SL.Count - 1 do
+      Line := SL[I];
+      if (Line = '') or (Line[1] = '#') then Continue;
+      // weight:mime/type:*.ext[:flags]
+      P1 := Pos(':', Line);
+      if P1 = 0 then Continue;
+      P2 := Pos(':', Copy(Line, P1 + 1, MaxInt));
+      if P2 = 0 then Continue;
+      Mime := Copy(Line, P1 + 1, P2 - 1);
+      Pat := Copy(Line, P1 + P2 + 1, MaxInt);
+      if Pos(':', Pat) > 0 then
+        Pat := Copy(Pat, 1, Pos(':', Pat) - 1);
+      if (Copy(Pat, 1, 2) = '*.') and (Pos('*', Copy(Pat, 3, MaxInt)) = 0) and
+         (Pos('[', Pat) = 0) then
       begin
-        Line := SL[I];
-        if (Line = '') or (Line[1] = '#') then Continue;
-        // weight:mime/type:*.ext[:flags]
-        P1 := Pos(':', Line);
-        if P1 = 0 then Continue;
-        P2 := Pos(':', Copy(Line, P1 + 1, MaxInt));
-        if P2 = 0 then Continue;
-        Mime := Copy(Line, P1 + 1, P2 - 1);
-        Pat := Copy(Line, P1 + P2 + 1, MaxInt);
-        if Pos(':', Pat) > 0 then
-          Pat := Copy(Pat, 1, Pos(':', Pat) - 1);
-        if (Copy(Pat, 1, 2) = '*.') and (Pos('*', Copy(Pat, 3, MaxInt)) = 0) and
-           (Pos('[', Pat) = 0) then
-        begin
-          Pat := LowerCase(Copy(Pat, 3, MaxInt));
-          if MimeGlobs.Find(Pat) = nil then   // first entry has highest weight
-            MimeGlobs.Add(Pat, Mime);
-        end;
+        Pat := LowerCase(Copy(Pat, 3, MaxInt));
+        if MimeGlobs.Find(Pat) = nil then   // first entry has highest weight
+          MimeGlobs.Add(Pat, Mime);
       end;
     end;
-  finally
-    SL.Free;
   end;
   if MimeGlobs.Count = 0 then
     AddBuiltinMime;
@@ -428,52 +425,49 @@ end;
 function FindTrashed(const APath: string; ASince: TDateTime): string;
 var
   Infos: TStringList;
+  InfosOwner: specialize TOwned<TStringList>;
   D, Home, Uid, Origin, Best: string;
   SR: TSearchRec;
   I: Integer;
   When, BestWhen: TDateTime;
 begin
   Result := '';
-  Infos := TStringList.Create;
-  try
-    Home := GetEnvironmentVariable('XDG_DATA_HOME');
-    if Home = '' then Home := GetEnvironmentVariable('HOME') + '/.local/share';
-    Infos.Add(Home + '/Trash/info');
-    {$IFDEF UNIX}
-    Uid := IntToStr(FpGetuid);
-    {$ELSE}
-    Uid := '';
-    {$ENDIF}
-    // A drive's Trash sits at its top folder: try each folder above APath.
-    D := ExtractFileDir(ExcludeTrailingPathDelimiter(APath));
-    while (D <> '') and (D <> PathDelim) do
-    begin
-      if DirectoryExists(D + '/.Trash-' + Uid + '/info') then
-        Infos.Add(D + '/.Trash-' + Uid + '/info');
-      if DirectoryExists(D + '/.Trash/' + Uid + '/info') then
-        Infos.Add(D + '/.Trash/' + Uid + '/info');
-      D := ExtractFileDir(D);
-    end;
-    Best := '';
-    BestWhen := 0;
-    for I := 0 to Infos.Count - 1 do
-      if FindFirst(Infos[I] + '/*.trashinfo', faAnyFile, SR) = 0 then
-      try
-        repeat
-          if ReadTrashInfo(Infos[I], ChangeFileExt(SR.Name, ''), Origin, When) and
-             (Origin = APath) and (When >= ASince) and (When >= BestWhen) then
-          begin
-            Best := ExtractFileDir(Infos[I]) + '/files/' + ChangeFileExt(SR.Name, '');
-            BestWhen := When;
-          end;
-        until FindNext(SR) <> 0;
-      finally
-        FindClose(SR);
-      end;
-    if (Best <> '') and PathExistsL(Best) then Result := Best;
-  finally
-    Infos.Free;
+  Infos := InfosOwner.Own(TStringList.Create);
+  Home := GetEnvironmentVariable('XDG_DATA_HOME');
+  if Home = '' then Home := GetEnvironmentVariable('HOME') + '/.local/share';
+  Infos.Add(Home + '/Trash/info');
+  {$IFDEF UNIX}
+  Uid := IntToStr(FpGetuid);
+  {$ELSE}
+  Uid := '';
+  {$ENDIF}
+  // A drive's Trash sits at its top folder: try each folder above APath.
+  D := ExtractFileDir(ExcludeTrailingPathDelimiter(APath));
+  while (D <> '') and (D <> PathDelim) do
+  begin
+    if DirectoryExists(D + '/.Trash-' + Uid + '/info') then
+      Infos.Add(D + '/.Trash-' + Uid + '/info');
+    if DirectoryExists(D + '/.Trash/' + Uid + '/info') then
+      Infos.Add(D + '/.Trash/' + Uid + '/info');
+    D := ExtractFileDir(D);
   end;
+  Best := '';
+  BestWhen := 0;
+  for I := 0 to Infos.Count - 1 do
+    if FindFirst(Infos[I] + '/*.trashinfo', faAnyFile, SR) = 0 then
+    try
+      repeat
+        if ReadTrashInfo(Infos[I], ChangeFileExt(SR.Name, ''), Origin, When) and
+           (Origin = APath) and (When >= ASince) and (When >= BestWhen) then
+        begin
+          Best := ExtractFileDir(Infos[I]) + '/files/' + ChangeFileExt(SR.Name, '');
+          BestWhen := When;
+        end;
+      until FindNext(SR) <> 0;
+    finally
+      FindClose(SR);
+    end;
+  if (Best <> '') and PathExistsL(Best) then Result := Best;
 end;
 
 procedure ForgetTrashed(const APath: string);
@@ -617,34 +611,31 @@ function ReadTrashInfo(const AInfoDir, AName: string; out AOrigin: string;
   out ADate: TDateTime): Boolean;
 var
   F: TStringList;
+  FileOwner: specialize TOwned<TStringList>;
   J: Integer;
   Line: string;
 begin
   AOrigin := '';
   ADate := 0;
-  F := TStringList.Create;
+  F := FileOwner.Own(TStringList.Create);
   try
-    try
-      F.LoadFromFile(AInfoDir + PathDelim + AName + '.trashinfo');
-    except
-      Exit(False);
-    end;
-    for J := 0 to F.Count - 1 do
-    begin
-      Line := F[J];
-      if Copy(Line, 1, 5) = 'Path=' then
-      begin
-        AOrigin := URIDecode(Copy(Line, 6, MaxInt));
-        if (AOrigin <> '') and (AOrigin[1] <> '/') then
-          AOrigin := IncludeTrailingPathDelimiter(TrashTopDir(AInfoDir)) + AOrigin;
-      end
-      else if Copy(Line, 1, 13) = 'DeletionDate=' then
-        ParseTrashDate(Copy(Line, 14, MaxInt), ADate);
-    end;
-    Result := AOrigin <> '';
-  finally
-    F.Free;
+    F.LoadFromFile(AInfoDir + PathDelim + AName + '.trashinfo');
+  except
+    Exit(False);
   end;
+  for J := 0 to F.Count - 1 do
+  begin
+    Line := F[J];
+    if Copy(Line, 1, 5) = 'Path=' then
+    begin
+      AOrigin := URIDecode(Copy(Line, 6, MaxInt));
+      if (AOrigin <> '') and (AOrigin[1] <> '/') then
+        AOrigin := IncludeTrailingPathDelimiter(TrashTopDir(AInfoDir)) + AOrigin;
+    end
+    else if Copy(Line, 1, 13) = 'DeletionDate=' then
+      ParseTrashDate(Copy(Line, 14, MaxInt), ADate);
+  end;
+  Result := AOrigin <> '';
 end;
 
 finalization

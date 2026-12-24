@@ -15,7 +15,7 @@ interface
 {$IFDEF UNIX}
 uses
   LCLType, Classes, SysUtils, Math, Forms, Controls, StdCtrls, Dialogs, Buttons, LazUTF8,
-  BaseUnix, uUtils, uFileItems, uDialogs;
+  BaseUnix, uOwned, uUtils, uFileItems, uDialogs;
 
 { "Allow launching", as Nautilus has it: execute permission for whoever may
   read the file. LaunchCandidate says whether a file looks like a program
@@ -104,26 +104,23 @@ end;
 function DesktopName(const AFile, AFallback: string): string;
 var
   F: TStringList;
+  FileOwner: specialize TOwned<TStringList>;
   I: Integer;
   InEntry: Boolean;
 begin
   Result := AFallback;
-  F := TStringList.Create;
+  F := FileOwner.Own(TStringList.Create);
   try
-    try
-      F.LoadFromFile(AFile);
-    except
-      Exit;
-    end;
-    InEntry := False;
-    for I := 0 to F.Count - 1 do
-      if Copy(F[I], 1, 1) = '[' then
-        InEntry := Trim(F[I]) = '[Desktop Entry]'
-      else if InEntry and (Copy(F[I], 1, 5) = 'Name=') then
-        Exit(Trim(Copy(F[I], 6, MaxInt)));
-  finally
-    F.Free;
+    F.LoadFromFile(AFile);
+  except
+    Exit;
   end;
+  InEntry := False;
+  for I := 0 to F.Count - 1 do
+    if Copy(F[I], 1, 1) = '[' then
+      InEntry := Trim(F[I]) = '[Desktop Entry]'
+    else if InEntry and (Copy(F[I], 1, 5) = 'Name=') then
+      Exit(Trim(Copy(F[I], 6, MaxInt)));
 end;
 
 
@@ -167,6 +164,7 @@ procedure EditMimeList(L: TStrings; const ASection, AMime, AId: string; AAdd: Bo
 var
   I, Sec, Key, Last: Integer;
   Ids: TStringList;
+  IdsOwner: specialize TOwned<TStringList>;
   S: string;
 begin
   Sec := -1;
@@ -202,25 +200,21 @@ begin
     if AAdd then L.Insert(Last + 1, AMime + '=' + AId + ';');
     Exit;
   end;
-  Ids := TStringList.Create;
-  try
-    Ids.Delimiter := ';';
-    Ids.StrictDelimiter := True;
-    Ids.DelimitedText := Copy(Trim(L[Key]), Length(AMime) + 2, MaxInt);
-    for I := Ids.Count - 1 downto 0 do
-      if (Trim(Ids[I]) = '') or (Trim(Ids[I]) = AId) then Ids.Delete(I);
-    // Added at the front: the newest choice comes first after the default.
-    if AAdd then Ids.Insert(0, AId);
-    if Ids.Count = 0 then
-      L.Delete(Key)
-    else
-    begin
-      S := '';
-      for I := 0 to Ids.Count - 1 do S := S + Trim(Ids[I]) + ';';
-      L[Key] := AMime + '=' + S;
-    end;
-  finally
-    Ids.Free;
+  Ids := IdsOwner.Own(TStringList.Create);
+  Ids.Delimiter := ';';
+  Ids.StrictDelimiter := True;
+  Ids.DelimitedText := Copy(Trim(L[Key]), Length(AMime) + 2, MaxInt);
+  for I := Ids.Count - 1 downto 0 do
+    if (Trim(Ids[I]) = '') or (Trim(Ids[I]) = AId) then Ids.Delete(I);
+  // Added at the front: the newest choice comes first after the default.
+  if AAdd then Ids.Insert(0, AId);
+  if Ids.Count = 0 then
+    L.Delete(Key)
+  else
+  begin
+    S := '';
+    for I := 0 to Ids.Count - 1 do S := S + Trim(Ids[I]) + ';';
+    L[Key] := AMime + '=' + S;
   end;
 end;
 
@@ -230,25 +224,22 @@ end;
 function SetOpenWithListed(const AMime, AId: string; AAdd: Boolean; out AError: string): Boolean;
 var
   L: TStringList;
+  LOwner: specialize TOwned<TStringList>;
   F: string;
 begin
   Result := False;
   AError := '';
   F := MimeAppsListPath;
-  L := TStringList.Create;
+  L := LOwner.Own(TStringList.Create);
   try
-    try
-      if FileExists(F) then L.LoadFromFile(F);
-      EditMimeList(L, 'Added Associations', AMime, AId, AAdd);
-      EditMimeList(L, 'Removed Associations', AMime, AId, not AAdd);
-      ForceDirectories(ExtractFileDir(F));
-      L.SaveToFile(F);
-      Result := True;
-    except
-      on E: Exception do AError := E.Message;
-    end;
-  finally
-    L.Free;
+    if FileExists(F) then L.LoadFromFile(F);
+    EditMimeList(L, 'Added Associations', AMime, AId, AAdd);
+    EditMimeList(L, 'Removed Associations', AMime, AId, not AAdd);
+    ForceDirectories(ExtractFileDir(F));
+    L.SaveToFile(F);
+    Result := True;
+  except
+    on E: Exception do AError := E.Message;
   end;
 end;
 
@@ -259,6 +250,7 @@ function DesktopIdForProgram(const AExe: string; out AError: string): string;
 var
   Dir, Base, Id, Quoted: string;
   L: TStringList;
+  LOwner: specialize TOwned<TStringList>;
   I: Integer;
   C: Char;
 begin
@@ -286,24 +278,20 @@ begin
     else Quoted := Quoted + C;
   end;
   Dir := UserApplicationsDir;
-  L := TStringList.Create;
+  L := LOwner.Own(TStringList.Create);
+  L.Add('[Desktop Entry]');
+  L.Add('Type=Application');
+  L.Add('Name=' + Base);
+  L.Add('Comment=Added by myfi for Open With');
+  L.Add('Exec="' + Quoted + '" %f');
+  L.Add('Terminal=false');
+  L.Add('NoDisplay=true');
   try
-    L.Add('[Desktop Entry]');
-    L.Add('Type=Application');
-    L.Add('Name=' + Base);
-    L.Add('Comment=Added by myfi for Open With');
-    L.Add('Exec="' + Quoted + '" %f');
-    L.Add('Terminal=false');
-    L.Add('NoDisplay=true');
-    try
-      ForceDirectories(Dir);
-      L.SaveToFile(Dir + Id);
-      Result := Id;
-    except
-      on E: Exception do AError := E.Message;
-    end;
-  finally
-    L.Free;
+    ForceDirectories(Dir);
+    L.SaveToFile(Dir + Id);
+    Result := Id;
+  except
+    on E: Exception do AError := E.Message;
   end;
 end;
 
@@ -339,6 +327,7 @@ end;
 function ReadAppEntry(const AFile: string; out AName: string): Boolean;
 var
   F: TStringList;
+  FileOwner: specialize TOwned<TStringList>;
   I: Integer;
   InEntry, HasExec: Boolean;
   S: string;
@@ -346,39 +335,36 @@ begin
   Result := False;
   AName := '';
   HasExec := False;
-  F := TStringList.Create;
+  F := FileOwner.Own(TStringList.Create);
   try
-    try
-      F.LoadFromFile(AFile);
-    except
-      Exit;
-    end;
-    InEntry := False;
-    for I := 0 to F.Count - 1 do
-    begin
-      S := Trim(F[I]);
-      if Copy(S, 1, 1) = '[' then
-      begin
-        if InEntry then Break;
-        InEntry := S = '[Desktop Entry]';
-      end
-      else if InEntry then
-      begin
-        if Copy(S, 1, 5) = 'Name=' then AName := Copy(S, 6, MaxInt)
-        else if Copy(S, 1, 5) = 'Exec=' then HasExec := True
-        else if (S = 'NoDisplay=true') or (S = 'Hidden=true') then Exit
-        else if (Copy(S, 1, 5) = 'Type=') and (S <> 'Type=Application') then Exit;
-      end;
-    end;
-    Result := HasExec and (AName <> '');
-  finally
-    F.Free;
+    F.LoadFromFile(AFile);
+  except
+    Exit;
   end;
+  InEntry := False;
+  for I := 0 to F.Count - 1 do
+  begin
+    S := Trim(F[I]);
+    if Copy(S, 1, 1) = '[' then
+    begin
+      if InEntry then Break;
+      InEntry := S = '[Desktop Entry]';
+    end
+    else if InEntry then
+    begin
+      if Copy(S, 1, 5) = 'Name=' then AName := Copy(S, 6, MaxInt)
+      else if Copy(S, 1, 5) = 'Exec=' then HasExec := True
+      else if (S = 'NoDisplay=true') or (S = 'Hidden=true') then Exit
+      else if (Copy(S, 1, 5) = 'Type=') and (S <> 'Type=Application') then Exit;
+    end;
+  end;
+  Result := HasExec and (AName <> '');
 end;
 
 procedure TAppPicker.Load;
 var
   Dirs, Seen: TStringList;
+  DirsOwner, SeenOwner: specialize TOwned<TStringList>;
   I: Integer;
 
   procedure Scan(const ADir, APrefix: string);
@@ -413,17 +399,12 @@ var
   end;
 
 begin
-  Dirs := TStringList.Create;
-  Seen := TStringList.Create;
-  try
-    Seen.Sorted := True;
-    ApplicationDirs(Dirs);
-    for I := 0 to Dirs.Count - 1 do
-      Scan(Dirs[I], '');
-  finally
-    Seen.Free;
-    Dirs.Free;
-  end;
+  Dirs := DirsOwner.Own(TStringList.Create);
+  Seen := SeenOwner.Own(TStringList.Create);
+  Seen.Sorted := True;
+  ApplicationDirs(Dirs);
+  for I := 0 to Dirs.Count - 1 do
+    Scan(Dirs[I], '');
   Apps.Sort(@CompareApps);
 end;
 
@@ -452,32 +433,29 @@ end;
 procedure TAppPicker.BrowseClick(Sender: TObject);
 var
   D: TOpenDialog;
+  DOwner: specialize TOwned<TOpenDialog>;
   Id, Err: string;
 begin
-  D := TOpenDialog.Create(Form);
-  try
-    D.Title := 'Choose a program';
-    D.Options := D.Options + [ofFileMustExist];
-    if not D.Execute then Exit;
-    if FpAccess(D.FileName, X_OK) <> 0 then
-    begin
-      MessageDlg(ExtractFileName(D.FileName) + ' is not allowed to run as a program. ' +
-        'Allow it first (right-click it, Allow launching), then add it again.',
-        mtWarning, [mbOK], 0);
-      Exit;
-    end;
-    Id := DesktopIdForProgram(D.FileName, Err);
-    if Id = '' then
-    begin
-      MessageDlg('Could not add ' + ExtractFileName(D.FileName) + ': ' + Err, mtError, [mbOK], 0);
-      Exit;
-    end;
-    ChosenId := Id;
-    ChosenName := DesktopName(FindDesktopFile(Id), Id);
-    Form.ModalResult := mrOK;
-  finally
-    D.Free;
+  D := DOwner.Own(TOpenDialog.Create(Form));
+  D.Title := 'Choose a program';
+  D.Options := D.Options + [ofFileMustExist];
+  if not D.Execute then Exit;
+  if FpAccess(D.FileName, X_OK) <> 0 then
+  begin
+    MessageDlg(ExtractFileName(D.FileName) + ' is not allowed to run as a program. ' +
+      'Allow it first (right-click it, Allow launching), then add it again.',
+      mtWarning, [mbOK], 0);
+    Exit;
   end;
+  Id := DesktopIdForProgram(D.FileName, Err);
+  if Id = '' then
+  begin
+    MessageDlg('Could not add ' + ExtractFileName(D.FileName) + ': ' + Err, mtError, [mbOK], 0);
+    Exit;
+  end;
+  ChosenId := Id;
+  ChosenName := DesktopName(FindDesktopFile(Id), Id);
+  Form.ModalResult := mrOK;
 end;
 
 procedure TAppPicker.ListDblClick(Sender: TObject);
@@ -596,25 +574,22 @@ end;
 function FindDesktopFile(const AId: string): string;
 var
   Dirs: TStringList;
+  DirsOwner: specialize TOwned<TStringList>;
   Sub: string;
   I, P: Integer;
 begin
   Result := '';
-  Dirs := TStringList.Create;
-  try
-    ApplicationDirs(Dirs);
-    P := Pos('-', AId);
-    if P > 0 then
-      Sub := Copy(AId, 1, P - 1) + '/' + Copy(AId, P + 1, MaxInt)
-    else
-      Sub := '';
-    for I := 0 to Dirs.Count - 1 do
-    begin
-      if FileExists(Dirs[I] + AId) then Exit(Dirs[I] + AId);
-      if (Sub <> '') and FileExists(Dirs[I] + Sub) then Exit(Dirs[I] + Sub);
-    end;
-  finally
-    Dirs.Free;
+  Dirs := DirsOwner.Own(TStringList.Create);
+  ApplicationDirs(Dirs);
+  P := Pos('-', AId);
+  if P > 0 then
+    Sub := Copy(AId, 1, P - 1) + '/' + Copy(AId, P + 1, MaxInt)
+  else
+    Sub := '';
+  for I := 0 to Dirs.Count - 1 do
+  begin
+    if FileExists(Dirs[I] + AId) then Exit(Dirs[I] + AId);
+    if (Sub <> '') and FileExists(Dirs[I] + Sub) then Exit(Dirs[I] + Sub);
   end;
 end;
 
@@ -645,6 +620,7 @@ procedure ListOpenWithApps(const APath: string; out AMime, ADefault: string;
 var
   Output, Id, F: string;
   Lines: TStringList;
+  LinesOwner: specialize TOwned<TStringList>;
   I: Integer;
 begin
   AIds.Clear;
@@ -655,26 +631,22 @@ begin
   if AMime = '' then Exit;
   if RunCapture('xdg-mime', ['query', 'default', AMime], Output, False) = 0 then
     ADefault := Trim(Output);
-  Lines := TStringList.Create;
-  try
-    // Indented lines are desktop ids: the registered list, then the
-    // recommended one (the headings are translated, so they are skipped).
-    if RunCapture('gio', ['mime', AMime], Output, False) = 0 then
-      Lines.Text := Output;
-    if ADefault <> '' then Lines.Insert(0, #9 + ADefault);
-    for I := 0 to Lines.Count - 1 do
-    begin
-      if (Lines[I] = '') or not (Lines[I][1] in [#9, ' ']) then Continue;
-      Id := Trim(Lines[I]);
-      if (Id = '') or (AIds.IndexOf(Id) >= 0) then Continue;
-      F := FindDesktopFile(Id);
-      if F = '' then Continue;
-      AIds.Add(Id);
-      AFiles.Add(F);
-      ANames.Add(DesktopName(F, Id));
-    end;
-  finally
-    Lines.Free;
+  Lines := LinesOwner.Own(TStringList.Create);
+  // Indented lines are desktop ids: the registered list, then the
+  // recommended one (the headings are translated, so they are skipped).
+  if RunCapture('gio', ['mime', AMime], Output, False) = 0 then
+    Lines.Text := Output;
+  if ADefault <> '' then Lines.Insert(0, #9 + ADefault);
+  for I := 0 to Lines.Count - 1 do
+  begin
+    if (Lines[I] = '') or not (Lines[I][1] in [#9, ' ']) then Continue;
+    Id := Trim(Lines[I]);
+    if (Id = '') or (AIds.IndexOf(Id) >= 0) then Continue;
+    F := FindDesktopFile(Id);
+    if F = '' then Continue;
+    AIds.Add(Id);
+    AFiles.Add(F);
+    ANames.Add(DesktopName(F, Id));
   end;
 end;
 

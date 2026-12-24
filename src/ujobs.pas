@@ -16,7 +16,7 @@ unit uJobs;
 interface
 
 uses
-  Classes, SysUtils, SyncObjs, Process, uUtils, uPlatform, uHash, uSettings;
+  Classes, SysUtils, SyncObjs, Process, uOwned, uUtils, uPlatform, uHash, uSettings;
 
 type
   TJobState = (jsQueued, jsRunning, jsDone, jsFailed, jsCancelled);
@@ -213,13 +213,11 @@ begin
 end;
 
 procedure TJob.AddError(const AMsg: string);
+var
+  Lock: TLockGuard;
 begin
-  FLock.Enter;
-  try
-    Errors.Add(AMsg);
-  finally
-    FLock.Leave;
-  end;
+  Lock.Enter(FLock);
+  Errors.Add(AMsg);
 end;
 
 function TJob.AskConflict(const ADest: string; out AAll: Boolean): TConflictChoice;
@@ -255,14 +253,12 @@ begin
 end;
 
 function TJob.GetDetail: string;
+var
+  Lock: TLockGuard;
 begin
-  FLock.Enter;
-  try
-    Result := FDetail;
-    UniqueString(Result);
-  finally
-    FLock.Leave;
-  end;
+  Lock.Enter(FLock);
+  Result := FDetail;
+  UniqueString(Result);
 end;
 
 function TJob.ProgressText: string;
@@ -274,14 +270,12 @@ begin
 end;
 
 procedure TJob.SetDetail(const AValue: string);
+var
+  Lock: TLockGuard;
 begin
-  FLock.Enter;
-  try
-    FDetail := AValue;
-    UniqueString(FDetail);
-  finally
-    FLock.Leave;
-  end;
+  Lock.Enter(FLock);
+  FDetail := AValue;
+  UniqueString(FDetail);
 end;
 
 function TJob.WaitIfPaused: Boolean;
@@ -919,35 +913,33 @@ end;
 function TProcessJob.ErrorFromOutput(const AOut: string): string;
 var
   SL: TStringList;
+  SLOwner: specialize TOwned<TStringList>;
   I: Integer;
   L: string;
 begin
   // Keep the lines 7z or tar mark as errors; drop banner and progress noise.
   Result := '';
-  SL := TStringList.Create;
-  try
-    SL.Text := StringReplace(AOut, #8, '', [rfReplaceAll]);
-    for I := 0 to SL.Count - 1 do
+  SL := SLOwner.Own(TStringList.Create);
+  SL.Text := StringReplace(AOut, #8, '', [rfReplaceAll]);
+  for I := 0 to SL.Count - 1 do
+  begin
+    L := Trim(SL[I]);
+    if (Pos('ERROR', UpperCase(L)) > 0) or (Pos('Can not', L) > 0) or
+       (Pos('Cannot', L) > 0) or (Pos('Wrong password', L) > 0) or
+       (Pos('tar:', L) = 1) then
     begin
-      L := Trim(SL[I]);
-      if (Pos('ERROR', UpperCase(L)) > 0) or (Pos('Can not', L) > 0) or
-         (Pos('Cannot', L) > 0) or (Pos('Wrong password', L) > 0) or
-         (Pos('tar:', L) = 1) then
-      begin
-        if Result <> '' then Result := Result + LineEnding;
-        Result := Result + L;
-      end;
+      if Result <> '' then Result := Result + LineEnding;
+      Result := Result + L;
     end;
-    if Result = '' then
-      Result := Format('%s exited with code %d.', [ExtractFileName(Exe), ExitCode]);
-  finally
-    SL.Free;
   end;
+  if Result = '' then
+    Result := Format('%s exited with code %d.', [ExtractFileName(Exe), ExitCode]);
 end;
 
 procedure TProcessJob.Run;
 var
   P: TProcess;
+  POwner: specialize TOwned<TProcess>;
   Buf: array[0..4095] of Char;
   N, I, J, Pct: Integer;
   Acc: string;
@@ -956,72 +948,68 @@ begin
   State := jsRunning;
   Acc := '';
   Stopped := False;
-  P := TProcess.Create(nil);
-  try
-    P.Executable := Exe;
-    if FindExe(Exe) <> '' then P.Executable := FindExe(Exe);
-    P.Parameters.Assign(Args);
-    if WorkDir <> '' then P.CurrentDirectory := WorkDir;
-    P.Options := [poUsePipes, poStderrToOutPut {$IFDEF WINDOWS}, poNoConsole{$ENDIF}];
-    P.Execute;
-    P.CloseInput;       // 7z then fails cleanly instead of waiting for a password
-    repeat
-      if CancelRequested and not Stopped then
-      begin
-        P.Terminate(1);
-        Stopped := True;
-      end;
-      if Paused and not Stopped then
-      begin
-        PauseProcess(P);
-        while Paused and not CancelRequested do Sleep(100);
-        ResumeProcess(P);
-      end;
-      N := 0;
-      if P.Output.NumBytesAvailable > 0 then
-      begin
-        N := P.Output.Read(Buf, SizeOf(Buf));
-        if N > 0 then
-        begin
-          SetString(Acc, PChar(@Buf[0]), N);
-          Output := Output + Acc;
-          // newest "NN%" in the chunk
-          for I := Length(Acc) downto 1 do
-            if Acc[I] = '%' then
-            begin
-              J := I - 1;
-              while (J >= 1) and (Acc[J] in ['0'..'9']) do Dec(J);
-              if (J < I - 1) and TryStrToInt(Copy(Acc, J + 1, I - J - 1), Pct) then
-              begin
-                Done := Pct;
-                Break;
-              end;
-            end;
-        end;
-      end
-      else if P.Running then
-        Sleep(50);
-    until (N = 0) and not P.Running;
-    repeat
+  P := POwner.Own(TProcess.Create(nil));
+  P.Executable := Exe;
+  if FindExe(Exe) <> '' then P.Executable := FindExe(Exe);
+  P.Parameters.Assign(Args);
+  if WorkDir <> '' then P.CurrentDirectory := WorkDir;
+  P.Options := [poUsePipes, poStderrToOutPut {$IFDEF WINDOWS}, poNoConsole{$ENDIF}];
+  P.Execute;
+  P.CloseInput;       // 7z then fails cleanly instead of waiting for a password
+  repeat
+    if CancelRequested and not Stopped then
+    begin
+      P.Terminate(1);
+      Stopped := True;
+    end;
+    if Paused and not Stopped then
+    begin
+      PauseProcess(P);
+      while Paused and not CancelRequested do Sleep(100);
+      ResumeProcess(P);
+    end;
+    N := 0;
+    if P.Output.NumBytesAvailable > 0 then
+    begin
       N := P.Output.Read(Buf, SizeOf(Buf));
       if N > 0 then
       begin
         SetString(Acc, PChar(@Buf[0]), N);
         Output := Output + Acc;
+        // newest "NN%" in the chunk
+        for I := Length(Acc) downto 1 do
+          if Acc[I] = '%' then
+          begin
+            J := I - 1;
+            while (J >= 1) and (Acc[J] in ['0'..'9']) do Dec(J);
+            if (J < I - 1) and TryStrToInt(Copy(Acc, J + 1, I - J - 1), Pct) then
+            begin
+              Done := Pct;
+              Break;
+            end;
+          end;
       end;
-    until N <= 0;
-    P.WaitOnExit;
-    ExitCode := P.ExitStatus;
-    if CancelRequested then Exit;
-    if ExitCode <> 0 then
-    begin
-      AddError(ErrorFromOutput(Output));
     end
-    else
-      Done := 100;
-  finally
-    P.Free;
-  end;
+    else if P.Running then
+      Sleep(50);
+  until (N = 0) and not P.Running;
+  repeat
+    N := P.Output.Read(Buf, SizeOf(Buf));
+    if N > 0 then
+    begin
+      SetString(Acc, PChar(@Buf[0]), N);
+      Output := Output + Acc;
+    end;
+  until N <= 0;
+  P.WaitOnExit;
+  ExitCode := P.ExitStatus;
+  if CancelRequested then Exit;
+  if ExitCode <> 0 then
+  begin
+    AddError(ErrorFromOutput(Output));
+  end
+  else
+    Done := 100;
 end;
 
 destructor TProcessJob.Destroy;

@@ -21,7 +21,7 @@ unit uScripts;
 interface
 
 uses
-  Classes, SysUtils, Process, uUtils, uPlatform;
+  Classes, SysUtils, Process, uOwned, uUtils, uPlatform;
 
 { myfi's own scripts folder (it may not exist yet). }
 function MyfiScriptsDir(const AConfigDir: string): string;
@@ -72,32 +72,28 @@ var
   Err, Full: string;
   Info: TFileInfo;
   Dirs, Scripts: TStringList;
+  DirsOwner, ScriptsOwner: specialize TOwned<TStringList>;
   I: Integer;
 begin
   if not ReadDirEntries(ADir, Entries, Err) then Exit;
-  Dirs := TStringList.Create;
-  Scripts := TStringList.Create;
-  try
-    for I := 0 to High(Entries) do
-    begin
-      if (Entries[I].Name = '') or (Entries[I].Name[1] = '.') or Entries[I].Failed then
-        Continue;
-      Full := CombinePath(ADir, Entries[I].Name);
-      Info := Entries[I].Info;
-      if Info.IsLink and not FileInfo(Full, Info) then Continue;   // broken link
-      if Info.IsDir then
-        Dirs.Add(Full)
-      else if IsScript(Full, Info) then
-        Scripts.Add(Full);
-    end;
-    Dirs.CustomSort(@CompareNames);
-    Scripts.CustomSort(@CompareNames);
-    ADirs.AddStrings(Dirs);
-    AScripts.AddStrings(Scripts);
-  finally
-    Scripts.Free;
-    Dirs.Free;
+  Dirs := DirsOwner.Own(TStringList.Create);
+  Scripts := ScriptsOwner.Own(TStringList.Create);
+  for I := 0 to High(Entries) do
+  begin
+    if (Entries[I].Name = '') or (Entries[I].Name[1] = '.') or Entries[I].Failed then
+      Continue;
+    Full := CombinePath(ADir, Entries[I].Name);
+    Info := Entries[I].Info;
+    if Info.IsLink and not FileInfo(Full, Info) then Continue;   // broken link
+    if Info.IsDir then
+      Dirs.Add(Full)
+    else if IsScript(Full, Info) then
+      Scripts.Add(Full);
   end;
+  Dirs.CustomSort(@CompareNames);
+  Scripts.CustomSort(@CompareNames);
+  ADirs.AddStrings(Dirs);
+  AScripts.AddStrings(Scripts);
 end;
 
 function MyfiScriptsDir(const AConfigDir: string): string;

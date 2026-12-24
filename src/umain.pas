@@ -16,7 +16,7 @@ interface
 uses
   Classes, SysUtils, Types, Math, Forms, Controls, Graphics, StdCtrls, ExtCtrls,
   Buttons, Menus, Dialogs, Grids, LCLType, LCLIntf, LCLProc, Clipbrd, LazUTF8, StrUtils,
-  uUtils, uPlatform, uSettings, uFileItems, uFilePane, uJobs, uBookmarks, uEmptyDirs,
+  uOwned, uUtils, uPlatform, uSettings, uFileItems, uFilePane, uJobs, uBookmarks, uEmptyDirs,
   uDialogs, uArchive, uProperties, uOpenWith, uFontDialog, uDesktopShortcut, uDragOut, uUndo, uBatchRename, uFind, uChecksum,
   uMenuItems, uWait, uScripts, uEditMenuFix, uSidebar, Process, base64;
 
@@ -390,25 +390,19 @@ end;
 procedure TMainForm.ActClipCopy(Sender: TObject);
 var
   Paths: TStringList;
+  PathsOwner: specialize TOwned<TStringList>;
 begin
-  Paths := TargetPaths;
-  try
-    if Paths.Count > 0 then SetClipboardPaths(Paths, False);
-  finally
-    Paths.Free;
-  end;
+  Paths := PathsOwner.Own(TargetPaths);
+  if Paths.Count > 0 then SetClipboardPaths(Paths, False);
 end;
 
 procedure TMainForm.ActClipCut(Sender: TObject);
 var
   Paths: TStringList;
+  PathsOwner: specialize TOwned<TStringList>;
 begin
-  Paths := TargetPaths;
-  try
-    if Paths.Count > 0 then SetClipboardPaths(Paths, True);
-  finally
-    Paths.Free;
-  end;
+  Paths := PathsOwner.Own(TargetPaths);
+  if Paths.Count > 0 then SetClipboardPaths(Paths, True);
 end;
 
 procedure TMainForm.ActCloseTab(Sender: TObject);
@@ -442,6 +436,7 @@ end;
 procedure TMainForm.ActCopyPath(Sender: TObject);
 var
   Paths, Lines: TStringList;
+  PathsOwner, LinesOwner: specialize TOwned<TStringList>;
   Mode, I: Integer;
   S, Base: string;
 begin
@@ -453,29 +448,24 @@ begin
     Clipboard.AsText := FCtxPane.Dir;
     Exit;
   end;
-  Paths := TargetPaths;
-  Lines := TStringList.Create;
-  try
-    Base := IncludeTrailingPathDelimiter(OtherPane.Dir);
-    for I := 0 to Paths.Count - 1 do
-    begin
-      case Mode of
-        1: S := ExtractFilePath(ExpandFileName(Paths[I]));
-        2: S := ExtractRelativePath(Base, ExpandFileName(Paths[I]));
-        3: S := ExtractFileName(ExcludeTrailingPathDelimiter(Paths[I]));
-      else
-        S := ExpandFileName(Paths[I]);
-      end;
-      // Every selected item shares one folder: list it once.
-      if (Mode <> 1) or (Lines.IndexOf(S) < 0) then
-        Lines.Add(S);
+  Paths := PathsOwner.Own(TargetPaths);
+  Lines := LinesOwner.Own(TStringList.Create);
+  Base := IncludeTrailingPathDelimiter(OtherPane.Dir);
+  for I := 0 to Paths.Count - 1 do
+  begin
+    case Mode of
+      1: S := ExtractFilePath(ExpandFileName(Paths[I]));
+      2: S := ExtractRelativePath(Base, ExpandFileName(Paths[I]));
+      3: S := ExtractFileName(ExcludeTrailingPathDelimiter(Paths[I]));
+    else
+      S := ExpandFileName(Paths[I]);
     end;
-    Lines.LineBreak := #10;
-    Clipboard.AsText := TrimRight(Lines.Text);
-  finally
-    Lines.Free;
-    Paths.Free;
+    // Every selected item shares one folder: list it once.
+    if (Mode <> 1) or (Lines.IndexOf(S) < 0) then
+      Lines.Add(S);
   end;
+  Lines.LineBreak := #10;
+  Clipboard.AsText := TrimRight(Lines.Text);
 end;
 
 procedure TMainForm.ActCustom(Sender: TObject);
@@ -486,23 +476,20 @@ end;
 procedure TMainForm.ActDelete(Sender: TObject);
 var
   Paths: TStringList;
+  PathsOwner: specialize TOwned<TStringList>;
   J: TDeleteJob;
 begin
   if FCtxPane = nil then FCtxPane := ActivePane;
-  Paths := TargetPaths;
-  try
-    if Paths.Count = 0 then Exit;
-    if not ConfirmDelete(Paths) then Exit;
-    J := TDeleteJob.Create;
-    J.Paths.Assign(Paths);
-    J.Title := Format('Delete %d item(s)', [Paths.Count]);
-    J.DevKey := StatDev(FCtxPane.Dir);
-    J.ResultDir := FCtxPane.Dir;
-    J.OnFinished := @JobFinished;
-    Jobs.Add(J);
-  finally
-    Paths.Free;
-  end;
+  Paths := PathsOwner.Own(TargetPaths);
+  if Paths.Count = 0 then Exit;
+  if not ConfirmDelete(Paths) then Exit;
+  J := TDeleteJob.Create;
+  J.Paths.Assign(Paths);
+  J.Title := Format('Delete %d item(s)', [Paths.Count]);
+  J.DevKey := StatDev(FCtxPane.Dir);
+  J.ResultDir := FCtxPane.Dir;
+  J.OnFinished := @JobFinished;
+  Jobs.Add(J);
 end;
 
 procedure TMainForm.ActExtractFolder(Sender: TObject);
@@ -706,17 +693,14 @@ end;
 procedure TMainForm.ActPaste(Sender: TObject);
 var
   Paths: TStringList;
+  PathsOwner: specialize TOwned<TStringList>;
   Cut: Boolean;
 begin
   if FCtxPane = nil then FCtxPane := ActivePane;
-  Paths := TStringList.Create;
-  try
-    if not GetClipboardPaths(Paths, Cut) then Exit;
-    QueueCopy(Paths, FCtxPane.Dir, Cut);
-    if Cut then Clipboard.Clear;
-  finally
-    Paths.Free;
-  end;
+  Paths := PathsOwner.Own(TStringList.Create);
+  if not GetClipboardPaths(Paths, Cut) then Exit;
+  QueueCopy(Paths, FCtxPane.Dir, Cut);
+  if Cut then Clipboard.Clear;
 end;
 
 procedure TMainForm.ActProperties(Sender: TObject);
@@ -755,23 +739,19 @@ procedure TMainForm.AddOpenWithMenu(const APath: string);
 var
   Sub: TMenuItem;
   Ids, Names: TStringList;
+  IdsOwner, NamesOwner: specialize TOwned<TStringList>;
   Mime, Def: string;
   I: Integer;
 begin
   Sub := AddItem(FCtxMenu.Items, 'Open With', nil);
-  Ids := TStringList.Create;
-  Names := TStringList.Create;
-  try
-    ListOpenWithApps(APath, Mime, Def, Ids, FCtxApps, Names);
-    for I := 0 to Names.Count - 1 do
-      if Ids[I] = Def then
-        AddItem(Sub, Names[I] + '  (default)', @ActOpenWithApp, '', I)
-      else
-        AddItem(Sub, Names[I], @ActOpenWithApp, '', I);
-  finally
-    Ids.Free;
-    Names.Free;
-  end;
+  Ids := IdsOwner.Own(TStringList.Create);
+  Names := NamesOwner.Own(TStringList.Create);
+  ListOpenWithApps(APath, Mime, Def, Ids, FCtxApps, Names);
+  for I := 0 to Names.Count - 1 do
+    if Ids[I] = Def then
+      AddItem(Sub, Names[I] + '  (default)', @ActOpenWithApp, '', I)
+    else
+      AddItem(Sub, Names[I], @ActOpenWithApp, '', I);
   if FCtxApps.Count > 0 then AddSeparator(Sub);
   AddItem(Sub, 'Other application / set default…', @ActOpenWithOther);
 end;
@@ -829,57 +809,55 @@ end;
 procedure TMainForm.ActRestore(Sender: TObject);
 var
   Items: TList;
+  ItemsOwner: specialize TOwned<TList>;
   It: TFileItem;
   Src, Dst, LastDst: string;
   Errs: TStringList;
+  ErrsOwner: specialize TOwned<TStringList>;
   I, Done: Integer;
 begin
   if FCtxPane = nil then FCtxPane := ActivePane;
   if not FCtxPane.InTrash then Exit;
-  Items := FCtxPane.SelectedItems;
-  Errs := TStringList.Create;
+  Items := ItemsOwner.Own(FCtxPane.SelectedItems);
+  Errs := ErrsOwner.Own(TStringList.Create);
   Done := 0;
   LastDst := '';
-  try
-    for I := 0 to Items.Count - 1 do
+  for I := 0 to Items.Count - 1 do
+  begin
+    It := TFileItem(Items[I]);
+    Src := FCtxPane.PathOf(It);
+    Dst := It.TrashOrigin;
+    if Dst = '' then
     begin
-      It := TFileItem(Items[I]);
-      Src := FCtxPane.PathOf(It);
-      Dst := It.TrashOrigin;
-      if Dst = '' then
-      begin
-        Errs.Add(It.Name + ': its original location is not recorded.');
-        Continue;
-      end;
-      if PathExistsL(Dst) then
-        case MessageDlg(Format('Something named "%s" is already back in %s.' + LineEnding +
-            LineEnding + 'Restore this one beside it as "%s"?',
-            [ExtractFileName(Dst), ExtractFileDir(Dst),
-             ExtractFileName(RestoredName(Dst, It.IsDir))]),
-            mtConfirmation, [mbYes, mbNo, mbCancel], 0) of
-          mrYes: Dst := RestoredName(Dst, It.IsDir);
-          mrNo: Continue;
-        else
-          Break;
-        end;
-      if not ForceDirectories(ExtractFileDir(Dst)) then
-      begin
-        Errs.Add(It.Name + ': cannot recreate ' + ExtractFileDir(Dst) + ' (' + LastErrorText + ')');
-        Continue;
-      end;
-      if RenameEntry(Src, Dst) then
-      begin
-        ForgetTrashed(Src);
-        Inc(Done);
-        LastDst := Dst;
-        RefreshPanesFor(ExtractFileDir(Dst));
-      end
-      else
-        Errs.Add(It.Name + ': ' + LastErrorText +
-          ' (if it belongs on another drive, use Move to other pane)');
+      Errs.Add(It.Name + ': its original location is not recorded.');
+      Continue;
     end;
-  finally
-    Items.Free;
+    if PathExistsL(Dst) then
+      case MessageDlg(Format('Something named "%s" is already back in %s.' + LineEnding +
+          LineEnding + 'Restore this one beside it as "%s"?',
+          [ExtractFileName(Dst), ExtractFileDir(Dst),
+           ExtractFileName(RestoredName(Dst, It.IsDir))]),
+          mtConfirmation, [mbYes, mbNo, mbCancel], 0) of
+        mrYes: Dst := RestoredName(Dst, It.IsDir);
+        mrNo: Continue;
+      else
+        Break;
+      end;
+    if not ForceDirectories(ExtractFileDir(Dst)) then
+    begin
+      Errs.Add(It.Name + ': cannot recreate ' + ExtractFileDir(Dst) + ' (' + LastErrorText + ')');
+      Continue;
+    end;
+    if RenameEntry(Src, Dst) then
+    begin
+      ForgetTrashed(Src);
+      Inc(Done);
+      LastDst := Dst;
+      RefreshPanesFor(ExtractFileDir(Dst));
+    end
+    else
+      Errs.Add(It.Name + ': ' + LastErrorText +
+        ' (if it belongs on another drive, use Move to other pane)');
   end;
   FCtxPane.ReloadWait;
   if Done = 1 then
@@ -889,7 +867,6 @@ begin
   if Errs.Count > 0 then
     MessageDlg('Some items were not restored:' + LineEnding + LineEnding + Errs.Text,
       mtWarning, [mbOK], 0);
-  Errs.Free;
   FSidebar.UpdateTrashState;
 end;
 
@@ -977,37 +954,34 @@ end;
 procedure TMainForm.ActDuplicate(Sender: TObject);
 var
   Items: TList;
+  ItemsOwner: specialize TOwned<TList>;
   J: TCopyJob;
   It: TFileItem;
   I: Integer;
 begin
   if FCtxPane = nil then FCtxPane := ActivePane;
   if FCtxPane.InTrash then Exit;
-  Items := FCtxPane.SelectedItems;
-  try
-    if Items.Count = 0 then Exit;
-    J := TCopyJob.Create;
-    for I := 0 to Items.Count - 1 do
-    begin
-      It := TFileItem(Items[I]);
-      J.Sources.Add(FCtxPane.PathOf(It));
-      J.TargetNames.Add(CopyName(FCtxPane.Dir, It.Name, It.IsDir));
-    end;
-    J.DestDir := NormalizeDir(FCtxPane.Dir);
-    J.Verify := Settings.VerifyCopies;
-    if Items.Count = 1 then
-      J.Title := 'Duplicate ' + TFileItem(Items[0]).Name
-    else
-      J.Title := Format('Duplicate %d items', [Items.Count]);
-    J.DevKey := StatDev(J.DestDir);
-    J.ResultDir := J.DestDir;
-    J.ResultName := J.TargetNames[0];
-    J.OnFinished := @JobFinished;
-    J.OnConflict := @JobConflict;
-    Jobs.Add(J);
-  finally
-    Items.Free;
+  Items := ItemsOwner.Own(FCtxPane.SelectedItems);
+  if Items.Count = 0 then Exit;
+  J := TCopyJob.Create;
+  for I := 0 to Items.Count - 1 do
+  begin
+    It := TFileItem(Items[I]);
+    J.Sources.Add(FCtxPane.PathOf(It));
+    J.TargetNames.Add(CopyName(FCtxPane.Dir, It.Name, It.IsDir));
   end;
+  J.DestDir := NormalizeDir(FCtxPane.Dir);
+  J.Verify := Settings.VerifyCopies;
+  if Items.Count = 1 then
+    J.Title := 'Duplicate ' + TFileItem(Items[0]).Name
+  else
+    J.Title := Format('Duplicate %d items', [Items.Count]);
+  J.DevKey := StatDev(J.DestDir);
+  J.ResultDir := J.DestDir;
+  J.ResultName := J.TargetNames[0];
+  J.OnFinished := @JobFinished;
+  J.OnConflict := @JobConflict;
+  Jobs.Add(J);
 end;
 
 { Sets the modified time of the selected items to now, so a date sort puts
@@ -1015,8 +989,10 @@ end;
 procedure TMainForm.ActTouch(Sender: TObject);
 var
   Items: TList;
+  ItemsOwner: specialize TOwned<TList>;
   It: TFileItem;
   Done: TStringList;
+  DoneOwner: specialize TOwned<TStringList>;
   P, Errs: string;
   Info: TFileInfo;
   NowRaw, OldA, OldM: Int64;
@@ -1024,49 +1000,45 @@ var
 begin
   if FCtxPane = nil then FCtxPane := ActivePane;
   if FCtxPane.InTrash then Exit;
-  Items := TargetItems;
-  Done := TStringList.Create;
+  Items := ItemsOwner.Own(TargetItems);
+  Done := DoneOwner.Own(TStringList.Create);
   Errs := '';
-  try
-    if Items.Count = 0 then Exit;
-    NowRaw := RawTimeNow;
-    for I := 0 to Items.Count - 1 do
+  if Items.Count = 0 then Exit;
+  NowRaw := RawTimeNow;
+  for I := 0 to Items.Count - 1 do
+  begin
+    It := TFileItem(Items[I]);
+    P := FCtxPane.PathOf(It);
+    if not FileInfo(P, Info) then
+      Errs := Errs + It.Name + ': cannot read it' + LineEnding
+    else if not SetRawTimes(P, Info.RawATime, NowRaw) then
+      Errs := Errs + It.Name + ': ' + LastErrorText + LineEnding
+    else
     begin
-      It := TFileItem(Items[I]);
-      P := FCtxPane.PathOf(It);
-      if not FileInfo(P, Info) then
-        Errs := Errs + It.Name + ': cannot read it' + LineEnding
-      else if not SetRawTimes(P, Info.RawATime, NowRaw) then
-        Errs := Errs + It.Name + ': ' + LastErrorText + LineEnding
-      else
-      begin
-        OldA := Info.RawATime;
-        OldM := Info.RawMTime;
-        // The time it now has, read back: undo checks it is still that.
-        if not FileInfo(P, Info) then Info.RawMTime := NowRaw;
-        Done.Add(MakePair(P, Format('%d,%d,%d', [OldA, OldM, Info.RawMTime])));
-      end;
+      OldA := Info.RawATime;
+      OldM := Info.RawMTime;
+      // The time it now has, read back: undo checks it is still that.
+      if not FileInfo(P, Info) then Info.RawMTime := NowRaw;
+      Done.Add(MakePair(P, Format('%d,%d,%d', [OldA, OldM, Info.RawMTime])));
     end;
-    if Done.Count = 1 then
-      PushUndo(ukTouch, 'Touch "' + ExtractFileName(PairFirst(Done[0])) + '"', Done)
-    else if Done.Count > 1 then
-      PushUndo(ukTouch, Format('Touch %d items', [Done.Count]), Done);
-    RefreshPanesFor(FCtxPane.Dir, True);
-    if Done.Count = 1 then
-      FStatusLabel.Caption := 'Touched ' + ExtractFileName(PairFirst(Done[0]))
-    else if Done.Count > 1 then
-      FStatusLabel.Caption := Format('Touched %d items.', [Done.Count]);
-    if Errs <> '' then
-      MessageDlg('Could not touch:' + LineEnding + LineEnding + Errs, mtWarning, [mbOK], 0);
-  finally
-    Done.Free;
-    Items.Free;
   end;
+  if Done.Count = 1 then
+    PushUndo(ukTouch, 'Touch "' + ExtractFileName(PairFirst(Done[0])) + '"', Done)
+  else if Done.Count > 1 then
+    PushUndo(ukTouch, Format('Touch %d items', [Done.Count]), Done);
+  RefreshPanesFor(FCtxPane.Dir, True);
+  if Done.Count = 1 then
+    FStatusLabel.Caption := 'Touched ' + ExtractFileName(PairFirst(Done[0]))
+  else if Done.Count > 1 then
+    FStatusLabel.Caption := Format('Touched %d items.', [Done.Count]);
+  if Errs <> '' then
+    MessageDlg('Could not touch:' + LineEnding + LineEnding + Errs, mtWarning, [mbOK], 0);
 end;
 
 procedure TMainForm.ActScript(Sender: TObject);
 var
   Paths: TStringList;
+  PathsOwner: specialize TOwned<TStringList>;
   Script, Err: string;
   Proc: TProcess;
   I: Integer;
@@ -1075,22 +1047,18 @@ begin
   if (I < 0) or (I >= FCtxScripts.Count) then Exit;
   if FCtxPane = nil then FCtxPane := ActivePane;
   Script := FCtxScripts[I];
-  Paths := TargetPaths;
-  try
-    Proc := RunScript(Script, FCtxPane.Dir, Paths,
-      Format('%dx%d+%d+%d', [Width, Height, Left, Top]), Err);
-    if Proc <> nil then
-    begin
-      FStatusLabel.Caption := 'Started ' + ExtractFileName(Script);
-      FScriptRuns.AddObject(FCtxPane.Dir, Proc);
-      FScriptTimer.Enabled := True;
-    end
-    else
-      MessageDlg('Could not start ' + ExtractFileName(Script) + ':' + LineEnding +
-        LineEnding + Err, mtWarning, [mbOK], 0);
-  finally
-    Paths.Free;
-  end;
+  Paths := PathsOwner.Own(TargetPaths);
+  Proc := RunScript(Script, FCtxPane.Dir, Paths,
+    Format('%dx%d+%d+%d', [Width, Height, Left, Top]), Err);
+  if Proc <> nil then
+  begin
+    FStatusLabel.Caption := 'Started ' + ExtractFileName(Script);
+    FScriptRuns.AddObject(FCtxPane.Dir, Proc);
+    FScriptTimer.Enabled := True;
+  end
+  else
+    MessageDlg('Could not start ' + ExtractFileName(Script) + ':' + LineEnding +
+      LineEnding + Err, mtWarning, [mbOK], 0);
 end;
 
 { A script that ended may have changed files in ways the folder's stamp
@@ -1131,9 +1099,11 @@ end;
 procedure TMainForm.ActMakeLink(Sender: TObject);
 var
   Items: TList;
+  ItemsOwner: specialize TOwned<TList>;
   It: TFileItem;
   Dir, Link, Target, Errs: string;
   Made: TStringList;
+  MadeOwner: specialize TOwned<TStringList>;
   I: Integer;
 begin
   if FCtxPane = nil then FCtxPane := ActivePane;
@@ -1141,41 +1111,36 @@ begin
     Dir := OtherPane.Dir
   else
     Dir := FCtxPane.Dir;
-  Items := FCtxPane.SelectedItems;
-  Made := TStringList.Create;
+  Items := ItemsOwner.Own(FCtxPane.SelectedItems);
+  Made := MadeOwner.Own(TStringList.Create);
   Errs := '';
-  try
-    for I := 0 to Items.Count - 1 do
-    begin
-      It := TFileItem(Items[I]);
-      Target := FCtxPane.PathOf(It);
-      if SamePath(Dir, FCtxPane.Dir) then
-        Link := UniqueName(Dir, 'Link to ' + It.Name)
-      else
-        Link := UniqueName(Dir, It.Name);
-      if MakeLink(Target, Link, It.IsDir) then
-        Made.Add(MakePair(Link, ''))
-      else
-        Errs := Errs + It.Name + ': ' + LastErrorText + LineEnding;
-    end;
-    if Made.Count = 1 then
-      PushUndo(ukCreate, 'Make link "' + ExtractFileName(PairFirst(Made[0])) + '"', Made)
-    else if Made.Count > 1 then
-      PushUndo(ukCreate, Format('Make %d links', [Made.Count]), Made);
-    RefreshPanesFor(Dir);
-    if Made.Count > 0 then
-    begin
-      if SamePath(ActivePane.Dir, Dir) then
-        ActivePane.SelectName(ExtractFileName(PairFirst(Made[Made.Count - 1])));
-      FStatusLabel.Caption := Format('Made %d link(s) in %s', [Made.Count, Dir]);
-    end;
-    if Errs <> '' then
-      MessageDlg('Some links could not be made:' + LineEnding + LineEnding + Errs,
-        mtWarning, [mbOK], 0);
-  finally
-    Made.Free;
-    Items.Free;
+  for I := 0 to Items.Count - 1 do
+  begin
+    It := TFileItem(Items[I]);
+    Target := FCtxPane.PathOf(It);
+    if SamePath(Dir, FCtxPane.Dir) then
+      Link := UniqueName(Dir, 'Link to ' + It.Name)
+    else
+      Link := UniqueName(Dir, It.Name);
+    if MakeLink(Target, Link, It.IsDir) then
+      Made.Add(MakePair(Link, ''))
+    else
+      Errs := Errs + It.Name + ': ' + LastErrorText + LineEnding;
   end;
+  if Made.Count = 1 then
+    PushUndo(ukCreate, 'Make link "' + ExtractFileName(PairFirst(Made[0])) + '"', Made)
+  else if Made.Count > 1 then
+    PushUndo(ukCreate, Format('Make %d links', [Made.Count]), Made);
+  RefreshPanesFor(Dir);
+  if Made.Count > 0 then
+  begin
+    if SamePath(ActivePane.Dir, Dir) then
+      ActivePane.SelectName(ExtractFileName(PairFirst(Made[Made.Count - 1])));
+    FStatusLabel.Caption := Format('Made %d link(s) in %s', [Made.Count, Dir]);
+  end;
+  if Errs <> '' then
+    MessageDlg('Some links could not be made:' + LineEnding + LineEnding + Errs,
+      mtWarning, [mbOK], 0);
 end;
 
 { Tag 0: copy the SHA-256; 1: save a checksum file; 2: verify one. }
@@ -1183,18 +1148,15 @@ procedure TMainForm.ActChecksum(Sender: TObject);
 var
   J: TChecksumJob;
   Items: TList;
+  ItemsOwner: specialize TOwned<TList>;
   I: Integer;
 begin
   if FCtxPane = nil then FCtxPane := ActivePane;
-  Items := FCtxPane.SelectedItems;
+  Items := ItemsOwner.Own(FCtxPane.SelectedItems);
   J := TChecksumJob.Create;
-  try
-    for I := 0 to Items.Count - 1 do
-      if not TFileItem(Items[I]).IsDir then
-        J.Paths.Add(FCtxPane.PathOf(TFileItem(Items[I])));
-  finally
-    Items.Free;
-  end;
+  for I := 0 to Items.Count - 1 do
+    if not TFileItem(Items[I]).IsDir then
+      J.Paths.Add(FCtxPane.PathOf(TFileItem(Items[I])));
   if J.Paths.Count = 0 then
   begin
     J.Free;
@@ -1250,82 +1212,71 @@ end;
 procedure TMainForm.ActBatchRename(Sender: TObject);
 var
   Items: TList;
+  ItemsOwner: specialize TOwned<TList>;
   Pairs, Done, Errs: TStringList;
+  PairsOwner, DoneOwner, ErrsOwner: specialize TOwned<TStringList>;
 begin
   if FCtxPane = nil then FCtxPane := ActivePane;
   if FCtxPane.InTrash then Exit;
-  Items := FCtxPane.SelectedItems;
-  Pairs := TStringList.Create;
-  Done := TStringList.Create;
-  Errs := TStringList.Create;
-  try
-    if Items.Count = 0 then Exit;
-    if not BatchRenameDialog(FCtxPane.Dir, Items, Pairs) then Exit;
-    if RenameSet(Pairs, Done, Errs) then
-    begin
-      PushUndo(ukRename, Format('Rename %d items', [Done.Count]), Done);
-      FStatusLabel.Caption := Format('Renamed %d item(s).', [Done.Count]);
-    end
-    else
-      MessageDlg('Nothing was renamed:' + LineEnding + LineEnding + Errs.Text,
-        mtError, [mbOK], 0);
-    FCtxPane.Reload;
-    if Done.Count > 0 then
-      FCtxPane.SelectName(ExtractFileName(PairSecond(Done[0])));
-  finally
-    Errs.Free;
-    Done.Free;
-    Pairs.Free;
-    Items.Free;
-  end;
+  Items := ItemsOwner.Own(FCtxPane.SelectedItems);
+  Pairs := PairsOwner.Own(TStringList.Create);
+  Done := DoneOwner.Own(TStringList.Create);
+  Errs := ErrsOwner.Own(TStringList.Create);
+  if Items.Count = 0 then Exit;
+  if not BatchRenameDialog(FCtxPane.Dir, Items, Pairs) then Exit;
+  if RenameSet(Pairs, Done, Errs) then
+  begin
+    PushUndo(ukRename, Format('Rename %d items', [Done.Count]), Done);
+    FStatusLabel.Caption := Format('Renamed %d item(s).', [Done.Count]);
+  end
+  else
+    MessageDlg('Nothing was renamed:' + LineEnding + LineEnding + Errs.Text,
+      mtError, [mbOK], 0);
+  FCtxPane.Reload;
+  if Done.Count > 0 then
+    FCtxPane.SelectName(ExtractFileName(PairSecond(Done[0])));
 end;
 
 procedure TMainForm.ActUndo(Sender: TObject);
 var
   Step: TUndoStep;
+  StepOwner: specialize TOwned<TUndoStep>;
   Dirs, Errs, Back, One: TStringList;
+  DirsOwner, ErrsOwner, BackOwner, OneOwner: specialize TOwned<TStringList>;
   I: Integer;
 begin
-  Step := FUndo.Pop;
+  Step := StepOwner.Own(FUndo.Pop);
   if Step = nil then
   begin
     FStatusLabel.Caption := 'Nothing to undo.';
     Exit;
   end;
-  Dirs := TStringList.Create;
-  Errs := TStringList.Create;
-  Back := TStringList.Create;
-  One := TStringList.Create;
+  Dirs := DirsOwner.Own(TStringList.Create);
+  Errs := ErrsOwner.Own(TStringList.Create);
+  Back := BackOwner.Own(TStringList.Create);
+  One := OneOwner.Own(TStringList.Create);
+  BeginWait;
   try
-    BeginWait;
-    try
-      UndoStep(Step, Dirs, Errs, Back);
-      for I := 0 to Dirs.Count - 1 do
-        RefreshPanesFor(Dirs[I], Step.Kind = ukTouch);
-    finally
-      EndWait;
-    end;
-    // Items going back to another drive: verified moves, one per item.
-    for I := 0 to Back.Count - 1 do
-    begin
-      One.Clear;
-      One.Add(PairFirst(Back[I]));
-      QueueCopy(One, PairSecond(Back[I]), True, True);
-    end;
-    if Errs.Count = 0 then
-      FStatusLabel.Caption := 'Undone: ' + Step.Title
-    else
-    begin
-      FStatusLabel.Caption := 'Partly undone: ' + Step.Title;
-      MessageDlg('Undo: ' + Step.Title + LineEnding + LineEnding +
-        'Some of it could not be undone:' + LineEnding + Errs.Text, mtWarning, [mbOK], 0);
-    end;
+    UndoStep(Step, Dirs, Errs, Back);
+    for I := 0 to Dirs.Count - 1 do
+      RefreshPanesFor(Dirs[I], Step.Kind = ukTouch);
   finally
-    One.Free;
-    Back.Free;
-    Errs.Free;
-    Dirs.Free;
-    Step.Free;
+    EndWait;
+  end;
+  // Items going back to another drive: verified moves, one per item.
+  for I := 0 to Back.Count - 1 do
+  begin
+    One.Clear;
+    One.Add(PairFirst(Back[I]));
+    QueueCopy(One, PairSecond(Back[I]), True, True);
+  end;
+  if Errs.Count = 0 then
+    FStatusLabel.Caption := 'Undone: ' + Step.Title
+  else
+  begin
+    FStatusLabel.Caption := 'Partly undone: ' + Step.Title;
+    MessageDlg('Undo: ' + Step.Title + LineEnding + LineEnding +
+      'Some of it could not be undone:' + LineEnding + Errs.Text, mtWarning, [mbOK], 0);
   end;
   FSidebar.UpdateTrashState;
 end;
@@ -1393,35 +1344,29 @@ end;
 procedure TMainForm.ActRemoveEmpty(Sender: TObject);
 var
   Items: TList;
+  ItemsOwner: specialize TOwned<TList>;
   Roots: TStringList;
+  RootsOwner: specialize TOwned<TStringList>;
   I: Integer;
 begin
-  Items := TargetItems;
-  Roots := TStringList.Create;
-  try
-    for I := 0 to Items.Count - 1 do
-      if TFileItem(Items[I]).IsDir and not TFileItem(Items[I]).IsLink then
-        Roots.Add(FCtxPane.PathOf(TFileItem(Items[I])));
-    if Roots.Count > 0 then
-      PruneEmpty(Roots, True, 'Inside the selected folder(s),');
-  finally
-    Roots.Free;
-    Items.Free;
-  end;
+  Items := ItemsOwner.Own(TargetItems);
+  Roots := RootsOwner.Own(TStringList.Create);
+  for I := 0 to Items.Count - 1 do
+    if TFileItem(Items[I]).IsDir and not TFileItem(Items[I]).IsLink then
+      Roots.Add(FCtxPane.PathOf(TFileItem(Items[I])));
+  if Roots.Count > 0 then
+    PruneEmpty(Roots, True, 'Inside the selected folder(s),');
 end;
 
 procedure TMainForm.ActRemoveEmptyHere(Sender: TObject);
 var
   Roots: TStringList;
+  RootsOwner: specialize TOwned<TStringList>;
 begin
   if FCtxPane = nil then FCtxPane := ActivePane;
-  Roots := TStringList.Create;
-  try
-    Roots.Add(FCtxPane.Dir);
-    PruneEmpty(Roots, False, 'In ' + ExtractFileName(FCtxPane.Dir) + ',');
-  finally
-    Roots.Free;
-  end;
+  Roots := RootsOwner.Own(TStringList.Create);
+  Roots.Add(FCtxPane.Dir);
+  PruneEmpty(Roots, False, 'In ' + ExtractFileName(FCtxPane.Dir) + ',');
 end;
 
 procedure TMainForm.ActRename(Sender: TObject);
@@ -1469,60 +1414,57 @@ end;
 procedure TMainForm.ActShortcuts(Sender: TObject);
 var
   SL: TStringList;
+  SLOwner: specialize TOwned<TStringList>;
 begin
-  SL := TStringList.Create;
-  try
-    SL.Add('Tab'#9'switch pane');
-    SL.Add('Enter'#9'open');
-    SL.Add('Backspace'#9'parent folder');
-    SL.Add('Alt+Left / Alt+Right'#9'back / forward');
-    SL.Add('Alt+Up'#9'parent folder');
-    SL.Add('Ctrl+L'#9'edit path');
-    SL.Add('Insert'#9'select and move down');
-    SL.Add('Ctrl+click'#9'toggle selection');
-    SL.Add('Shift+click'#9'select a range');
-    SL.Add('Ctrl+A / Esc'#9'select all / none');
-    SL.Add('Shift+End / Shift+Home'#9'select to the bottom / top (Ctrl too)');
-    SL.Add('Num + / Num -'#9'select / deselect by pattern (*.jpg;*.png)');
-    SL.Add('Num *'#9'invert selection');
-    SL.Add('Ctrl+F'#9'filter this folder (Esc clears it)');
-    SL.Add('Shift+Ctrl+F, Alt+F7'#9'find files here and below');
-    SL.Add('Ctrl+Z'#9'undo the last rename, move, copy, trash or new item');
-    SL.Add('Shift+Ctrl+D'#9'duplicate (name (copy).ext beside it)');
-    SL.Add('Space'#9'folder size');
-    SL.Add('Ctrl+1 / 2 / 3 / 4'#9'sort by Name / Type / Size / Modified (again: reverse)');
-    SL.Add('type letters'#9'jump to matching name');
-    SL.Add('F2'#9'rename (again: whole name); several selected: batch rename');
-    SL.Add('Shift+F2'#9'batch rename (counter, find/replace, case)');
-    SL.Add('F3'#9'single / dual pane');
-    SL.Add('F4'#9'open in Terminal');
-    SL.Add('F5, Ctrl+R'#9'refresh');
-    SL.Add('Shift+F5 / F6'#9'copy / move to other pane (verified)');
-    SL.Add('drag and drop'#9'move (same drive) or copy; Ctrl copies, Shift moves');
-    SL.Add('F7, Shift+Ctrl+N'#9'new folder');
-    SL.Add('F9'#9'show / hide sidebar');
-    SL.Add('Ctrl+B'#9'go to the sidebar (arrows, Enter; Tab or Esc back)');
-    SL.Add('Del / Shift+Del'#9'move to the ' + TrashName + ' / delete permanently');
-    SL.Add('Alt+Enter'#9'properties');
-    SL.Add('F10'#9'menu');
-    SL.Add('F1'#9'keyboard shortcuts');
-    SL.Add('Shift+Ctrl+P'#9'pause / resume the selected job, else all');
-    SL.Add('Shift+Ctrl+X'#9'cancel the selected job, else all');
-    SL.Add('Shift+Ctrl+L'#9'clear finished jobs');
-    SL.Add('Ctrl+C / X / V'#9'copy / cut / paste (works with ' + {$IFDEF WINDOWS}'Explorer'{$ELSE}'Nautilus'{$ENDIF} + ')');
-    SL.Add('Shift+Ctrl+C'#9'copy path');
-    SL.Add('Ctrl+;'#9'type date and time (in a text field)');
-    SL.Add('Ctrl+D'#9'bookmark folder');
-    SL.Add('Ctrl+T / Ctrl+W'#9'new tab / close tab');
-    SL.Add('Ctrl+Tab'#9'next tab');
-    SL.Add('Shift+Ctrl+T'#9'reopen closed tab');
-    SL.Add('Ctrl+U'#9'swap the panes'' folders');
-    SL.Add('Shift+Ctrl+U'#9'same folder in other pane');
-    SL.Add('Ctrl+wheel, Ctrl+Num+/-, Ctrl+0'#9'zoom');
-    PairsDialog('Keyboard shortcuts', SL, 'Keys', 'Does', True);
-  finally
-    SL.Free;
-  end;
+  SL := SLOwner.Own(TStringList.Create);
+  SL.Add('Tab'#9'switch pane');
+  SL.Add('Enter'#9'open');
+  SL.Add('Backspace'#9'parent folder');
+  SL.Add('Alt+Left / Alt+Right'#9'back / forward');
+  SL.Add('Alt+Up'#9'parent folder');
+  SL.Add('Ctrl+L'#9'edit path');
+  SL.Add('Insert'#9'select and move down');
+  SL.Add('Ctrl+click'#9'toggle selection');
+  SL.Add('Shift+click'#9'select a range');
+  SL.Add('Ctrl+A / Esc'#9'select all / none');
+  SL.Add('Shift+End / Shift+Home'#9'select to the bottom / top (Ctrl too)');
+  SL.Add('Num + / Num -'#9'select / deselect by pattern (*.jpg;*.png)');
+  SL.Add('Num *'#9'invert selection');
+  SL.Add('Ctrl+F'#9'filter this folder (Esc clears it)');
+  SL.Add('Shift+Ctrl+F, Alt+F7'#9'find files here and below');
+  SL.Add('Ctrl+Z'#9'undo the last rename, move, copy, trash or new item');
+  SL.Add('Shift+Ctrl+D'#9'duplicate (name (copy).ext beside it)');
+  SL.Add('Space'#9'folder size');
+  SL.Add('Ctrl+1 / 2 / 3 / 4'#9'sort by Name / Type / Size / Modified (again: reverse)');
+  SL.Add('type letters'#9'jump to matching name');
+  SL.Add('F2'#9'rename (again: whole name); several selected: batch rename');
+  SL.Add('Shift+F2'#9'batch rename (counter, find/replace, case)');
+  SL.Add('F3'#9'single / dual pane');
+  SL.Add('F4'#9'open in Terminal');
+  SL.Add('F5, Ctrl+R'#9'refresh');
+  SL.Add('Shift+F5 / F6'#9'copy / move to other pane (verified)');
+  SL.Add('drag and drop'#9'move (same drive) or copy; Ctrl copies, Shift moves');
+  SL.Add('F7, Shift+Ctrl+N'#9'new folder');
+  SL.Add('F9'#9'show / hide sidebar');
+  SL.Add('Ctrl+B'#9'go to the sidebar (arrows, Enter; Tab or Esc back)');
+  SL.Add('Del / Shift+Del'#9'move to the ' + TrashName + ' / delete permanently');
+  SL.Add('Alt+Enter'#9'properties');
+  SL.Add('F10'#9'menu');
+  SL.Add('F1'#9'keyboard shortcuts');
+  SL.Add('Shift+Ctrl+P'#9'pause / resume the selected job, else all');
+  SL.Add('Shift+Ctrl+X'#9'cancel the selected job, else all');
+  SL.Add('Shift+Ctrl+L'#9'clear finished jobs');
+  SL.Add('Ctrl+C / X / V'#9'copy / cut / paste (works with ' + {$IFDEF WINDOWS}'Explorer'{$ELSE}'Nautilus'{$ENDIF} + ')');
+  SL.Add('Shift+Ctrl+C'#9'copy path');
+  SL.Add('Ctrl+;'#9'type date and time (in a text field)');
+  SL.Add('Ctrl+D'#9'bookmark folder');
+  SL.Add('Ctrl+T / Ctrl+W'#9'new tab / close tab');
+  SL.Add('Ctrl+Tab'#9'next tab');
+  SL.Add('Shift+Ctrl+T'#9'reopen closed tab');
+  SL.Add('Ctrl+U'#9'swap the panes'' folders');
+  SL.Add('Shift+Ctrl+U'#9'same folder in other pane');
+  SL.Add('Ctrl+wheel, Ctrl+Num+/-, Ctrl+0'#9'zoom');
+  PairsDialog('Keyboard shortcuts', SL, 'Keys', 'Does', True);
 end;
 
 procedure TMainForm.ActShowCopyLog(Sender: TObject);
@@ -1711,20 +1653,17 @@ function WriteTypeAheadRc(const AText: string): string;
 var
   B: string;
   SL: TStringList;
+  SLOwner: specialize TOwned<TStringList>;
 begin
   Result := GetTempFileName(GetTempDir(False), 'myfi-rc');
   B := StringReplace(AText, '\', '\\', [rfReplaceAll]);
   B := StringReplace(B, '"', '\"', [rfReplaceAll]);
-  SL := TStringList.Create;
-  try
-    SL.Add('[ -f ~/.bashrc ] && . ~/.bashrc');
-    SL.Add('rm -f ' + ShellQuote(Result));
-    SL.Add('bind ' + ShellQuote('"\e[0n": "' + B + '"'));
-    SL.Add('printf ''\033[5n''');
-    SL.SaveToFile(Result);
-  finally
-    SL.Free;
-  end;
+  SL := SLOwner.Own(TStringList.Create);
+  SL.Add('[ -f ~/.bashrc ] && . ~/.bashrc');
+  SL.Add('rm -f ' + ShellQuote(Result));
+  SL.Add('bind ' + ShellQuote('"\e[0n": "' + B + '"'));
+  SL.Add('printf ''\033[5n''');
+  SL.SaveToFile(Result);
 end;
 {$ENDIF}
 
@@ -1854,34 +1793,31 @@ end;
 procedure TMainForm.ActTestArchive(Sender: TObject);
 var
   Paths: TStringList;
+  PathsOwner: specialize TOwned<TStringList>;
   I: Integer;
   J: TProcessJob;
   Pw: string;
   TopItems: TStringList;
+  TopItemsOwner: specialize TOwned<TStringList>;
   Enc, NeedPw, Unsafe: Boolean;
   Err: string;
 begin
-  Paths := TargetPaths;
-  TopItems := TStringList.Create;
-  try
-    for I := 0 to Paths.Count - 1 do
-    begin
-      Pw := '';
-      BeginWait;
-      try
-        ListArchiveTop(Paths[I], '', TopItems, Enc, NeedPw, Unsafe, Err);
-      finally
-        EndWait;
-      end;
-      if NeedPw and not TextDialog(ExtractFileName(Paths[I]),
-        'This archive is encrypted. Password:', Pw, True) then Continue;
-      J := MakeTestJob(Paths[I], Pw);
-      J.OnFinished := @JobFinished;
-      Jobs.Add(J);
+  Paths := PathsOwner.Own(TargetPaths);
+  TopItems := TopItemsOwner.Own(TStringList.Create);
+  for I := 0 to Paths.Count - 1 do
+  begin
+    Pw := '';
+    BeginWait;
+    try
+      ListArchiveTop(Paths[I], '', TopItems, Enc, NeedPw, Unsafe, Err);
+    finally
+      EndWait;
     end;
-  finally
-    TopItems.Free;
-    Paths.Free;
+    if NeedPw and not TextDialog(ExtractFileName(Paths[I]),
+      'This archive is encrypted. Password:', Pw, True) then Continue;
+    J := MakeTestJob(Paths[I], Pw);
+    J.OnFinished := @JobFinished;
+    Jobs.Add(J);
   end;
 end;
 
@@ -1899,6 +1835,7 @@ end;
 procedure TMainForm.ActTrash(Sender: TObject);
 var
   Paths: TStringList;
+  PathsOwner: specialize TOwned<TStringList>;
 begin
   if FCtxPane = nil then FCtxPane := ActivePane;
   if InTrash(FCtxPane.Dir) then
@@ -1906,15 +1843,11 @@ begin
     ActDelete(Sender);    // already in Trash: the only way on is out
     Exit;
   end;
-  Paths := TargetPaths;
-  try
-    if Paths.Count = 0 then Exit;
-    TrashList(Paths);
-    FPanes[0].ReloadWait;   // both, as F5: the other may show the same folder
-    FPanes[1].ReloadWait;
-  finally
-    Paths.Free;
-  end;
+  Paths := PathsOwner.Own(TargetPaths);
+  if Paths.Count = 0 then Exit;
+  TrashList(Paths);
+  FPanes[0].ReloadWait;   // both, as F5: the other may show the same folder
+  FPanes[1].ReloadWait;
 end;
 
 { Moves APaths to the Trash, as one step Undo can take back. }
@@ -1962,21 +1895,17 @@ end;
 procedure TMainForm.FindTrash(APaths: TStrings);
 var
   ToTrash, ToDelete: TStringList;
+  ToTrashOwner, ToDeleteOwner: specialize TOwned<TStringList>;
   I: Integer;
 begin
-  ToTrash := TStringList.Create;
-  ToDelete := TStringList.Create;
-  try
-    for I := 0 to APaths.Count - 1 do
-      if InTrash(ExtractFileDir(APaths[I])) then ToDelete.Add(APaths[I])
-      else ToTrash.Add(APaths[I]);
-    if ToTrash.Count > 0 then TrashList(ToTrash);
-    if ToDelete.Count > 0 then FindDelete(ToDelete);
-    RefreshPanesFor('', True);
-  finally
-    ToTrash.Free;
-    ToDelete.Free;
-  end;
+  ToTrash := ToTrashOwner.Own(TStringList.Create);
+  ToDelete := ToDeleteOwner.Own(TStringList.Create);
+  for I := 0 to APaths.Count - 1 do
+    if InTrash(ExtractFileDir(APaths[I])) then ToDelete.Add(APaths[I])
+    else ToTrash.Add(APaths[I]);
+  if ToTrash.Count > 0 then TrashList(ToTrash);
+  if ToDelete.Count > 0 then FindDelete(ToDelete);
+  RefreshPanesFor('', True);
 end;
 
 procedure TMainForm.FindDelete(APaths: TStrings);
@@ -2055,21 +1984,18 @@ procedure TMainForm.AddScriptsMenu;
 var
   Sub: TMenuItem;
   Dirs: TStringList;
+  DirsOwner: specialize TOwned<TStringList>;
   I, Before: Integer;
 begin
   FCtxScripts.Clear;
   Sub := AddItem(FCtxMenu.Items, 'Scripts', nil);
-  Dirs := ScriptDirs(Settings.ConfigDir);
-  try
-    for I := 0 to Dirs.Count - 1 do
-    begin
-      Before := Sub.Count;
-      if Before > 0 then AddSeparator(Sub);
-      if not AddScriptDir(Sub, Dirs[I], 0) and (Before > 0) then
-        Sub.Items[Sub.Count - 1].Free;   // the separator, for nothing
-    end;
-  finally
-    Dirs.Free;
+  Dirs := DirsOwner.Own(ScriptDirs(Settings.ConfigDir));
+  for I := 0 to Dirs.Count - 1 do
+  begin
+    Before := Sub.Count;
+    if Before > 0 then AddSeparator(Sub);
+    if not AddScriptDir(Sub, Dirs[I], 0) and (Before > 0) then
+      Sub.Items[Sub.Count - 1].Free;   // the separator, for nothing
   end;
   if Sub.Count > 0 then AddSeparator(Sub);
   AddItem(Sub, 'Open scripts folder', @ActOpenScriptsFolder);
@@ -2080,6 +2006,7 @@ end;
 function TMainForm.AddScriptDir(AParent: TMenuItem; const ADir: string; ADepth: Integer): Boolean;
 var
   Dirs, Scripts: TStringList;
+  DirsOwner, ScriptsOwner: specialize TOwned<TStringList>;
   Sub: TMenuItem;
   I: Integer;
 
@@ -2091,27 +2018,22 @@ var
 begin
   Result := False;
   if ADepth > 4 then Exit;
-  Dirs := TStringList.Create;
-  Scripts := TStringList.Create;
-  try
-    ListScripts(ADir, Dirs, Scripts);
-    for I := 0 to Dirs.Count - 1 do
-    begin
-      Sub := AddItem(AParent, Caption(Dirs[I]), nil);
-      if AddScriptDir(Sub, Dirs[I], ADepth + 1) then
-        Result := True
-      else
-        Sub.Free;
-    end;
-    for I := 0 to Scripts.Count - 1 do
-    begin
-      AddItem(AParent, Caption(Scripts[I]), @ActScript, '', FCtxScripts.Count);
-      FCtxScripts.Add(Scripts[I]);
-      Result := True;
-    end;
-  finally
-    Scripts.Free;
-    Dirs.Free;
+  Dirs := DirsOwner.Own(TStringList.Create);
+  Scripts := ScriptsOwner.Own(TStringList.Create);
+  ListScripts(ADir, Dirs, Scripts);
+  for I := 0 to Dirs.Count - 1 do
+  begin
+    Sub := AddItem(AParent, Caption(Dirs[I]), nil);
+    if AddScriptDir(Sub, Dirs[I], ADepth + 1) then
+      Result := True
+    else
+      Sub.Free;
+  end;
+  for I := 0 to Scripts.Count - 1 do
+  begin
+    AddItem(AParent, Caption(Scripts[I]), @ActScript, '', FCtxScripts.Count);
+    FCtxScripts.Add(Scripts[I]);
+    Result := True;
   end;
 end;
 
@@ -2329,7 +2251,9 @@ end;
 procedure TMainForm.Compress(const AFormat: string; AAskOptions: Boolean);
 var
   Items: TList;
+  ItemsOwner: specialize TOwned<TList>;
   Names: TStringList;
+  NamesOwner: specialize TOwned<TStringList>;
   Opts: TCompressOptions;
   Base, E: string;
   I: Integer;
@@ -2341,43 +2265,39 @@ begin
       mtError, [mbOK], 0);
     Exit;
   end;
-  Items := TargetItems;
-  Names := TStringList.Create;
-  try
-    if Items.Count = 0 then Exit;
-    for I := 0 to Items.Count - 1 do
-      Names.Add(TFileItem(Items[I]).Name);
-    if Items.Count = 1 then
-    begin
-      if TFileItem(Items[0]).IsDir then Base := TFileItem(Items[0]).Name
-      else SplitExt(TFileItem(Items[0]).Name, Base, E);
-    end
-    else
-      Base := ExtractFileName(FCtxPane.Dir);
-    if Base = '' then Base := 'archive';
-    Opts.Format := AFormat;
-    Opts.Level := 5;
-    Opts.Password := '';
-    Opts.SplitSize := '';
-    Opts.ArchiveName := ExtractFileName(UniqueName(FCtxPane.Dir, Base + '.' + AFormat));
-    if AAskOptions and not CompressDialog(Opts) then Exit;
-    if FileExists(CombinePath(FCtxPane.Dir, Opts.ArchiveName)) then
-      Opts.ArchiveName := ExtractFileName(UniqueName(FCtxPane.Dir, Opts.ArchiveName));
-    J := MakeCompressJob(FCtxPane.Dir, Names, Opts);
-    J.ResultDir := FCtxPane.Dir;
-    J.ResultName := Opts.ArchiveName;
-    J.OnFinished := @JobFinished;
-    Jobs.Add(J);
-  finally
-    Names.Free;
-    Items.Free;
-  end;
+  Items := ItemsOwner.Own(TargetItems);
+  Names := NamesOwner.Own(TStringList.Create);
+  if Items.Count = 0 then Exit;
+  for I := 0 to Items.Count - 1 do
+    Names.Add(TFileItem(Items[I]).Name);
+  if Items.Count = 1 then
+  begin
+    if TFileItem(Items[0]).IsDir then Base := TFileItem(Items[0]).Name
+    else SplitExt(TFileItem(Items[0]).Name, Base, E);
+  end
+  else
+    Base := ExtractFileName(FCtxPane.Dir);
+  if Base = '' then Base := 'archive';
+  Opts.Format := AFormat;
+  Opts.Level := 5;
+  Opts.Password := '';
+  Opts.SplitSize := '';
+  Opts.ArchiveName := ExtractFileName(UniqueName(FCtxPane.Dir, Base + '.' + AFormat));
+  if AAskOptions and not CompressDialog(Opts) then Exit;
+  if FileExists(CombinePath(FCtxPane.Dir, Opts.ArchiveName)) then
+    Opts.ArchiveName := ExtractFileName(UniqueName(FCtxPane.Dir, Opts.ArchiveName));
+  J := MakeCompressJob(FCtxPane.Dir, Names, Opts);
+  J.ResultDir := FCtxPane.Dir;
+  J.ResultName := Opts.ArchiveName;
+  J.OnFinished := @JobFinished;
+  Jobs.Add(J);
 end;
 
 function TMainForm.CustomApplies(AAction: TCustomAction; AItems: TList; ABackground: Boolean): Boolean;
 var
   Item: TFileItem;
   Exts: TStringList;
+  ExtsOwner: specialize TOwned<TStringList>;
   I: Integer;
 begin
   if ABackground then Exit(atBackground in AAction.Targets);
@@ -2391,17 +2311,13 @@ begin
   end;
   if Result and (AAction.Extensions <> '') then
   begin
-    Exts := TStringList.Create;
-    try
-      Exts.Delimiter := ',';
-      Exts.StrictDelimiter := True;
-      Exts.DelimitedText := StringReplace(AAction.Extensions, ' ', '', [rfReplaceAll]);
-      for I := 0 to AItems.Count - 1 do
-        if TFileItem(AItems[I]).IsDir or (Exts.IndexOf(TFileItem(AItems[I]).Ext) < 0) then
-          Exit(False);
-    finally
-      Exts.Free;
-    end;
+    Exts := ExtsOwner.Own(TStringList.Create);
+    Exts.Delimiter := ',';
+    Exts.StrictDelimiter := True;
+    Exts.DelimitedText := StringReplace(AAction.Extensions, ' ', '', [rfReplaceAll]);
+    for I := 0 to AItems.Count - 1 do
+      if TFileItem(AItems[I]).IsDir or (Exts.IndexOf(TFileItem(AItems[I]).Ext) < 0) then
+        Exit(False);
   end;
 end;
 
@@ -2576,6 +2492,7 @@ end;
 procedure TMainForm.Extract(AMode: TExtractMode);
 var
   Paths, TopItems: TStringList;
+  PathsOwner, TopItemsOwner: specialize TOwned<TStringList>;
   I, Tries: Integer;
   Arc, Target, Dest, Pw, Err, SelectName: string;
   Enc, NeedPw, Unsafe, OK: Boolean;
@@ -2587,75 +2504,70 @@ begin
       mtError, [mbOK], 0);
     Exit;
   end;
-  Paths := TargetPaths;
-  TopItems := TStringList.Create;
-  try
-    for I := 0 to Paths.Count - 1 do
+  Paths := PathsOwner.Own(TargetPaths);
+  TopItems := TopItemsOwner.Own(TStringList.Create);
+  for I := 0 to Paths.Count - 1 do
+  begin
+    Arc := Paths[I];
+    if AMode = emOtherPane then
+      Target := FPanes[1 - FCtxPane.Index].Dir
+    else
+      Target := FCtxPane.Dir;
+    Pw := '';
+    Tries := 0;
+    repeat
+      BeginWait;
+      try
+        OK := ListArchiveTop(Arc, Pw, TopItems, Enc, NeedPw, Unsafe, Err);
+      finally
+        EndWait;
+      end;
+      if NeedPw then
+      begin
+        Inc(Tries);
+        if Tries > 3 then
+        begin
+          OK := False;
+          Err := 'Wrong password.';
+          Break;
+        end;
+        if not TextDialog(ExtractFileName(Arc), 'This archive is encrypted. Password:',
+          Pw, True) then Exit;
+      end;
+    until not NeedPw;
+    if not OK then
     begin
-      Arc := Paths[I];
-      if AMode = emOtherPane then
-        Target := FPanes[1 - FCtxPane.Index].Dir
-      else
-        Target := FCtxPane.Dir;
-      Pw := '';
-      Tries := 0;
-      repeat
-        BeginWait;
-        try
-          OK := ListArchiveTop(Arc, Pw, TopItems, Enc, NeedPw, Unsafe, Err);
-        finally
-          EndWait;
-        end;
-        if NeedPw then
-        begin
-          Inc(Tries);
-          if Tries > 3 then
-          begin
-            OK := False;
-            Err := 'Wrong password.';
-            Break;
-          end;
-          if not TextDialog(ExtractFileName(Arc), 'This archive is encrypted. Password:',
-            Pw, True) then Exit;
-        end;
-      until not NeedPw;
-      if not OK then
-      begin
-        MessageDlg('Cannot read ' + ExtractFileName(Arc) + ': ' + Err, mtError, [mbOK], 0);
-        Continue;
-      end;
-      if Unsafe then
-      begin
-        MessageDlg(ExtractFileName(Arc) + ' contains paths that would write outside the ' +
-          'target folder (absolute paths or ".."). Extraction refused for safety.', mtError, [mbOK], 0);
-        Continue;
-      end;
-      // Smart: a single top-level item lands directly; loose files get a folder.
-      if (AMode = emFolder) or (TopItems.Count <> 1) or
-         FileExists(CombinePath(Target, TopItems[0])) or DirectoryExists(CombinePath(Target, TopItems[0])) then
-      begin
-        Dest := UniqueName(Target, ArchiveBaseName(ExtractFileName(Arc)));
-        if not ForceDirectories(Dest) then
-        begin
-          MessageDlg('Could not create ' + Dest, mtError, [mbOK], 0);
-          Continue;
-        end;
-        SelectName := ExtractFileName(Dest);
-      end
-      else
-      begin
-        Dest := Target;
-        SelectName := TopItems[0];
-      end;
-      J := MakeExtractJob(Arc, Dest, Pw);
-      J.ResultDir := Target;
-      J.ResultName := SelectName;
-      J.OnFinished := @JobFinished;
-      Jobs.Add(J);
+      MessageDlg('Cannot read ' + ExtractFileName(Arc) + ': ' + Err, mtError, [mbOK], 0);
+      Continue;
     end;
-  finally
-    TopItems.Free;
-    Paths.Free;
+    if Unsafe then
+    begin
+      MessageDlg(ExtractFileName(Arc) + ' contains paths that would write outside the ' +
+        'target folder (absolute paths or ".."). Extraction refused for safety.', mtError, [mbOK], 0);
+      Continue;
+    end;
+    // Smart: a single top-level item lands directly; loose files get a folder.
+    if (AMode = emFolder) or (TopItems.Count <> 1) or
+       FileExists(CombinePath(Target, TopItems[0])) or DirectoryExists(CombinePath(Target, TopItems[0])) then
+    begin
+      Dest := UniqueName(Target, ArchiveBaseName(ExtractFileName(Arc)));
+      if not ForceDirectories(Dest) then
+      begin
+        MessageDlg('Could not create ' + Dest, mtError, [mbOK], 0);
+        Continue;
+      end;
+      SelectName := ExtractFileName(Dest);
+    end
+    else
+    begin
+      Dest := Target;
+      SelectName := TopItems[0];
+    end;
+    J := MakeExtractJob(Arc, Dest, Pw);
+    J.ResultDir := Target;
+    J.ResultName := SelectName;
+    J.OnFinished := @JobFinished;
+    Jobs.Add(J);
   end;
 end;
 
@@ -2924,7 +2836,9 @@ end;
 function TMainForm.GetClipboardPaths(APaths: TStrings; out ACut: Boolean): Boolean;
 var
   MS: TMemoryStream;
+  MSOwner: specialize TOwned<TMemoryStream>;
   SL: TStringList;
+  SLOwner: specialize TOwned<TStringList>;
   S: RawByteString;
   I: Integer;
   Line: string;
@@ -2936,45 +2850,40 @@ begin
   if GetClipboardFiles(APaths, ACut) then
     Exit(True);
   {$ENDIF}
-  MS := TMemoryStream.Create;
-  SL := TStringList.Create;
-  try
-    if Clipboard.HasFormat(FClipFormat) and Clipboard.GetFormat(FClipFormat, MS) then
+  MS := MSOwner.Own(TMemoryStream.Create);
+  SL := SLOwner.Own(TStringList.Create);
+  if Clipboard.HasFormat(FClipFormat) and Clipboard.GetFormat(FClipFormat, MS) then
+  begin
+    SetLength(S, MS.Size);
+    if MS.Size > 0 then Move(MS.Memory^, S[1], MS.Size);
+    SetCodePage(S, CP_UTF8, False);
+    SL.Text := S;
+    for I := 0 to SL.Count - 1 do
     begin
-      SetLength(S, MS.Size);
-      if MS.Size > 0 then Move(MS.Memory^, S[1], MS.Size);
-      SetCodePage(S, CP_UTF8, False);
-      SL.Text := S;
-      for I := 0 to SL.Count - 1 do
-      begin
-        Line := Trim(SL[I]);
-        if Line = '' then Continue;
-        if I = 0 then
-          ACut := Line = 'cut'
-        else if Copy(Line, 1, 7) = 'file://' then
-          APaths.Add(URIToPath(Line));
-      end;
-    end
-    else
-    begin
-      SL.Text := Clipboard.AsText;
-      for I := 0 to SL.Count - 1 do
-      begin
-        Line := Trim(SL[I]);
-        if Copy(Line, 1, 7) = 'file://' then Line := URIToPath(Line);
-        {$IFDEF WINDOWS}
-        // A path copied from Explorer's address bar may come quoted.
-        if (Length(Line) >= 2) and (Line[1] = '"') and (Line[Length(Line)] = '"') then
-          Line := Copy(Line, 2, Length(Line) - 2);
-        {$ENDIF}
-        if IsAbsolutePath(Line) and
-           (FileExists(Line) or DirectoryExists(Line)) then
-          APaths.Add(Line);
-      end;
+      Line := Trim(SL[I]);
+      if Line = '' then Continue;
+      if I = 0 then
+        ACut := Line = 'cut'
+      else if Copy(Line, 1, 7) = 'file://' then
+        APaths.Add(URIToPath(Line));
     end;
-  finally
-    SL.Free;
-    MS.Free;
+  end
+  else
+  begin
+    SL.Text := Clipboard.AsText;
+    for I := 0 to SL.Count - 1 do
+    begin
+      Line := Trim(SL[I]);
+      if Copy(Line, 1, 7) = 'file://' then Line := URIToPath(Line);
+      {$IFDEF WINDOWS}
+      // A path copied from Explorer's address bar may come quoted.
+      if (Length(Line) >= 2) and (Line[1] = '"') and (Line[Length(Line)] = '"') then
+        Line := Copy(Line, 2, Length(Line) - 2);
+      {$ENDIF}
+      if IsAbsolutePath(Line) and
+         (FileExists(Line) or DirectoryExists(Line)) then
+        APaths.Add(Line);
+    end;
   end;
   Result := APaths.Count > 0;
 end;
@@ -3151,36 +3060,29 @@ end;
 procedure TMainForm.OfferEmptySourceRemoval(ADirs: TStrings);
 var
   Candidates, Dirs, Junk, AllDirs, AllJunk: TStringList;
+  CandidatesOwner, DirsOwner, JunkOwner, AllDirsOwner, AllJunkOwner: specialize TOwned<TStringList>;
   I: Integer;
 begin
-  Candidates := TStringList.Create;
-  Dirs := TStringList.Create;
-  Junk := TStringList.Create;
-  AllDirs := TStringList.Create;
-  AllJunk := TStringList.Create;
-  try
-    for I := 0 to ADirs.Count - 1 do
-      if DirectoryExists(ADirs[I]) and not IsProtectedFolder(ADirs[I]) and IsEmptyTree(ADirs[I]) then
-      begin
-        CollectEmptyTrees(ADirs[I], True, Dirs, Junk);
-        AllDirs.AddStrings(Dirs);
-        AllJunk.AddStrings(Junk);
-        Candidates.Add(ADirs[I]);
-      end;
-    if Candidates.Count = 0 then Exit;
-    if Settings.AutoRemoveEmptySource or
-       ConfirmListDialog('Move left empty folders',
-         'The move left these folders empty. Remove them?', Candidates, 'Remove') then
+  Candidates := CandidatesOwner.Own(TStringList.Create);
+  Dirs := DirsOwner.Own(TStringList.Create);
+  Junk := JunkOwner.Own(TStringList.Create);
+  AllDirs := AllDirsOwner.Own(TStringList.Create);
+  AllJunk := AllJunkOwner.Own(TStringList.Create);
+  for I := 0 to ADirs.Count - 1 do
+    if DirectoryExists(ADirs[I]) and not IsProtectedFolder(ADirs[I]) and IsEmptyTree(ADirs[I]) then
     begin
-      RemoveEmptyTrees(AllDirs, AllJunk);
-      RefreshPanesFor('', True);
+      CollectEmptyTrees(ADirs[I], True, Dirs, Junk);
+      AllDirs.AddStrings(Dirs);
+      AllJunk.AddStrings(Junk);
+      Candidates.Add(ADirs[I]);
     end;
-  finally
-    AllJunk.Free;
-    AllDirs.Free;
-    Junk.Free;
-    Dirs.Free;
-    Candidates.Free;
+  if Candidates.Count = 0 then Exit;
+  if Settings.AutoRemoveEmptySource or
+     ConfirmListDialog('Move left empty folders',
+       'The move left these folders empty. Remove them?', Candidates, 'Remove') then
+  begin
+    RemoveEmptyTrees(AllDirs, AllJunk);
+    RefreshPanesFor('', True);
   end;
 end;
 
@@ -3209,6 +3111,7 @@ end;
 procedure TMainForm.PaneMenu(APane: TFilePane; const AScreenPt: TPoint; ABackground: Boolean);
 var
   Items: TList;
+  ItemsOwner: specialize TOwned<TList>;
   Item: TFileItem;
   Single, AllArchives, AnyDir, AnyFile: Boolean;
   Sub: TMenuItem;
@@ -3270,16 +3173,12 @@ begin
     AddItem(FCtxMenu.Items, 'Copy folder path', @ActCopyPath, 'Ctrl+Shift+C');
     AddItem(FCtxMenu.Items, 'Calculate folder sizes', @ActAllFolderSizes);
     AddItem(FCtxMenu.Items, 'Remove empty folders here…', @ActRemoveEmptyHere);
-    Items := TList.Create;
+    Items := ItemsOwner.Own(TList.Create);
   end
   else
   begin
-    Items := APane.SelectedItems;
-    if Items.Count = 0 then
-    begin
-      Items.Free;
-      Exit;
-    end;
+    Items := ItemsOwner.Own(APane.SelectedItems);
+    if Items.Count = 0 then Exit;
     Single := Items.Count = 1;
     Item := TFileItem(Items[0]);
     AllArchives := True;
@@ -3385,34 +3284,30 @@ begin
       AddItem(FCtxMenu.Items, 'Bookmark', @ActBookmark);
     AddItem(FCtxMenu.Items, 'Bookmark this folder', @ActBookmark, 'Ctrl+D', 1);
   end;
-  try
-    CustomAdded := False;
-    for I := 0 to Settings.Actions.Count - 1 do
+  CustomAdded := False;
+  for I := 0 to Settings.Actions.Count - 1 do
+  begin
+    A := TCustomAction(Settings.Actions[I]);
+    if CustomApplies(A, Items, ABackground) then
     begin
-      A := TCustomAction(Settings.Actions[I]);
-      if CustomApplies(A, Items, ABackground) then
+      if not CustomAdded then
       begin
-        if not CustomAdded then
-        begin
-          AddSeparator(FCtxMenu.Items);
-          CustomAdded := True;
-        end;
-        AddItem(FCtxMenu.Items, A.Caption, @ActCustom, A.Shortcut, I);
+        AddSeparator(FCtxMenu.Items);
+        CustomAdded := True;
       end;
+      AddItem(FCtxMenu.Items, A.Caption, @ActCustom, A.Shortcut, I);
     end;
-    if not APane.InTrash then
-    begin
-      AddSeparator(FCtxMenu.Items);
-      AddScriptsMenu;
-    end;
-    // Properties comes last, as in every other file manager.
-    if ABackground or Single then
-    begin
-      AddSeparator(FCtxMenu.Items);
-      AddItem(FCtxMenu.Items, 'Properties', @ActProperties, 'Alt+Enter');
-    end;
-  finally
-    Items.Free;
+  end;
+  if not APane.InTrash then
+  begin
+    AddSeparator(FCtxMenu.Items);
+    AddScriptsMenu;
+  end;
+  // Properties comes last, as in every other file manager.
+  if ABackground or Single then
+  begin
+    AddSeparator(FCtxMenu.Items);
+    AddItem(FCtxMenu.Items, 'Properties', @ActProperties, 'Alt+Enter');
   end;
   TidySeparators(FCtxMenu.Items);
   FCtxMenu.PopUp(AScreenPt.X, AScreenPt.Y);
@@ -3452,66 +3347,58 @@ end;
 procedure TMainForm.PruneEmpty(const ARoots: TStrings; AIncludeRoots: Boolean; const AWhy: string);
 var
   Dirs, Junk, AllDirs, AllJunk, Preview, Kept: TStringList;
+  DirsOwner, JunkOwner, AllDirsOwner, AllJunkOwner, PreviewOwner, KeptOwner: specialize TOwned<TStringList>;
   I: Integer;
   R: TPruneResult;
 begin
-  Dirs := TStringList.Create;
-  Junk := TStringList.Create;
-  AllDirs := TStringList.Create;
-  AllJunk := TStringList.Create;
-  Preview := TStringList.Create;
-  Kept := TStringList.Create;
+  Dirs := DirsOwner.Own(TStringList.Create);
+  Junk := JunkOwner.Own(TStringList.Create);
+  AllDirs := AllDirsOwner.Own(TStringList.Create);
+  AllJunk := AllJunkOwner.Own(TStringList.Create);
+  Preview := PreviewOwner.Own(TStringList.Create);
+  Kept := KeptOwner.Own(TStringList.Create);
+  // Searching a big tree takes a moment: show that something is happening.
+  if FPruning then Exit;
+  FPruning := True;
+  BeginWait;
+  FStatusLabel.Caption := 'Looking for empty folders…';
+  PaintNow(FStatusLabel);
   try
-    // Searching a big tree takes a moment: show that something is happening.
-    if FPruning then Exit;
-    FPruning := True;
-    BeginWait;
-    FStatusLabel.Caption := 'Looking for empty folders…';
-    PaintNow(FStatusLabel);
-    try
-      for I := 0 to ARoots.Count - 1 do
-      begin
-        CollectEmptyTrees(ARoots[I], AIncludeRoots, Dirs, Junk);
-        AllDirs.AddStrings(Dirs);
-        AllJunk.AddStrings(Junk);
-      end;
-    finally
-      EndWait;
-      FPruning := False;
-      UpdateStatus;
-    end;
-    if AllDirs.Count = 0 then
+    for I := 0 to ARoots.Count - 1 do
     begin
-      MessageDlg('No removable empty folders found.', mtInformation, [mbOK], 0);
-      Exit;
+      CollectEmptyTrees(ARoots[I], AIncludeRoots, Dirs, Junk);
+      AllDirs.AddStrings(Dirs);
+      AllJunk.AddStrings(Junk);
     end;
-    for I := 0 to AllDirs.Count - 1 do
-      Preview.Add('folder  ' + AllDirs[I]);
-    for I := 0 to AllJunk.Count - 1 do
-      Preview.Add('junk → ' + TrashName + '  ' + AllJunk[I]);
-    if not ConfirmListDialog('Remove empty folders',
-      Format('%s %d empty folder(s) will be removed%s.', [AWhy, AllDirs.Count,
-        IfThen(AllJunk.Count > 0, Format(', and %d junk file(s) moved to the %s', [AllJunk.Count, TrashName]), '')]),
-      Preview, 'Remove') then Exit;
-    BeginWait;
-    try
-      R := RemoveEmptyTrees(AllDirs, AllJunk, Kept);
-    finally
-      EndWait;
-    end;
-    FStatusLabel.Caption := Format('Removed %d empty folder(s)%s.', [R.Removed,
-      IfThen(R.Failed > 0, Format(', %d kept', [R.Failed]), '')]);
-    RefreshPanesFor('', True);
-    if Kept.Count > 0 then
-      PairsDialog(Format('%d folder(s) kept', [R.Failed]), Kept, 'Folder', 'Why');
   finally
-    Kept.Free;
-    Preview.Free;
-    AllJunk.Free;
-    AllDirs.Free;
-    Junk.Free;
-    Dirs.Free;
+    EndWait;
+    FPruning := False;
+    UpdateStatus;
   end;
+  if AllDirs.Count = 0 then
+  begin
+    MessageDlg('No removable empty folders found.', mtInformation, [mbOK], 0);
+    Exit;
+  end;
+  for I := 0 to AllDirs.Count - 1 do
+    Preview.Add('folder  ' + AllDirs[I]);
+  for I := 0 to AllJunk.Count - 1 do
+    Preview.Add('junk → ' + TrashName + '  ' + AllJunk[I]);
+  if not ConfirmListDialog('Remove empty folders',
+    Format('%s %d empty folder(s) will be removed%s.', [AWhy, AllDirs.Count,
+      IfThen(AllJunk.Count > 0, Format(', and %d junk file(s) moved to the %s', [AllJunk.Count, TrashName]), '')]),
+    Preview, 'Remove') then Exit;
+  BeginWait;
+  try
+    R := RemoveEmptyTrees(AllDirs, AllJunk, Kept);
+  finally
+    EndWait;
+  end;
+  FStatusLabel.Caption := Format('Removed %d empty folder(s)%s.', [R.Removed,
+    IfThen(R.Failed > 0, Format(', %d kept', [R.Failed]), '')]);
+  RefreshPanesFor('', True);
+  if Kept.Count > 0 then
+    PairsDialog(Format('%d folder(s) kept', [R.Failed]), Kept, 'Folder', 'Why');
 end;
 
 { AStart False hands back the job unqueued, for the caller to adjust and
@@ -3550,32 +3437,29 @@ end;
 procedure TMainForm.CopyOrMoveOther(AMove: Boolean);
 var
   Paths: TStringList;
+  PathsOwner: specialize TOwned<TStringList>;
   Dest, Verb: string;
   Verify, Ask: Boolean;
   Choice: TConflictChoice;
   J: TCopyJob;
 begin
-  Paths := TargetPaths;
-  try
-    if Paths.Count = 0 then Exit;
-    Dest := FPanes[1 - FCtxPane.Index].Dir;
-    Verify := Settings.VerifyCopies;
-    Verb := IfThen(AMove, 'Move', 'Copy');
-    if not CopyDialog(Verb, Format('%s %d item(s) to:', [Verb, Paths.Count]), Paths, AMove,
-      Dest, Verify, Ask, Choice) then Exit;
-    if not DirectoryExists(Dest) then
-    begin
-      MessageDlg('Folder not found: ' + Dest, mtError, [mbOK], 0);
-      Exit;
-    end;
-    J := QueueCopy(Paths, Dest, AMove, False, False);
-    J.Verify := Verify;
-    J.ConflictPreset := not Ask;
-    J.ConflictPresetChoice := Choice;
-    Jobs.Add(J);
-  finally
-    Paths.Free;
+  Paths := PathsOwner.Own(TargetPaths);
+  if Paths.Count = 0 then Exit;
+  Dest := FPanes[1 - FCtxPane.Index].Dir;
+  Verify := Settings.VerifyCopies;
+  Verb := IfThen(AMove, 'Move', 'Copy');
+  if not CopyDialog(Verb, Format('%s %d item(s) to:', [Verb, Paths.Count]), Paths, AMove,
+    Dest, Verify, Ask, Choice) then Exit;
+  if not DirectoryExists(Dest) then
+  begin
+    MessageDlg('Folder not found: ' + Dest, mtError, [mbOK], 0);
+    Exit;
   end;
+  J := QueueCopy(Paths, Dest, AMove, False, False);
+  J.Verify := Verify;
+  J.ConflictPreset := not Ask;
+  J.ConflictPresetChoice := Choice;
+  Jobs.Add(J);
 end;
 
 { Reloads the panes showing ADir (or inside it, or above it) when the folder
@@ -3600,34 +3484,31 @@ end;
 procedure TMainForm.RunCustom(AAction: TCustomAction);
 var
   Items: TList;
+  ItemsOwner: specialize TOwned<TList>;
   Cmd, Quoted: string;
   SB: TStringBuilder;
+  SBOwner: specialize TOwned<TStringBuilder>;
   I: Integer;
 begin
   if FCtxPane = nil then FCtxPane := ActivePane;
-  Items := TargetItems;
-  SB := TStringBuilder.Create;
-  try
-    if not CustomApplies(AAction, Items, FCtxBackground) then Exit;
-    for I := 0 to Items.Count - 1 do
-    begin
-      if I > 0 then SB.Append(' ');
-      SB.Append(ShellQuote(FCtxPane.PathOf(TFileItem(Items[I]))));
-    end;
-    Quoted := SB.ToString;
-    Cmd := AAction.Command;
-    Cmd := StringReplace(Cmd, '%f', Quoted, [rfReplaceAll]);
-    Cmd := StringReplace(Cmd, '%d', ShellQuote(FCtxPane.Dir), [rfReplaceAll]);
-    if Items.Count > 0 then
-    begin
-      Cmd := StringReplace(Cmd, '%p', ShellQuote(FCtxPane.PathOf(TFileItem(Items[0]))), [rfReplaceAll]);
-      Cmd := StringReplace(Cmd, '%n', ShellQuote(TFileItem(Items[0]).Name), [rfReplaceAll]);
-    end;
-    LaunchShell(Cmd, FCtxPane.Dir);
-  finally
-    SB.Free;
-    Items.Free;
+  Items := ItemsOwner.Own(TargetItems);
+  SB := SBOwner.Own(TStringBuilder.Create);
+  if not CustomApplies(AAction, Items, FCtxBackground) then Exit;
+  for I := 0 to Items.Count - 1 do
+  begin
+    if I > 0 then SB.Append(' ');
+    SB.Append(ShellQuote(FCtxPane.PathOf(TFileItem(Items[I]))));
   end;
+  Quoted := SB.ToString;
+  Cmd := AAction.Command;
+  Cmd := StringReplace(Cmd, '%f', Quoted, [rfReplaceAll]);
+  Cmd := StringReplace(Cmd, '%d', ShellQuote(FCtxPane.Dir), [rfReplaceAll]);
+  if Items.Count > 0 then
+  begin
+    Cmd := StringReplace(Cmd, '%p', ShellQuote(FCtxPane.PathOf(TFileItem(Items[0]))), [rfReplaceAll]);
+    Cmd := StringReplace(Cmd, '%n', ShellQuote(TFileItem(Items[0]).Name), [rfReplaceAll]);
+  end;
+  LaunchShell(Cmd, FCtxPane.Dir);
 end;
 
 procedure TMainForm.SetActivePane(AIndex: Integer);
@@ -3651,7 +3532,9 @@ end;
 procedure TMainForm.SetClipboardPaths(APaths: TStrings; ACut: Boolean);
 var
   Gnome, Uris, Plain: TStringBuilder;
+  GnomeOwner, UrisOwner, PlainOwner: specialize TOwned<TStringBuilder>;
   MS: TMemoryStream;
+  MSOwner: specialize TOwned<TMemoryStream>;
   I: Integer;
   S: RawByteString;
 begin
@@ -3662,47 +3545,40 @@ begin
     Exit;
   end;
   {$ENDIF}
-  Gnome := TStringBuilder.Create;
-  Uris := TStringBuilder.Create;
-  Plain := TStringBuilder.Create;
-  MS := TMemoryStream.Create;
-  try
-    Gnome.Append(IfThen(ACut, 'cut', 'copy'));
-    for I := 0 to APaths.Count - 1 do
-    begin
-      Gnome.Append(#10).Append(URIEncodePath(APaths[I]));
-      Uris.Append(URIEncodePath(APaths[I])).Append(#13#10);
-      if I > 0 then Plain.Append(#10);
-      Plain.Append(APaths[I]);
-    end;
-    Clipboard.Open;
-    try
-      Clipboard.Clear;
-      S := Gnome.ToString;
-      MS.Clear;
-      MS.WriteBuffer(S[1], Length(S));
-      MS.Position := 0;
-      Clipboard.AddFormat(FClipFormat, MS);
-      S := Uris.ToString;
-      MS.Clear;
-      MS.WriteBuffer(S[1], Length(S));
-      MS.Position := 0;
-      Clipboard.AddFormat(FUriFormat, MS);
-      S := Plain.ToString;
-      MS.Clear;
-      MS.WriteBuffer(S[1], Length(S));
-      MS.Position := 0;
-      Clipboard.AddFormat(PredefinedClipboardFormat(pcfText), MS);
-    finally
-      Clipboard.Close;
-    end;
-    FCut := ACut;
-  finally
-    MS.Free;
-    Plain.Free;
-    Uris.Free;
-    Gnome.Free;
+  Gnome := GnomeOwner.Own(TStringBuilder.Create);
+  Uris := UrisOwner.Own(TStringBuilder.Create);
+  Plain := PlainOwner.Own(TStringBuilder.Create);
+  MS := MSOwner.Own(TMemoryStream.Create);
+  Gnome.Append(IfThen(ACut, 'cut', 'copy'));
+  for I := 0 to APaths.Count - 1 do
+  begin
+    Gnome.Append(#10).Append(URIEncodePath(APaths[I]));
+    Uris.Append(URIEncodePath(APaths[I])).Append(#13#10);
+    if I > 0 then Plain.Append(#10);
+    Plain.Append(APaths[I]);
   end;
+  Clipboard.Open;
+  try
+    Clipboard.Clear;
+    S := Gnome.ToString;
+    MS.Clear;
+    MS.WriteBuffer(S[1], Length(S));
+    MS.Position := 0;
+    Clipboard.AddFormat(FClipFormat, MS);
+    S := Uris.ToString;
+    MS.Clear;
+    MS.WriteBuffer(S[1], Length(S));
+    MS.Position := 0;
+    Clipboard.AddFormat(FUriFormat, MS);
+    S := Plain.ToString;
+    MS.Clear;
+    MS.WriteBuffer(S[1], Length(S));
+    MS.Position := 0;
+    Clipboard.AddFormat(PredefinedClipboardFormat(pcfText), MS);
+  finally
+    Clipboard.Close;
+  end;
+  FCut := ACut;
 end;
 
 procedure TMainForm.ShowMenuAtCursor;
@@ -3841,39 +3717,36 @@ var
   J: TJob;
   S: string;
   Lines: TStringList;
+  LinesOwner: specialize TOwned<TStringList>;
 begin
-  Lines := TStringList.Create;
-  try
-    for I := 0 to Jobs.Count - 1 do
+  Lines := LinesOwner.Own(TStringList.Create);
+  for I := 0 to Jobs.Count - 1 do
+  begin
+    J := Jobs.Job(I);
+    S := Marks[J.State] + '  ' + J.Title;
+    if J.Paused and (J.State = jsRunning) then S := PausedMark + '  ' + J.Title;
+    if J.State = jsRunning then
     begin
-      J := Jobs.Job(I);
-      S := Marks[J.State] + '  ' + J.Title;
-      if J.Paused and (J.State = jsRunning) then S := PausedMark + '  ' + J.Title;
-      if J.State = jsRunning then
-      begin
-        if J.ProgressText <> '' then S := S + '  —  ' + J.ProgressText;
-        if J.Detail <> '' then S := S + '  —  ' + J.Detail;
-      end
-      else if J.State = jsFailed then
-        S := S + Format('  —  %d problem(s); double-click for details', [J.Errors.Count])
-      else if (J.State = jsDone) and (J.Summary <> '') then
-        S := S + '  —  ' + J.Summary
-      else if J.State = jsQueued then
-        S := S + '  —  waiting for the drive';
-      // The object carries the bar's fill in thousandths, plus one; 0 = no bar.
-      if (J.State = jsRunning) and (J.Total > 0) then
-        Lines.AddObject(S, TObject(PtrInt(1 + Min(1000, Max(0, Round(J.Done * 1000 / J.Total))))))
-      else
-        Lines.Add(S);
-    end;
-    Sel := FJobsList.ItemIndex;
-    if FJobsList.Items.Text <> Lines.Text then
-    begin
-      FJobsList.Items.Assign(Lines);
-      if Sel < FJobsList.Items.Count then FJobsList.ItemIndex := Sel;
-    end;
-  finally
-    Lines.Free;
+      if J.ProgressText <> '' then S := S + '  —  ' + J.ProgressText;
+      if J.Detail <> '' then S := S + '  —  ' + J.Detail;
+    end
+    else if J.State = jsFailed then
+      S := S + Format('  —  %d problem(s); double-click for details', [J.Errors.Count])
+    else if (J.State = jsDone) and (J.Summary <> '') then
+      S := S + '  —  ' + J.Summary
+    else if J.State = jsQueued then
+      S := S + '  —  waiting for the drive';
+    // The object carries the bar's fill in thousandths, plus one; 0 = no bar.
+    if (J.State = jsRunning) and (J.Total > 0) then
+      Lines.AddObject(S, TObject(PtrInt(1 + Min(1000, Max(0, Round(J.Done * 1000 / J.Total))))))
+    else
+      Lines.Add(S);
+  end;
+  Sel := FJobsList.ItemIndex;
+  if FJobsList.Items.Text <> Lines.Text then
+  begin
+    FJobsList.Items.Assign(Lines);
+    if Sel < FJobsList.Items.Count then FJobsList.ItemIndex := Sel;
   end;
 end;
 
@@ -3999,41 +3872,38 @@ end;
 procedure TMainForm.FormDropFilesEvent(Sender: TObject; const FileNames: array of string);
 var
   Paths: TStringList;
+  PathsOwner: specialize TOwned<TStringList>;
   I: Integer;
   Pt: TPoint;
   Dest: string;
   P: TPlace;
 begin
-  Paths := TStringList.Create;
-  try
-    for I := Low(FileNames) to High(FileNames) do
-      if FileNames[I] <> '' then
-        Paths.Add(ExcludeTrailingPathDelimiter(FileNames[I]));
-    if Paths.Count = 0 then Exit;
-    // The drop lands where the pointer is: a pane (or a folder row in it), a
-    // sidebar place, or else the active pane's folder.
-    Dest := ActivePane.Dir;
-    if FSidebar.Visible then
+  Paths := PathsOwner.Own(TStringList.Create);
+  for I := Low(FileNames) to High(FileNames) do
+    if FileNames[I] <> '' then
+      Paths.Add(ExcludeTrailingPathDelimiter(FileNames[I]));
+  if Paths.Count = 0 then Exit;
+  // The drop lands where the pointer is: a pane (or a folder row in it), a
+  // sidebar place, or else the active pane's folder.
+  Dest := ActivePane.Dir;
+  if FSidebar.Visible then
+  begin
+    Pt := FSidebar.ScreenToClient(Mouse.CursorPos);
+    if PtInRect(FSidebar.ClientRect, Pt) then
     begin
-      Pt := FSidebar.ScreenToClient(Mouse.CursorPos);
-      if PtInRect(FSidebar.ClientRect, Pt) then
-      begin
-        P := FSidebar.PlaceAt(Pt.X, Pt.Y);
-        if P = nil then Exit;
-        Dest := P.Path;
-      end;
+      P := FSidebar.PlaceAt(Pt.X, Pt.Y);
+      if P = nil then Exit;
+      Dest := P.Path;
     end;
-    for I := 0 to 1 do
-      if FPanes[I].Visible then
-      begin
-        Pt := FPanes[I].Grid.ScreenToClient(Mouse.CursorPos);
-        if PtInRect(FPanes[I].Grid.ClientRect, Pt) then
-          Dest := FPanes[I].DropDirAt(Pt.X, Pt.Y, Paths);
-      end;
-    DropInto(Paths, Dest);
-  finally
-    Paths.Free;
   end;
+  for I := 0 to 1 do
+    if FPanes[I].Visible then
+    begin
+      Pt := FPanes[I].Grid.ScreenToClient(Mouse.CursorPos);
+      if PtInRect(FPanes[I].Grid.ClientRect, Pt) then
+        Dest := FPanes[I].DropDirAt(Pt.X, Pt.Y, Paths);
+    end;
+  DropInto(Paths, Dest);
 end;
 
 procedure TMainForm.GridDragDrop(Sender, Source: TObject; X, Y: Integer);
@@ -4098,6 +3968,7 @@ procedure TMainForm.DragOutTimerTick(Sender: TObject);
 var
   Pt, Org: TPoint;
   Paths: TStringList;
+  PathsOwner: specialize TOwned<TStringList>;
 begin
   if (FDragPaths = nil) or not DragManager.IsDragging then
   begin
@@ -4108,15 +3979,11 @@ begin
   Org := ClientToScreen(Point(0, 0));
   if PtInRect(Rect(Org.X, Org.Y, Org.X + ClientWidth, Org.Y + ClientHeight), Pt) then Exit;
   FDragOutTimer.Enabled := False;
-  Paths := TStringList.Create;
-  try
-    Paths.Assign(FDragPaths);
-    DragManager.DragStop(False);    // ends the in-app drag (GridEndDrag)
-    if not StartNativeDrag(Self, Paths) then
-      FStatusLabel.Caption := 'Could not start a drag to other programs.';
-  finally
-    Paths.Free;
-  end;
+  Paths := PathsOwner.Own(TStringList.Create);
+  Paths.Assign(FDragPaths);
+  DragManager.DragStop(False);    // ends the in-app drag (GridEndDrag)
+  if not StartNativeDrag(Self, Paths) then
+    FStatusLabel.Caption := 'Could not start a drag to other programs.';
 end;
 
 function TMainForm.PaneOfGrid(AGrid: TObject): TFilePane;

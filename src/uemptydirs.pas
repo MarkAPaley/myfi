@@ -9,7 +9,7 @@ unit uEmptyDirs;
 interface
 
 uses
-  Classes, SysUtils, Math, uUtils, uPlatform, uSettings, uFileItems;
+  Classes, SysUtils, Math, uOwned, uUtils, uPlatform, uSettings, uFileItems;
 
 type
   TPruneResult = record
@@ -101,21 +101,18 @@ var
 function IsXdgDir(const P: string): Boolean;
 var
   I: Integer;
+  Lock: TLockGuard;
 begin
   Result := False;
-  XdgLock.Enter;
-  try
-    if (XdgCache = nil) or (GetTickCount64 - XdgCacheTime > 5000) then
-    begin
-      XdgCache.Free;
-      XdgCache := XdgUserDirs;
-      XdgCacheTime := GetTickCount64;
-    end;
-    for I := 0 to XdgCache.Count - 1 do
-      if SamePath(XdgCache.ValueFromIndex[I], P) then Exit(True);
-  finally
-    XdgLock.Leave;
+  Lock.Enter(XdgLock);
+  if (XdgCache = nil) or (GetTickCount64 - XdgCacheTime > 5000) then
+  begin
+    XdgCache.Free;
+    XdgCache := XdgUserDirs;
+    XdgCacheTime := GetTickCount64;
   end;
+  for I := 0 to XdgCache.Count - 1 do
+    if SamePath(XdgCache.ValueFromIndex[I], P) then Exit(True);
 end;
 
 procedure TCancelToken.Cancel;
@@ -319,6 +316,7 @@ var
   Err, N, Full: string;
   I: Integer;
   LocalJunk: TStringList;
+  LocalJunkOwner: specialize TOwned<TStringList>;
   AllEmpty: Boolean;
 begin
   Result := False;
@@ -340,37 +338,33 @@ begin
   if SkipWhileWalking(NormalizeDir(ADir), HomeDir) then Exit;
   if not ReadDirEntries(ADir, Entries, Err) then Exit;
   if ALimits <> nil then Dec(ALimits^.Budget, Length(Entries) + 1);
-  LocalJunk := TStringList.Create;
-  try
-    for I := 0 to High(Entries) do
+  LocalJunk := LocalJunkOwner.Own(TStringList.Create);
+  for I := 0 to High(Entries) do
+  begin
+    N := Entries[I].Name;
+    Full := CombinePath(ADir, N);
+    if Entries[I].Failed then
+      AllEmpty := False
+    else if Entries[I].Info.IsDir then
     begin
-      N := Entries[I].Name;
-      Full := CombinePath(ADir, N);
-      if Entries[I].Failed then
+      if N = '.git' then
         AllEmpty := False
-      else if Entries[I].Info.IsDir then
-      begin
-        if N = '.git' then
-          AllEmpty := False
-        else if not Walk(Full, ADirs, AJunk, ALimits) then
-          AllEmpty := False;
-      end
-      else if Settings.JunkCountsAsEmpty and Entries[I].Info.IsFile and IsJunkName(N) then
-        LocalJunk.Add(Full)
-      else
+      else if not Walk(Full, ADirs, AJunk, ALimits) then
         AllEmpty := False;
-    end;
-    // A folder this user may not remove stays, and so does what holds it.
-    if AllEmpty and not CanRemoveDir(ADir, LocalJunk.Count > 0) then
+    end
+    else if Settings.JunkCountsAsEmpty and Entries[I].Info.IsFile and IsJunkName(N) then
+      LocalJunk.Add(Full)
+    else
       AllEmpty := False;
-    if AllEmpty and ((ALimits = nil) or not ALimits^.Stopped) then
-    begin
-      AJunk.AddStrings(LocalJunk);
-      ADirs.Add(ADir);
-      Result := True;
-    end;
-  finally
-    LocalJunk.Free;
+  end;
+  // A folder this user may not remove stays, and so does what holds it.
+  if AllEmpty and not CanRemoveDir(ADir, LocalJunk.Count > 0) then
+    AllEmpty := False;
+  if AllEmpty and ((ALimits = nil) or not ALimits^.Stopped) then
+  begin
+    AJunk.AddStrings(LocalJunk);
+    ADirs.Add(ADir);
+    Result := True;
   end;
 end;
 

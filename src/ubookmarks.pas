@@ -9,7 +9,7 @@ unit uBookmarks;
 interface
 
 uses
-  Classes, SysUtils, uUtils;
+  Classes, SysUtils, uOwned, uUtils;
 
 type
   TBookmark = class
@@ -116,6 +116,7 @@ end;
 procedure TBookmarkList.Load;
 var
   SL: TStringList;
+  SLOwner: specialize TOwned<TStringList>;
   I, Sp: Integer;
   B: TBookmark;
   Line: string;
@@ -124,26 +125,22 @@ begin
     TBookmark(FItems[I]).Free;
   FItems.Clear;
   if not FileExists(FileName) then Exit;
-  SL := TStringList.Create;
-  try
-    SL.LoadFromFile(FileName);
-    for I := 0 to SL.Count - 1 do
+  SL := SLOwner.Own(TStringList.Create);
+  SL.LoadFromFile(FileName);
+  for I := 0 to SL.Count - 1 do
+  begin
+    Line := Trim(SL[I]);
+    if Line = '' then Continue;
+    B := TBookmark.Create;
+    Sp := Pos(' ', Line);
+    if Sp > 0 then
     begin
-      Line := Trim(SL[I]);
-      if Line = '' then Continue;
-      B := TBookmark.Create;
-      Sp := Pos(' ', Line);
-      if Sp > 0 then
-      begin
-        B.URI := Copy(Line, 1, Sp - 1);
-        B.Caption := Trim(Copy(Line, Sp + 1, MaxInt));
-      end
-      else
-        B.URI := Line;
-      FItems.Add(B);
-    end;
-  finally
-    SL.Free;
+      B.URI := Copy(Line, 1, Sp - 1);
+      B.Caption := Trim(Copy(Line, Sp + 1, MaxInt));
+    end
+    else
+      B.URI := Line;
+    FItems.Add(B);
   end;
 end;
 
@@ -159,21 +156,18 @@ end;
 procedure TBookmarkList.Save;
 var
   SB: TStringBuilder;
+  SBOwner: specialize TOwned<TStringBuilder>;
   I: Integer;
 begin
-  SB := TStringBuilder.Create;
-  try
-    for I := 0 to FItems.Count - 1 do
-    begin
-      SB.Append(Items[I].URI);
-      if Items[I].Caption <> '' then
-        SB.Append(' ').Append(Items[I].Caption);
-      SB.Append(#10);
-    end;
-    AtomicWriteText(FileName, SB.ToString);
-  finally
-    SB.Free;
+  SB := SBOwner.Own(TStringBuilder.Create);
+  for I := 0 to FItems.Count - 1 do
+  begin
+    SB.Append(Items[I].URI);
+    if Items[I].Caption <> '' then
+      SB.Append(' ').Append(Items[I].Caption);
+    SB.Append(#10);
   end;
+  AtomicWriteText(FileName, SB.ToString);
 end;
 
 destructor TBookmarkList.Destroy;

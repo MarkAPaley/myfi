@@ -17,7 +17,7 @@ interface
 uses
   Classes, SysUtils, Types, Math, Controls, Graphics, Grids, ExtCtrls, StdCtrls,
   ComCtrls, LCLType, LCLIntf, Menus, Forms, LazUTF8, Masks,
-  uUtils, uPlatform, uSettings, uFileItems, uEmptyDirs, uMenuItems, uWait;
+  uOwned, uUtils, uPlatform, uSettings, uFileItems, uEmptyDirs, uMenuItems, uWait;
 
 type
   TColId = (ciName, ciType, ciSize, ciDate);
@@ -398,28 +398,25 @@ end;
 procedure TFilePane.CalculateFolderSizes(AOnlyCursor: Boolean);
 var
   Names: TStringList;
+  NamesOwner: specialize TOwned<TStringList>;
   I: Integer;
 begin
-  Names := TStringList.Create;
-  try
-    if AOnlyCursor then
-    begin
-      if (CursorItem <> nil) and CursorItem.IsDir then
-        Names.Add(CursorItem.Name);
-    end
-    else
-      for I := 0 to FItems.Count - 1 do
-        if FItems[I].IsDir and (FItems[I].Selected or (SelectionCount = 0)) then
-          Names.Add(FItems[I].Name);
-    for I := 0 to Names.Count - 1 do
-      FItems[FItems.IndexOfName(Names[I])].SizeBusy := True;
-    if Names.Count > 0 then
-    begin
-      TSizeThread.Create(Self, FSizeGen, FDir, Names);
-      FGrid.Invalidate;
-    end;
-  finally
-    Names.Free;
+  Names := NamesOwner.Own(TStringList.Create);
+  if AOnlyCursor then
+  begin
+    if (CursorItem <> nil) and CursorItem.IsDir then
+      Names.Add(CursorItem.Name);
+  end
+  else
+    for I := 0 to FItems.Count - 1 do
+      if FItems[I].IsDir and (FItems[I].Selected or (SelectionCount = 0)) then
+        Names.Add(FItems[I].Name);
+  for I := 0 to Names.Count - 1 do
+    FItems[FItems.IndexOfName(Names[I])].SizeBusy := True;
+  if Names.Count > 0 then
+  begin
+    TSizeThread.Create(Self, FSizeGen, FDir, Names);
+    FGrid.Invalidate;
   end;
 end;
 
@@ -1521,40 +1518,37 @@ procedure TFilePane.Reload;
 var
   CurName, Err: string;
   Sel: TStringList;
+  SelOwner: specialize TOwned<TStringList>;
   I, TopRowKeep: Integer;
 begin
   Inc(FSizeGen);   // results from older size threads are ignored
   CurName := '';
   if CursorItem <> nil then CurName := CursorItem.Name;
   TopRowKeep := FGrid.TopRow;
-  Sel := TStringList.Create;
-  try
-    Sel.Sorted := True;
-    for I := 0 to FItems.Count - 1 do
-      if FItems[I].Selected then Sel.Add(FItems[I].Name);
-    // The stamp is read before the folder: a change made during the scan
-    // then still shows as a newer stamp, and the next check reads again.
-    FDirStamp := ReadDirStamp;
-    if ScanFolder(FDir, FItems, Err) then
-      FError := ''
-    else
-      FError := 'Cannot read folder: ' + Err;
-    FInTrash := TrashInfoDir(FDir) <> '';
-    if FInTrash then LoadTrashInfo(FDir, FItems);
-    FFiltered := 0;
-    if FFilter <> '' then
-      for I := FItems.Count - 1 downto 0 do
-        if not FilterMatches(FItems[I].Name) then
-        begin
-          FItems.Delete(I);
-          Inc(FFiltered);
-        end;
-    FItems.Sort(SortCol, SortDesc, SortByKind);
-    for I := 0 to FItems.Count - 1 do
-      FItems[I].Selected := Sel.IndexOf(FItems[I].Name) >= 0;
-  finally
-    Sel.Free;
-  end;
+  Sel := SelOwner.Own(TStringList.Create);
+  Sel.Sorted := True;
+  for I := 0 to FItems.Count - 1 do
+    if FItems[I].Selected then Sel.Add(FItems[I].Name);
+  // The stamp is read before the folder: a change made during the scan
+  // then still shows as a newer stamp, and the next check reads again.
+  FDirStamp := ReadDirStamp;
+  if ScanFolder(FDir, FItems, Err) then
+    FError := ''
+  else
+    FError := 'Cannot read folder: ' + Err;
+  FInTrash := TrashInfoDir(FDir) <> '';
+  if FInTrash then LoadTrashInfo(FDir, FItems);
+  FFiltered := 0;
+  if FFilter <> '' then
+    for I := FItems.Count - 1 downto 0 do
+      if not FilterMatches(FItems[I].Name) then
+      begin
+        FItems.Delete(I);
+        Inc(FFiltered);
+      end;
+  FItems.Sort(SortCol, SortDesc, SortByKind);
+  for I := 0 to FItems.Count - 1 do
+    FItems[I].Selected := Sel.IndexOf(FItems[I].Name) >= 0;
   FUp := (FDir <> '') and not IsRootDir(FDir);
   FGrid.RowCount := 1 + Ord(FUp) + FItems.Count;
   FHoverRow := -1;
@@ -1693,16 +1687,13 @@ end;
 function TFilePane.SelectedPaths: TStringList;
 var
   L: TList;
+  LOwner: specialize TOwned<TList>;
   I: Integer;
 begin
   Result := TStringList.Create;
-  L := SelectedItems;
-  try
-    for I := 0 to L.Count - 1 do
-      Result.Add(PathOf(TFileItem(L[I])));
-  finally
-    L.Free;
-  end;
+  L := LOwner.Own(SelectedItems);
+  for I := 0 to L.Count - 1 do
+    Result.Add(PathOf(TFileItem(L[I])));
 end;
 
 function TFilePane.SelectionCount: Integer;
@@ -1778,6 +1769,7 @@ var
   Dirs, Files, Sel, I: Integer;
   SelBytes: Int64;
   SB: TStringBuilder;
+  SBOwner: specialize TOwned<TStringBuilder>;
 begin
   if FError <> '' then Exit(FError);
   Dirs := 0; Files := 0; Sel := 0; SelBytes := 0;
@@ -1790,17 +1782,13 @@ begin
       if FItems[I].Size > 0 then Inc(SelBytes, FItems[I].Size);
     end;
   end;
-  SB := TStringBuilder.Create;
-  try
-    SB.Append(Format('%d folders, %d files', [Dirs, Files]));
-    if Sel > 0 then
-      SB.Append(Format('  ·  %d selected (%s)', [Sel, FormatSize(SelBytes)]));
-    if FFilter <> '' then
-      SB.Append(Format('  ·  filtered: %d hidden (Esc shows all)', [FFiltered]));
-    Result := SB.ToString;
-  finally
-    SB.Free;
-  end;
+  SB := SBOwner.Own(TStringBuilder.Create);
+  SB.Append(Format('%d folders, %d files', [Dirs, Files]));
+  if Sel > 0 then
+    SB.Append(Format('  ·  %d selected (%s)', [Sel, FormatSize(SelBytes)]));
+  if FFilter <> '' then
+    SB.Append(Format('  ·  filtered: %d hidden (Esc shows all)', [FFiltered]));
+  Result := SB.ToString;
 end;
 
 procedure TFilePane.SyncTabStrip;

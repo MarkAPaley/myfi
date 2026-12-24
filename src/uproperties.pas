@@ -15,7 +15,7 @@ interface
 
 uses
   LCLType, Classes, SysUtils, Math, Forms, Controls, StdCtrls, ExtCtrls, ComCtrls, Graphics,
-  Clipbrd, Dialogs, Buttons, LazUTF8, {$IFDEF UNIX}BaseUnix, users,{$ENDIF} uUtils, uPlatform, uHash, uFileItems, uDialogs;
+  Clipbrd, Dialogs, Buttons, LazUTF8, {$IFDEF UNIX}BaseUnix, users,{$ENDIF} uOwned, uUtils, uPlatform, uHash, uFileItems, uDialogs;
 
 type
   TPropTab = class
@@ -196,6 +196,7 @@ var
   FreeB, TotalB: Int64;
   Mime, Kind, S: string;
   Item: TFileItem;
+  ItemOwner: specialize TOwned<TFileItem>;
 
   procedure Row(const ALabel, AValue: string);
   begin
@@ -211,16 +212,12 @@ begin
   Y := FEm;
   LInfo(FPath, LSt);
   if not FileInfo(FPath, St) then St := LSt;
-  Item := TFileItem.Create;
-  try
-    Item.Name := ExtractFileName(FPath);
-    Item.IsDir := FIsDir;
-    Item.Ext := ExtOf(Item.Name);
-    ResolveKind(Item);
-    Kind := Item.Kind;
-  finally
-    Item.Free;
-  end;
+  Item := ItemOwner.Own(TFileItem.Create);
+  Item.Name := ExtractFileName(FPath);
+  Item.IsDir := FIsDir;
+  Item.Ext := ExtOf(Item.Name);
+  ResolveKind(Item);
+  Kind := Item.Kind;
   Row('Name', PathDisplayName(FPath));
   Row('Location', ExtractFileDir(FPath));
   if LSt.IsLink then
@@ -862,6 +859,7 @@ end;
 procedure TOpenWithTab.Fill;
 var
   Names: TStringList;
+  NamesOwner: specialize TOwned<TStringList>;
   Keep: string;
   I: Integer;
 begin
@@ -869,17 +867,13 @@ begin
   Keep := '';
   if FApps.ItemIndex >= 0 then Keep := FIds[FApps.ItemIndex];
   FApps.Items.Clear;
-  Names := TStringList.Create;
-  try
-    ListOpenWithApps(FPath, FMime, FDefault, FIds, FFiles, Names);
-    for I := 0 to Names.Count - 1 do
-      if FIds[I] = FDefault then
-        FApps.Items.Add(Names[I] + '   (default)')
-      else
-        FApps.Items.Add(Names[I]);
-  finally
-    Names.Free;
-  end;
+  Names := NamesOwner.Own(TStringList.Create);
+  ListOpenWithApps(FPath, FMime, FDefault, FIds, FFiles, Names);
+  for I := 0 to Names.Count - 1 do
+    if FIds[I] = FDefault then
+      FApps.Items.Add(Names[I] + '   (default)')
+    else
+      FApps.Items.Add(Names[I]);
   if FMime = '' then
     FDefaultLabel.Caption := 'The type of this file is unknown.'
   else if FDefault <> '' then
@@ -1057,37 +1051,34 @@ procedure TShareTab.LoadExisting;
 var
   Output, Line, Section: string;
   Lines: TStringList;
+  LinesOwner: specialize TOwned<TStringList>;
   I: Integer;
   Match: Boolean;
 begin
   FExisting := '';
   if FindExe('net') = '' then Exit;
   if RunCapture('net', ['usershare', 'info'], Output) <> 0 then Exit;
-  Lines := TStringList.Create;
-  try
-    Lines.Text := Output;
-    Section := '';
-    Match := False;
-    for I := 0 to Lines.Count - 1 do
+  Lines := LinesOwner.Own(TStringList.Create);
+  Lines.Text := Output;
+  Section := '';
+  Match := False;
+  for I := 0 to Lines.Count - 1 do
+  begin
+    Line := Trim(Lines[I]);
+    if (Line <> '') and (Line[1] = '[') then
     begin
-      Line := Trim(Lines[I]);
-      if (Line <> '') and (Line[1] = '[') then
-      begin
-        if Match then Break;
-        Section := Copy(Line, 2, Length(Line) - 2);
-      end
-      else if Copy(Line, 1, 5) = 'path=' then
-        Match := NormalizeDir(Copy(Line, 6, MaxInt)) = NormalizeDir(FPath)
-      else if Match and (Copy(Line, 1, 8) = 'comment=') then
-        FComment.Text := Copy(Line, 9, MaxInt)
-      else if Match and (Copy(Line, 1, 14) = 'usershare_acl=') then
-        FWritable.Checked := Pos(':F', Line) > 0
-      else if Match and (Copy(Line, 1, 9) = 'guest_ok=') then
-        FGuest.Checked := Copy(Line, 10, 1) = 'y';
-      if Match and (FExisting = '') then FExisting := Section;
-    end;
-  finally
-    Lines.Free;
+      if Match then Break;
+      Section := Copy(Line, 2, Length(Line) - 2);
+    end
+    else if Copy(Line, 1, 5) = 'path=' then
+      Match := NormalizeDir(Copy(Line, 6, MaxInt)) = NormalizeDir(FPath)
+    else if Match and (Copy(Line, 1, 8) = 'comment=') then
+      FComment.Text := Copy(Line, 9, MaxInt)
+    else if Match and (Copy(Line, 1, 14) = 'usershare_acl=') then
+      FWritable.Checked := Pos(':F', Line) > 0
+    else if Match and (Copy(Line, 1, 9) = 'guest_ok=') then
+      FGuest.Checked := Copy(Line, 10, 1) = 'y';
+    if Match and (FExisting = '') then FExisting := Section;
   end;
   if FExisting <> '' then
   begin

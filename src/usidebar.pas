@@ -15,7 +15,7 @@ interface
 uses
   Classes, SysUtils, Types, Math, Forms, Controls, Graphics, StdCtrls, Menus, Dialogs,
   LCLType, LCLProc, LazUTF8, StrUtils,
-  uUtils, uPlatform, uBookmarks, uFilePane, uJobs, uDialogs, uProperties, uWait, uMenuItems;
+  uOwned, uUtils, uPlatform, uBookmarks, uFilePane, uJobs, uDialogs, uProperties, uWait, uMenuItems;
 
 type
   TPlaceKind = (plHeader, plPlace, plBookmark, plDrive, plVolume);  // plVolume: not mounted
@@ -139,14 +139,11 @@ end;
 function DriveSignature: string;
 var
   L: TStringList;
+  LOwner: specialize TOwned<TStringList>;
 begin
-  L := TStringList.Create;
-  try
-    ListDrives(L);
-    Result := L.Text + VolumeSignature;
-  finally
-    L.Free;
-  end;
+  L := LOwner.Own(TStringList.Create);
+  ListDrives(L);
+  Result := L.Text + VolumeSignature;
 end;
 
 function IsTrashPlace(P: TPlace): Boolean;
@@ -173,14 +170,11 @@ end;
 function UnmountedVolumesText: string;
 var
   L: TStringList;
+  LOwner: specialize TOwned<TStringList>;
 begin
-  L := TStringList.Create;
-  try
-    ListUnmountedVolumes(L);
-    Result := L.Text;
-  finally
-    L.Free;
-  end;
+  L := LOwner.Own(TStringList.Create);
+  ListUnmountedVolumes(L);
+  Result := L.Text;
 end;
 
 { ---------- TDriveThread ---------- }
@@ -704,6 +698,7 @@ const
 var
   I: Integer;
   Xdg, Drives, Volumes: TStringList;
+  XdgOwner, DrivesOwner, VolumesOwner: specialize TOwned<TStringList>;
   D: string;
 begin
   // The list holds pointers to the places: let go of them first, so
@@ -714,16 +709,12 @@ begin
   FPlaces.Clear;
   Add(plHeader, 'Places', '');
   Add(plPlace, 'Home', HomeDir);
-  Xdg := XdgUserDirs;
-  try
-    for I := Low(Keys) to High(Keys) do
-    begin
-      D := Xdg.Values[Keys[I]];
-      if (D <> '') and DirectoryExists(D) then
-        Add(plPlace, ExtractFileName(D), D);
-    end;
-  finally
-    Xdg.Free;
+  Xdg := XdgOwner.Own(XdgUserDirs);
+  for I := Low(Keys) to High(Keys) do
+  begin
+    D := Xdg.Values[Keys[I]];
+    if (D <> '') and DirectoryExists(D) then
+      Add(plPlace, ExtractFileName(D), D);
   end;
   D := TrashFilesFolder;
   if (D <> '') and DirectoryExists(D) then Add(plPlace, 'Trash', D);
@@ -741,29 +732,24 @@ begin
       Add(plBookmark, FBookmarks[I].DisplayName, FBookmarks[I].LocalPath, I);
   end;
 
-  Drives := TStringList.Create;
-  Volumes := TStringList.Create;
-  try
-    ListDrives(Drives);
-    FDriveSig := Drives.Text + VolumeSignature;
-    // Disks that are attached but not mounted come after, dimmed: a click
-    // mounts one.
-    ListUnmountedVolumes(Volumes);
-    FVolumeSig := Volumes.Text;
-    Drives.CustomSort(@CompareDriveNames);
-    Volumes.CustomSort(@CompareDriveNames);
-    if Drives.Count + Volumes.Count > 0 then
-      Add(plHeader, 'Drives', '');
-    for I := 0 to Drives.Count - 1 do
-      Add(plDrive, Drives.Names[I], Drives.ValueFromIndex[I]);
-    for I := 0 to Volumes.Count - 1 do
-    begin
-      Add(plVolume, Volumes.Names[I], '');
-      TPlace(FPlaces[FPlaces.Count - 1]).Device := Volumes.ValueFromIndex[I];
-    end;
-  finally
-    Volumes.Free;
-    Drives.Free;
+  Drives := DrivesOwner.Own(TStringList.Create);
+  Volumes := VolumesOwner.Own(TStringList.Create);
+  ListDrives(Drives);
+  FDriveSig := Drives.Text + VolumeSignature;
+  // Disks that are attached but not mounted come after, dimmed: a click
+  // mounts one.
+  ListUnmountedVolumes(Volumes);
+  FVolumeSig := Volumes.Text;
+  Drives.CustomSort(@CompareDriveNames);
+  Volumes.CustomSort(@CompareDriveNames);
+  if Drives.Count + Volumes.Count > 0 then
+    Add(plHeader, 'Drives', '');
+  for I := 0 to Drives.Count - 1 do
+    Add(plDrive, Drives.Names[I], Drives.ValueFromIndex[I]);
+  for I := 0 to Volumes.Count - 1 do
+  begin
+    Add(plVolume, Volumes.Names[I], '');
+    TPlace(FPlaces[FPlaces.Count - 1]).Device := Volumes.ValueFromIndex[I];
   end;
 
   UpdateTrashState;

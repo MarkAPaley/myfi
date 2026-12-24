@@ -38,6 +38,9 @@
             </Debugging>
           </Linking>
           <Other>
+            <CompilerMessages>
+              <IgnoredMessages idx4105="True" idx4104="True"/>
+            </CompilerMessages>
             <ExecuteAfter>
               <Command Value="/bin/sh $(ProjPath)postbuild.sh $(TargetFile)"/>
             </ExecuteAfter>
@@ -79,6 +82,9 @@
             </Options>
           </Linking>
           <Other>
+            <CompilerMessages>
+              <IgnoredMessages idx4105="True" idx4104="True"/>
+            </CompilerMessages>
             <CustomOptions Value="-dDEBUG"/>
           </Other>
         </CompilerOptions>
@@ -114,6 +120,11 @@
               </Win32>
             </Options>
           </Linking>
+          <Other>
+            <CompilerMessages>
+              <IgnoredMessages idx4105="True" idx4104="True"/>
+            </CompilerMessages>
+          </Other>
         </CompilerOptions>
       </Item>
       <Item Name="Linux WPO Pass1">
@@ -146,6 +157,9 @@
             <LinkSmart Value="True"/>
           </Linking>
           <Other>
+            <CompilerMessages>
+              <IgnoredMessages idx4105="True" idx4104="True"/>
+            </CompilerMessages>
             <CustomOptions Value="-OWall
         -B
         -CX
@@ -185,6 +199,9 @@
             <LinkSmart Value="True"/>
           </Linking>
           <Other>
+            <CompilerMessages>
+              <IgnoredMessages idx4105="True" idx4104="True"/>
+            </CompilerMessages>
             <CustomOptions Value="-Owall
         -B
         -CX
@@ -234,6 +251,9 @@
             </Options>
           </Linking>
           <Other>
+            <CompilerMessages>
+              <IgnoredMessages idx4105="True" idx4104="True"/>
+            </CompilerMessages>
             <CustomOptions Value="-OWDEVIRTCALLS,OPTVMTS
         -B
         -CX
@@ -280,6 +300,9 @@
             </Options>
           </Linking>
           <Other>
+            <CompilerMessages>
+              <IgnoredMessages idx4105="True" idx4104="True"/>
+            </CompilerMessages>
             <CustomOptions Value="-OwDEVIRTCALLS,OPTVMTS
         -B
         -CX
@@ -320,6 +343,11 @@
               </Win32>
             </Options>
           </Linking>
+          <Other>
+            <CompilerMessages>
+              <IgnoredMessages idx4105="True" idx4104="True"/>
+            </CompilerMessages>
+          </Other>
         </CompilerOptions>
       </Item>
       <Item Name="Win32 WPO Pass1">
@@ -359,6 +387,9 @@
             </Options>
           </Linking>
           <Other>
+            <CompilerMessages>
+              <IgnoredMessages idx4105="True" idx4104="True"/>
+            </CompilerMessages>
             <CustomOptions Value="-OWDEVIRTCALLS,OPTVMTS
         -B
         -CX
@@ -405,6 +436,9 @@
             </Options>
           </Linking>
           <Other>
+            <CompilerMessages>
+              <IgnoredMessages idx4105="True" idx4104="True"/>
+            </CompilerMessages>
             <CustomOptions Value="-OwDEVIRTCALLS,OPTVMTS
         -B
         -CX
@@ -433,6 +467,10 @@
       <Unit>
         <Filename Value="src/uplatform.pas"/>
         <UnitName Value="uPlatform"/>
+      </Unit>
+      <Unit>
+        <Filename Value="src/uowned.pas"/>
+        <UnitName Value="uOwned"/>
       </Unit>
       <Unit>
         <Filename Value="src/uutils.pas"/>
@@ -536,6 +574,9 @@
       </Debugging>
     </Linking>
     <Other>
+      <CompilerMessages>
+        <IgnoredMessages idx4105="True" idx4104="True"/>
+      </CompilerMessages>
       <CustomOptions Value="-dDEBUG"/>
       <ExecuteAfter>
         <Command Value="/bin/sh $(ProjPath)postbuild.sh $(TargetFile)"/>

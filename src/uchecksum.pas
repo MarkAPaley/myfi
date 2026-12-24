@@ -18,7 +18,7 @@ unit uChecksum;
 interface
 
 uses
-  Classes, SysUtils, Math, uUtils, uPlatform, uHash, uJobs;
+  Classes, SysUtils, Math, uOwned, uUtils, uPlatform, uHash, uJobs;
 
 type
   TChecksumMode = (cmCopy, cmSave, cmVerify);
@@ -210,124 +210,116 @@ end;
 procedure TChecksumJob.RunMake;
 var
   Lines: TStringList;
+  LinesOwner: specialize TOwned<TStringList>;
   I: Integer;
   Hash, LastHash, Dir: string;
   St: TFileInfo;
 begin
   LastHash := '';
-  Lines := TStringList.Create;
-  try
-    Total := 0;
-    for I := 0 to Paths.Count - 1 do
-      if FileInfo(Paths[I], St) and St.IsFile then Inc(Total, St.Size);
-    if Mode = cmSave then Dir := ExtractFileDir(SumFile)
-    else Dir := ExtractFileDir(Paths[0]);
-    for I := 0 to Paths.Count - 1 do
+  Lines := LinesOwner.Own(TStringList.Create);
+  Total := 0;
+  for I := 0 to Paths.Count - 1 do
+    if FileInfo(Paths[I], St) and St.IsFile then Inc(Total, St.Size);
+  if Mode = cmSave then Dir := ExtractFileDir(SumFile)
+  else Dir := ExtractFileDir(Paths[0]);
+  for I := 0 to Paths.Count - 1 do
+  begin
+    if CancelRequested then Exit;
+    if not (FileInfo(Paths[I], St) and St.IsFile) then
     begin
-      if CancelRequested then Exit;
-      if not (FileInfo(Paths[I], St) and St.IsFile) then
-      begin
-        AddError('Skipped (not a file): ' + ExtractFileName(Paths[I]));
-        Continue;
-      end;
-      if HashOf(Paths[I], Hash) then
-      begin
-        LastHash := Hash;
-        Lines.Add(ChecksumLine(Hash, ExtractRelativePath(IncludeTrailingPathDelimiter(Dir), Paths[I])));
-      end
-      else if not CancelRequested then
-        AddError('Cannot read ' + Paths[I] + ': ' + LastErrorText);
+      AddError('Skipped (not a file): ' + ExtractFileName(Paths[I]));
+      Continue;
     end;
-    if CancelRequested or (Lines.Count = 0) then Exit;
-    if Mode = cmCopy then
+    if HashOf(Paths[I], Hash) then
     begin
-      // One file: the bare hash, ready to paste. Several: sha256sum lines.
-      if Lines.Count = 1 then
-        Output := LastHash
-      else
-        Output := Lines.Text;
+      LastHash := Hash;
+      Lines.Add(ChecksumLine(Hash, ExtractRelativePath(IncludeTrailingPathDelimiter(Dir), Paths[I])));
     end
+    else if not CancelRequested then
+      AddError('Cannot read ' + Paths[I] + ': ' + LastErrorText);
+  end;
+  if CancelRequested or (Lines.Count = 0) then Exit;
+  if Mode = cmCopy then
+  begin
+    // One file: the bare hash, ready to paste. Several: sha256sum lines.
+    if Lines.Count = 1 then
+      Output := LastHash
     else
-    begin
-      Lines.LineBreak := #10;
-      try
-        Lines.SaveToFile(SumFile);
-      except
-        on E: Exception do
-          AddError('Cannot write ' + SumFile + ': ' + E.Message);
-      end;
+      Output := Lines.Text;
+  end
+  else
+  begin
+    Lines.LineBreak := #10;
+    try
+      Lines.SaveToFile(SumFile);
+    except
+      on E: Exception do
+        AddError('Cannot write ' + SumFile + ': ' + E.Message);
     end;
-  finally
-    Lines.Free;
   end;
 end;
 
 procedure TChecksumJob.RunVerify;
 var
   Lines, Hashes, Names: TStringList;
+  LinesOwner, HashesOwner, NamesOwner: specialize TOwned<TStringList>;
   I: Integer;
   Hash, Name, Path, Got, Dir: string;
   St: TFileInfo;
 begin
-  Lines := TStringList.Create;
-  Hashes := TStringList.Create;
-  Names := TStringList.Create;
+  Lines := LinesOwner.Own(TStringList.Create);
+  Hashes := HashesOwner.Own(TStringList.Create);
+  Names := NamesOwner.Own(TStringList.Create);
   try
-    try
-      Lines.LoadFromFile(SumFile);
-    except
-      on E: Exception do
-      begin
-        AddError('Cannot read ' + SumFile + ': ' + E.Message);
-        Exit;
-      end;
-    end;
-    Dir := ExtractFileDir(SumFile);
-    Total := 0;
-    for I := 0 to Lines.Count - 1 do
-      if ParseChecksumLine(Lines[I], Hash, Name) then
-      begin
-        Hashes.Add(Hash);
-        Names.Add(Name);
-        if FileInfo(CombinePath(Dir, Name), St) and St.IsFile then Inc(Total, St.Size);
-      end;
-    if Names.Count = 0 then
+    Lines.LoadFromFile(SumFile);
+  except
+    on E: Exception do
     begin
-      AddError(ExtractFileName(SumFile) + ' holds no SHA-256 entries.');
+      AddError('Cannot read ' + SumFile + ': ' + E.Message);
       Exit;
     end;
-    for I := 0 to Names.Count - 1 do
+  end;
+  Dir := ExtractFileDir(SumFile);
+  Total := 0;
+  for I := 0 to Lines.Count - 1 do
+    if ParseChecksumLine(Lines[I], Hash, Name) then
+    begin
+      Hashes.Add(Hash);
+      Names.Add(Name);
+      if FileInfo(CombinePath(Dir, Name), St) and St.IsFile then Inc(Total, St.Size);
+    end;
+  if Names.Count = 0 then
+  begin
+    AddError(ExtractFileName(SumFile) + ' holds no SHA-256 entries.');
+    Exit;
+  end;
+  for I := 0 to Names.Count - 1 do
+  begin
+    if CancelRequested then Exit;
+    Inc(Checked);
+    if (Names[I] <> '') and (Names[I][1] = '/') then Path := Names[I]
+    else Path := CombinePath(Dir, Names[I]);
+    if not (FileInfo(Path, St) and St.IsFile) then
+    begin
+      AddError('MISSING   ' + Names[I]);
+      Results.AddObject(Names[I], TObject(PtrInt(Ord(vrMissing))));
+    end
+    else if not HashOf(Path, Got) then
     begin
       if CancelRequested then Exit;
-      Inc(Checked);
-      if (Names[I] <> '') and (Names[I][1] = '/') then Path := Names[I]
-      else Path := CombinePath(Dir, Names[I]);
-      if not (FileInfo(Path, St) and St.IsFile) then
-      begin
-        AddError('MISSING   ' + Names[I]);
-        Results.AddObject(Names[I], TObject(PtrInt(Ord(vrMissing))));
-      end
-      else if not HashOf(Path, Got) then
-      begin
-        if CancelRequested then Exit;
-        AddError('UNREADABLE  ' + Names[I]);
-        Results.AddObject(Names[I], TObject(PtrInt(Ord(vrUnreadable))));
-      end
-      else if Got <> Hashes[I] then
-      begin
-        AddError('DIFFERS   ' + Names[I]);
-        Results.AddObject(Names[I], TObject(PtrInt(Ord(vrDiffers))));
-      end
-      else
-      begin
-        Inc(Matched);
-        Results.AddObject(Names[I], TObject(PtrInt(Ord(vrMatch))));
-      end;
+      AddError('UNREADABLE  ' + Names[I]);
+      Results.AddObject(Names[I], TObject(PtrInt(Ord(vrUnreadable))));
+    end
+    else if Got <> Hashes[I] then
+    begin
+      AddError('DIFFERS   ' + Names[I]);
+      Results.AddObject(Names[I], TObject(PtrInt(Ord(vrDiffers))));
+    end
+    else
+    begin
+      Inc(Matched);
+      Results.AddObject(Names[I], TObject(PtrInt(Ord(vrMatch))));
     end;
-  finally
-    Names.Free;
-    Hashes.Free;
-    Lines.Free;
   end;
 end;
 
