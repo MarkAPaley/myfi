@@ -15,7 +15,7 @@ unit uFilePane;
 interface
 
 uses
-  Classes, SysUtils, Types, Math, Controls, Graphics, Grids, ExtCtrls, StdCtrls,
+  Classes, SysUtils, Types, Math, contnrs, Controls, Graphics, Grids, ExtCtrls, StdCtrls,
   ComCtrls, LCLType, LCLIntf, Menus, Forms, LazUTF8, Masks,
   uOwned, uUtils, uPlatform, uSettings, uFileItems, uEmptyDirs, uMenuItems, uWait;
 
@@ -174,6 +174,9 @@ type
     { Selects (or deselects) the names matching masks such as "*.jpg;*.png";
       returns how many matched. }
     function SelectByPattern(const APatterns: string; AValue: Boolean): Integer;
+    { SelectedItems as copies, which the list owns: use these when a dialog
+      will be open, as the pane may reload meanwhile and free its items. }
+    function SelectedCopies: TList;         // caller frees
     function SelectedItems: TList;          // caller frees list (not items)
     function SelectedPaths: TStringList;    // caller frees
     function SelectionCount: Integer;
@@ -1671,6 +1674,18 @@ begin
     end;
   FGrid.Invalidate;
   Changed;
+end;
+
+function TFilePane.SelectedCopies: TList;
+var
+  L: TList;
+  LOwner: specialize TOwned<TList>;
+  I: Integer;
+begin
+  Result := TObjectList.Create(True);
+  L := LOwner.Own(SelectedItems);
+  for I := 0 to L.Count - 1 do
+    Result.Add(TFileItem.CreateCopy(TFileItem(L[I])));
 end;
 
 function TFilePane.SelectedItems: TList;

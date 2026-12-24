@@ -29,6 +29,7 @@ type
     SizeBusy: Boolean;
     TrashOrigin: string;     // in a Trash: where it was deleted from, else ''
     Uid, Gid: Cardinal;
+    constructor CreateCopy(ASource: TFileItem);
     function DisplayType: string;
   end;
 
@@ -236,6 +237,29 @@ begin
     if AItem.KindOrder < 0 then
       AItem.KindOrder := 1000;
   end;
+end;
+
+constructor TFileItem.CreateCopy(ASource: TFileItem);
+begin
+  inherited Create;
+  Attr := ASource.Attr;
+  Dev := ASource.Dev;
+  EmptyTree := ASource.EmptyTree;
+  Ext := ASource.Ext;
+  IsDir := ASource.IsDir;
+  IsLink := ASource.IsLink;
+  Kind := ASource.Kind;
+  KindOrder := ASource.KindOrder;
+  LinkBroken := ASource.LinkBroken;
+  Mode := ASource.Mode;
+  MTime := ASource.MTime;
+  Name := ASource.Name;
+  Selected := ASource.Selected;
+  Size := ASource.Size;
+  SizeBusy := ASource.SizeBusy;
+  TrashOrigin := ASource.TrashOrigin;
+  Uid := ASource.Uid;
+  Gid := ASource.Gid;
 end;
 
 function TFileItem.DisplayType: string;

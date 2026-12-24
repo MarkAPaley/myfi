@@ -811,21 +811,22 @@ var
   Items: TList;
   ItemsOwner: specialize TOwned<TList>;
   It: TFileItem;
-  Src, Dst, LastDst: string;
+  Dir, Src, Dst, LastDst: string;
   Errs: TStringList;
   ErrsOwner: specialize TOwned<TStringList>;
   I, Done: Integer;
 begin
   if FCtxPane = nil then FCtxPane := ActivePane;
   if not FCtxPane.InTrash then Exit;
-  Items := ItemsOwner.Own(FCtxPane.SelectedItems);
+  Dir := FCtxPane.Dir;
+  Items := ItemsOwner.Own(FCtxPane.SelectedCopies);   // a question may come up
   Errs := ErrsOwner.Own(TStringList.Create);
   Done := 0;
   LastDst := '';
   for I := 0 to Items.Count - 1 do
   begin
     It := TFileItem(Items[I]);
-    Src := FCtxPane.PathOf(It);
+    Src := CombinePath(Dir, It.Name);
     Dst := It.TrashOrigin;
     if Dst = '' then
     begin
@@ -1218,7 +1219,7 @@ var
 begin
   if FCtxPane = nil then FCtxPane := ActivePane;
   if FCtxPane.InTrash then Exit;
-  Items := ItemsOwner.Own(FCtxPane.SelectedItems);
+  Items := ItemsOwner.Own(FCtxPane.SelectedCopies);
   Pairs := PairsOwner.Own(TStringList.Create);
   Done := DoneOwner.Own(TStringList.Create);
   Errs := ErrsOwner.Own(TStringList.Create);
@@ -1372,6 +1373,7 @@ end;
 procedure TMainForm.ActRename(Sender: TObject);
 var
   Item: TFileItem;
+  ItemOwner: specialize TOwned<TFileItem>;
   NewName, OldPath, NewPath: string;
 begin
   if FCtxPane = nil then FCtxPane := ActivePane;
@@ -1382,6 +1384,9 @@ begin
   end;
   Item := FCtxPane.CursorItem;
   if Item = nil then Exit;
+  // A copy: the pane may reload, and free its items, while a dialog is open.
+  Item := ItemOwner.Own(TFileItem.CreateCopy(Item));
+  OldPath := FCtxPane.PathOf(Item);
   if not RenameDialog(Item.Name, NewName) then Exit;
   if not IsNameValid(NewName) then
   begin
@@ -1393,8 +1398,7 @@ begin
          [IfThen(Item.Ext = '', '(none)', '.' + Item.Ext),
           IfThen(ExtOf(NewName) = '', '(none)', '.' + ExtOf(NewName))]),
          mtConfirmation, [mbYes, mbNo], 0) <> mrYes then Exit;
-  OldPath := FCtxPane.PathOf(Item);
-  NewPath := CombinePath(FCtxPane.Dir, NewName);
+  NewPath := CombinePath(ExtractFileDir(OldPath), NewName);
   if (FileExists(NewPath) or DirectoryExists(NewPath)) and
      (UTF8LowerCase(NewName) <> UTF8LowerCase(Item.Name)) then
   begin
