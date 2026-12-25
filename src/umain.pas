@@ -1513,7 +1513,10 @@ end;
   Node, PHP, Java, PowerShell, Lua and R files get theirs when it is
   installed (ScriptRunner). Installers (.deb, .snap, .flatpak, .flatpakref,
   .msi), a Makefile and a CMakeLists.txt get the command that installs or
-  builds them; .md and .html files open in their default program. Any other
+  builds them; .md and .html files open in their default program. Pascal
+  source (.pas, .lpr) is opened to read, never to edit: in Geany's read-only
+  mode when it is installed, else in less, with LESSSECURE turning off its
+  "v" key, which starts an editor. (FeatherPad has no read-only option.) Any other
   script (.sh, or any file starting "#!") runs as ./name when it can be
   run as it is. When it cannot (no execute permission, or a noexec mount),
   the program its #! line names is typed in front of it: "bash name.sh",
@@ -1571,6 +1574,9 @@ begin
   if Ext = '.deb' then Exit('sudo apt install ./' + Name);
   if Ext = '.jar' then Exit('java -jar ' + Name);
   if (Ext = '.md') or (Ext = '.html') or (Ext = '.htm') then Exit('xdg-open ' + Name);
+  if (Ext = '.pas') or (Ext = '.lpr') then
+    if FindExe('geany') <> '' then Exit('geany -r ' + Name)
+    else Exit('LESSSECURE=1 less -N ' + Name);
   if (Ext = '.snap') and (FindExe('snap') <> '') then
     Exit('sudo snap install --dangerous ./' + Name);   // a local snap is unsigned
   if (Ext = '.flatpak') and (FindExe('flatpak') <> '') then
@@ -1718,6 +1724,9 @@ begin
   Runner := ScriptRunner(Ext);
   if Runner <> '' then Exit(Runner + ' ' + Q);
   if Ext = '.lpi' then Exit('lazbuild ' + Q);
+  // Pascal source: to read, never to edit.
+  if ((Ext = '.pas') or (Ext = '.lpr')) and (FindExe('geany') <> '') then
+    Exit('geany -r ' + Q);
   if (Ext = '.sh') and (FindExe('bash') <> '') then Exit('bash ' + Q);
   if Ext = '.md' then
     if APowerShell then Exit('Invoke-Item ' + Q)

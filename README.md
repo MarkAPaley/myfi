@@ -250,7 +250,8 @@ Useful `settings.ini` switches in `[Behaviour]`: `TerminalCommand`,
   opens it.
 - New document from `~/Templates`, Open in Terminal (auto-detects Ptyxis,
   GNOME Terminal, Console, Konsole, Xfce, kitty), custom actions, settings
-  persistence.
+  persistence. On a `.pas` or `.lpr` file, Open in Terminal types a command that
+  opens it read-only: `geany -r` when Geany is on the PATH, else `less` (Linux).
 
 ## Planned
 
