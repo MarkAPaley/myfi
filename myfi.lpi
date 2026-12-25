@@ -83,7 +83,7 @@
           </Linking>
           <Other>
             <CompilerMessages>
-              <IgnoredMessages idx4105="True" idx4104="True"/>
+              <IgnoredMessages idx5024="True" idx4104="True"/>
             </CompilerMessages>
             <CustomOptions Value="-dDEBUG"/>
           </Other>
@@ -575,7 +575,7 @@
     </Linking>
     <Other>
       <CompilerMessages>
-        <IgnoredMessages idx4105="True" idx4104="True"/>
+        <IgnoredMessages idx5024="True" idx4104="True"/>
       </CompilerMessages>
       <CustomOptions Value="-dDEBUG"/>
       <ExecuteAfter>
