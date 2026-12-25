@@ -154,6 +154,7 @@ type
     procedure DividerMouseMove(Sender: TObject; Shift: TShiftState; X, Y: Integer);
     procedure DividerMouseUp(Sender: TObject; Button: TMouseButton; Shift: TShiftState; X, Y: Integer);
     procedure DoLayout;
+    procedure DragOutReport(const AMsg: string);
     procedure DragOutTimerTick(Sender: TObject);
     // drag and drop
     procedure DropInto(APaths: TStrings; const ADest: string);
@@ -2144,6 +2145,7 @@ begin
   FDragOutTimer.Enabled := False;
   FDragOutTimer.Interval := 40;
   FDragOutTimer.OnTimer := @DragOutTimerTick;
+  OnDragOutReport := @DragOutReport;
 
   for I := 0 to 1 do
   begin
@@ -3964,6 +3966,11 @@ begin
     FreeAndNil(FDragPaths)
   else
     FDragOutTimer.Enabled := NativeDragSupported;
+end;
+
+procedure TMainForm.DragOutReport(const AMsg: string);
+begin
+  FStatusLabel.Caption := 'Drag: ' + AMsg + ' Copy and paste works instead.';
 end;
 
 { While an in-app drag is on, watch for the pointer leaving the window: then

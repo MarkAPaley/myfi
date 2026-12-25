@@ -22,6 +22,13 @@ function NativeDragSupported: Boolean;
   still be down. Returns False if no drag could be started. }
 function StartNativeDrag(AForm: TCustomForm; APaths: TStrings): Boolean;
 
+type
+  TDragOutReport = procedure(const AMsg: string) of object;
+var
+  { Told how a native drag ended when it did not deliver the files, so the
+    status bar can say why (GTK2 only). }
+  OnDragOutReport: TDragOutReport = nil;
+
 implementation
 
 {$IFDEF LCLGTK2}
@@ -31,6 +38,8 @@ uses
 var
   OutPaths: TStringList = nil;
   HookedWidget: PGtkWidget = nil;
+  DataAsked: Boolean = False;     // the drop target asked for the paths
+  FailResult: Integer = -1;       // GtkDragResult from drag-failed, -1 = none
 
 const
   InfoUris = 0;
@@ -49,6 +58,7 @@ var
   I: Integer;
 begin
   if (OutPaths = nil) or (OutPaths.Count = 0) then Exit;
+  DataAsked := True;
   if Info = InfoUris then
   begin
     SetLength(Strs, OutPaths.Count);
@@ -69,8 +79,36 @@ begin
   end;
 end;
 
-procedure DragEnd(Widget: PGtkWidget; Context: PGdkDragContext; UserData: gpointer); cdecl;
+procedure Report(const AMsg: string);
 begin
+  WriteLn(StdErr, 'myfi drag-out: ', AMsg);
+  if Assigned(OnDragOutReport) then OnDragOutReport(AMsg);
+end;
+
+{ GTK 2.12+: why a drag ended without a drop. Returning False lets GTK
+  show its usual "snap back" animation. }
+function DragFailed(Widget: PGtkWidget; Context: PGdkDragContext; AResult: gint;
+  UserData: gpointer): gboolean; cdecl;
+begin
+  FailResult := AResult;
+  Result := False;
+end;
+
+procedure DragEnd(Widget: PGtkWidget; Context: PGdkDragContext; UserData: gpointer); cdecl;
+const
+  // GtkDragResult
+  Why: array[0..5] of string = ('', 'no program took the drop there',
+    'cancelled', 'the drop target did not answer in time',
+    'the desktop took the pointer away (grab broken)', 'error');
+begin
+  if (FailResult >= 1) and (FailResult <= 5) then
+  begin
+    // Esc or a release over myfi's own window is not worth a message.
+    if FailResult <> 2 then
+      Report('the drag to another program did not deliver: ' + Why[FailResult] + '.');
+  end
+  else if not DataAsked then
+    Report('the drag ended, but the program it was dropped on never asked for the files.');
   FreeAndNil(OutPaths);
 end;
 
@@ -93,11 +131,14 @@ begin
   begin
     g_signal_connect(W, 'drag-data-get', TGCallback(@DragDataGet), nil);
     g_signal_connect(W, 'drag-end', TGCallback(@DragEnd), nil);
+    g_signal_connect(W, 'drag-failed', TGCallback(@DragFailed), nil);
     HookedWidget := W;
   end;
   FreeAndNil(OutPaths);
   OutPaths := TStringList.Create;
   OutPaths.Assign(APaths);
+  DataAsked := False;
+  FailResult := -1;
   TL := gtk_target_list_new(@Targets[0], Length(Targets));
   try
     // The receiver picks the action: Nautilus moves within a drive and copies
@@ -111,7 +152,10 @@ begin
   if Result then
     gtk_drag_set_icon_default(Ctx)
   else
+  begin
+    WriteLn(StdErr, 'myfi drag-out: gtk_drag_begin failed (pointer grab refused?)');
     FreeAndNil(OutPaths);
+  end;
 end;
 
 finalization
