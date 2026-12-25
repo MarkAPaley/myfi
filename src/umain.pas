@@ -1503,6 +1503,16 @@ begin
   if (Result <> '') and (FindExe(Result) = '') then Result := '';
 end;
 
+{ Pascal source, which Open in Terminal opens read-only. AExt in lower case. }
+function IsPascalSource(const AExt: string): Boolean;
+begin
+  case AExt of
+    '.pas', '.pp', '.lpr', '.dpr', '.inc': Result := True;
+  else
+    Result := False;
+  end;
+end;
+
 {$IFNDEF WINDOWS}
 { The line to leave typed at the prompt for a file opened in a terminal,
   or '' for a file with nothing to run. Programs and scripts are told by
@@ -1514,9 +1524,10 @@ end;
   installed (ScriptRunner). Installers (.deb, .snap, .flatpak, .flatpakref,
   .msi), a Makefile and a CMakeLists.txt get the command that installs or
   builds them; .md and .html files open in their default program. Pascal
-  source (.pas, .lpr) is opened to read, never to edit: in Geany's read-only
-  mode when it is installed, else in less, with LESSSECURE turning off its
-  "v" key, which starts an editor. (FeatherPad has no read-only option.) Any other
+  source (IsPascalSource) is opened to read, never to edit: in Geany's
+  read-only mode when it is installed, else in less, with LESSSECURE turning
+  off its "v" key, which starts an editor. (FeatherPad has no read-only
+  option.) Any other
   script (.sh, or any file starting "#!") runs as ./name when it can be
   run as it is. When it cannot (no execute permission, or a noexec mount),
   the program its #! line names is typed in front of it: "bash name.sh",
@@ -1574,7 +1585,7 @@ begin
   if Ext = '.deb' then Exit('sudo apt install ./' + Name);
   if Ext = '.jar' then Exit('java -jar ' + Name);
   if (Ext = '.md') or (Ext = '.html') or (Ext = '.htm') then Exit('xdg-open ' + Name);
-  if (Ext = '.pas') or (Ext = '.lpr') then
+  if IsPascalSource(Ext) then
     if FindExe('geany') <> '' then Exit('geany -r ' + Name)
     else Exit('LESSSECURE=1 less -N ' + Name);
   if (Ext = '.snap') and (FindExe('snap') <> '') then
@@ -1725,7 +1736,7 @@ begin
   if Runner <> '' then Exit(Runner + ' ' + Q);
   if Ext = '.lpi' then Exit('lazbuild ' + Q);
   // Pascal source: to read, never to edit.
-  if ((Ext = '.pas') or (Ext = '.lpr')) and (FindExe('geany') <> '') then
+  if IsPascalSource(Ext) and (FindExe('geany') <> '') then
     Exit('geany -r ' + Q);
   if (Ext = '.sh') and (FindExe('bash') <> '') then Exit('bash ' + Q);
   if Ext = '.md' then
