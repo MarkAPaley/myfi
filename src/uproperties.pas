@@ -650,7 +650,13 @@ var
   Btn: TButton;
   Mine: Boolean;
 begin
-  FpStat(FPath, St);
+  // A broken link, or a file that has just been deleted.
+  if FpStat(FPath, St) <> 0 then
+  begin
+    AddLabel('Permissions could not be read: ' + SysErrorMessage(fpgeterrno),
+      FEm, FEm, 50 * FEm);
+    Exit;
+  end;
   FMode := St.st_mode;
   Mine := St.st_uid = FpGetuid;
   AddLabel('Owner: ' + GetUserName(St.st_uid) + '    Group: ' + GetGroupName(St.st_gid),
