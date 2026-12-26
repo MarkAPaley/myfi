@@ -20,8 +20,9 @@
 # alphabetizes the class members and implementation routines of the
 # sources (src/*.pas, src/*.pp, *.lpr) in place, so they are built and
 # committed sorted. It changes only files that need it, and only after
-# checking the result holds the same code, merely rearranged. If it is not
-# found, a warning says so and the build goes on unsorted.
+# checking the result holds the same code, merely rearranged. It then
+# formats them with the Jedi Code Formatter (jcf). If pasmembersort is not
+# found, a warning says so and the build goes on with the sources as they are.
 #
 # Building: unless --no-build is given, every release mode is built first
 # with lazbuild, two passes each for whole-program optimisation -- "Linux
@@ -54,6 +55,7 @@
 #                "Program Files/") of that prefix.
 #   WINE         the wine program (default: wine).
 #   PASMEMBERSORT  pasmembersort, if it is not on the PATH or in ~/.local/bin.
+#   JCF_SETTINGS  the JCF settings file, if not filey's jcfsettings.jcf.
 #   MAKEMSIX     makemsix, if it is not on the PATH.
 #   MSIX_NAME, MSIX_PUBLISHER, MSIX_PUBLISHER_NAME, MSIX_DISPLAY_NAME
 #                the package identity from Partner Center (Product identity).
@@ -80,6 +82,11 @@
 set -euo pipefail
 cd -- "$(dirname -- "$0")"
 ROOT="$(pwd)"
+# The Jedi Code Formatter settings the sources are formatted with after
+# sorting: one file for all the projects, kept in filey's repository.
+# JCF_SETTINGS names another. Without it (or without the jcf program)
+# pasmembersort only sorts, and says so.
+JCF_SETTINGS="${JCF_SETTINGS:-$ROOT/../../filey/main/src/jcfsettings.jcf}"
 
 die() { printf 'bundleme: %s\n' "$@" >&2; exit 1; }
 note() { printf 'NOTE: %s\n' "$@"; }
@@ -104,7 +111,7 @@ for ARG in "$@"; do
         -h|--help)
             echo "Usage: ./bundleme.sh [options]"
             echo "  --no-build      package the executables already in bin/, don't build them"
-            echo "  --no-sort       don't sort the sources with pasmembersort before building"
+            echo "  --no-sort       don't sort and format the sources with pasmembersort first"
             echo "  --no-appimage   don't make the Linux AppImage"
             echo "  --no-win32      don't build or package the 32-bit Windows version"
             echo "  --no-installer  don't build the Windows installers (Inno Setup)"
@@ -245,10 +252,12 @@ if (( BUILD && SORT )); then
         for F in src/*.pas src/*.pp ./*.lpr; do
             [[ -f "$F" ]] && SOURCES+=("$F")
         done
-        "$PMS" --in-place "${SOURCES[@]}" > build/pasmembersort.log 2>&1 \
+        "$PMS" --in-place "--jcf-settings=$JCF_SETTINGS" "${SOURCES[@]}" > build/pasmembersort.log 2>&1 \
             || { tail -30 build/pasmembersort.log >&2; die "pasmembersort failed (see build/pasmembersort.log)."; }
+        # What could not be formatted, and the totals.
+        grep -E '^Note: |Not formatted|^Done:' build/pasmembersort.log || true
     else
-        warn "pasmembersort not found (set PASMEMBERSORT): building the sources unsorted."
+        warn "pasmembersort not found (set PASMEMBERSORT): building the sources unsorted and unformatted."
     fi
 fi
 
