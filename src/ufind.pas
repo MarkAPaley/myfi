@@ -28,7 +28,7 @@ uses
   Controls, StdCtrls, ExtCtrls,
   Grids, Graphics, Buttons, Menus, Clipbrd, Masks, LazUTF8, RegExpr,
   LCLProc, uOwned, uUtils, uPlatform, uDialogs, uFilePane,
-  uProperties, uOpenWith, uMenuItems;
+  uProperties, uOpenWith, uMenuItems, uWait;
 
 type
   TFindShowEvent = procedure(const APath: String) of object;
@@ -69,6 +69,7 @@ type
 
   TFindHit = record
     Name, Folder: String;
+    Ext: String;                  // lower case, no dot; '' for a folder
     Size: int64;                  // -1: a folder
     MTime: double;
     Selected: Boolean;
@@ -79,27 +80,37 @@ type
     FAnchor: Integer;             // row a Shift selection runs from
     FApps: TStringList;           // desktop files of the Open With submenu
     FCase, FRegex, FSameDrive: TCheckBox;
+    FComplete: Boolean;           // the last search ran to its end
     FCount: Integer;              // hits in FHits
     FDimColor, FHoverColor, FSelInactive: TColor;
     FDownRow: Integer;
     // row of the last mouse press (0: the header)
+    FDragW: array[0..4] of Integer;
+    // column widths the user dragged; 0: fitted by LayoutColumns
     FEm, FRowH: Integer;
     FFolder, FName, FText: TEdit;
+    FFresh: TStringList;          // what a refresh has found so far
     FGrid: TPaneGrid;
-    // the results; only Name's border can be dragged
-    FGridH, FGridW: Integer;
-    // size LayoutColumns last saw: a drag survives until it changes
+    // the results; every column's border can be dragged
+    FGridClientW, FGridH, FGridW: Integer;
+    // sizes LayoutColumns last saw
     FHits: array of TFindHit;
     FHoverRow: Integer;
     FMenu: TPopupMenu;
     FMouseHeld: Boolean;
     // a button is down on a row: the mouse selects
-    FNameDragW: Integer;
-    // Name width the user dragged; 0: fit the names on screen
+    FRefreshing: Boolean;
+    // FThread repeats the last search; the list stays up until it is done
+    FRules: TFindRules;           // of the last search
+    FSortCol: Integer;            // column sorted on; -1: as found
+    FSortDesc: Boolean;
+    FStale: Boolean;              // files moved: a refresh is due
     FStart, FStop: TBitBtn;
     FStatus: TLabel;
     FThread: TFindThread;
     FTimer: TTimer;
+    procedure AddHits(AFound: TStrings);
+    function CompareHits(const A, B: TFindHit): Integer;
     procedure EditKeyDown(Sender: TObject; var Key: word; Shift: TShiftState);
     procedure Finish(ACancelled: Boolean);
     procedure FormCloseEvent(Sender: TObject; var CloseAction: TCloseAction);
@@ -124,30 +135,41 @@ type
     function LastVisibleIdx: Integer;
     procedure Layout;
     procedure LayoutColumns;
+    procedure MenuCopy(Sender: TObject);
     procedure MenuCopyPath(Sender: TObject);
+    procedure MenuCut(Sender: TObject);
     procedure MenuDelete(Sender: TObject);
+    procedure MenuMove(Sender: TObject);
     procedure MenuOpen(Sender: TObject);
     procedure MenuOpenWithApp(Sender: TObject);
     procedure MenuOpenWithOther(Sender: TObject);
     procedure MenuShow(Sender: TObject);
     procedure MenuTrash(Sender: TObject);
     procedure PopupAt(const AScreenPt: TPoint);
+    procedure RefreshIfDue;
     procedure RegexClick(Sender: TObject);
     function SelectedCount: Integer;
     function SelectedPath: String;
+    function SelectedTopPaths: TStringList;
     procedure SelectOnly(ARow: Integer);
     procedure SelectRange(AFrom, ATo: Integer);
+    procedure ShowFresh;
+    procedure SortBy(ACol: Integer);
+    procedure SortHits(AFrom: Integer);
     procedure StartClick(Sender: TObject);
     procedure StopClick(Sender: TObject);
     procedure StopSearch;
     procedure Tick(Sender: TObject);
 
   public
+    OnCopy, OnCut, OnMove, OnTrash, OnDelete: TFindPathsEvent;
     OnShowItem: TFindShowEvent;
-    OnTrash, OnDelete: TFindPathsEvent;
     constructor CreateFind(AOwner: TComponent);
     { Drops the results that are no longer there (after a Trash or Delete). }
     procedure DropMissing;
+    { Files have moved into ADirs: searches again if the last search covered
+      any of them. }
+    procedure FilesMovedTo(ADirs: TStrings);
     { The selected results' paths, else the one under the cursor. }
     function SelectedPaths: TStringList;
     procedure ShowFor(const ADir: String);
@@ -156,6 +178,13 @@ type
 
 { The one Find window, made on first use. }
 function FindWindow: TFindForm;
+
+{ After files have moved: drops the results that are gone, if there is a Find
+  window at all. }
+procedure FindDropMissing;
+{ The same, and searches again if files moved into a folder that was searched:
+  they may be found at their new place. }
+procedure FindFilesMoved(ADirs: TStrings);
 
 implementation
 
@@ -168,10 +197,29 @@ const
   MaxResults = 20000;
   ChunkSize = 256 * 1024;
   DateFmt = 'yyyy-mm-dd  hh:nn';
-  ColTitles: array[0..3] of String = ('Name', 'Folder', 'Size', 'Modified');
+  // The columns, in the panes' order with Folder added.
+  fcName = 0;
+  fcType = 1;
+  fcFolder = 2;
+  fcSize = 3;
+  fcDate = 4;
+  ColTitles: array[fcName..fcDate] of String =
+    ('Name', 'Type', 'Folder', 'Size', 'Modified');
 
 var
   GFind: TFindForm = nil;
+
+procedure FindDropMissing;
+begin
+  if GFind <> nil then GFind.DropMissing;
+end;
+
+procedure FindFilesMoved(ADirs: TStrings);
+begin
+  if GFind = nil then Exit;
+  GFind.DropMissing;
+  GFind.FilesMovedTo(ADirs);
+end;
 
 function FindWindow: TFindForm;
 begin
@@ -395,6 +443,7 @@ begin
 
   FMenu := TPopupMenu.Create(Self);   // filled for the row it opens on
   FApps := TStringList.Create;
+  FFresh := TStringList.Create;
 
   // Colours as the file panes blend them, so both suit light and dark themes.
   Win := ColorToRGB(clWindow);
@@ -407,13 +456,14 @@ begin
   FRowH := Round(FEm * 1.55);
 
   FGrid := TPaneGrid.Create(Self);
-  FGrid.SizableCol := 0;
+  FGrid.AllSizable := True;
+  FSortCol := -1;
   FGrid.Parent := Self;
   FGrid.DefaultDrawing := False;
   FGrid.FixedCols := 0;
   FGrid.FixedRows := 1;
   FGrid.RowCount := 1;
-  FGrid.ColCount := 4;
+  FGrid.ColCount := Length(ColTitles);
   FGrid.Options := [goRowSelect, goThumbTracking, goSmoothScroll, goColSizing];
   FGrid.FocusRectVisible := False;
   FGrid.ScrollBars := ssAutoBoth;
@@ -449,6 +499,55 @@ begin
   Layout;
 end;
 
+{ Appends what the thread found (see TFindThread.FFound) to the hits. }
+procedure TFindForm.AddHits(AFound: TStrings);
+var
+  P, Rest: String;
+  I, K: Integer;
+  Size: int64;
+begin
+  if FCount + AFound.Count > Length(FHits) then
+    SetLength(FHits, Max(FCount + AFound.Count, 2 * Length(FHits)));
+  for I := 0 to AFound.Count - 1 do
+  begin
+    K := Pos(#1, AFound[I]);
+    P := Copy(AFound[I], 1, K - 1);
+    Rest := Copy(AFound[I], K + 1, MaxInt);
+    K := Pos(#1, Rest);
+    Size := StrToInt64Def(Copy(Rest, 1, K - 1), 0);
+    FHits[FCount].Name := ExtractFileName(P);
+    FHits[FCount].Folder := ExtractFileDir(P);
+    if Size < 0 then FHits[FCount].Ext := ''
+    else
+      FHits[FCount].Ext := ExtOf(FHits[FCount].Name);
+    FHits[FCount].Size := Size;
+    FHits[FCount].MTime := StrToFloatDef(Copy(Rest, K + 1, MaxInt), 0);
+    FHits[FCount].Selected := False;
+    Inc(FCount);
+  end;
+  FGrid.RowCount := 1 + FCount;
+end;
+
+{ Order of two hits by the sorted column. Ties go by name, then folder,
+  always ascending. By type and by size, folders lead either way. }
+function TFindForm.CompareHits(const A, B: TFindHit): Integer;
+begin
+  Result := 0;
+  if (FSortCol in [fcType, fcSize]) and ((A.Size < 0) <> (B.Size < 0)) then
+    Exit(Ord(B.Size < 0) * 2 - 1);
+  case FSortCol of
+    fcName: Result := NaturalCompare(A.Name, B.Name);
+    fcType: Result := CompareStr(A.Ext, B.Ext);   // no extension comes first
+    fcFolder: if A.Folder <> B.Folder then   // often equal, slow to compare
+        Result := NaturalCompare(A.Folder, B.Folder);
+    fcSize: Result := CompareValue(A.Size, B.Size);
+    fcDate: Result := CompareValue(A.MTime, B.MTime);
+  end;
+  if FSortDesc then Result := -Result;
+  if Result = 0 then Result := NaturalCompare(A.Name, B.Name);
+  if Result = 0 then Result := NaturalCompare(A.Folder, B.Folder);
+end;
+
 procedure TFindForm.DropMissing;
 var
   I, N, Cur: Integer;
@@ -468,7 +567,11 @@ begin
   FMouseHeld := True;   // the row moves under it: keep the selection as it is
   try
     FGrid.RowCount := 1 + FCount;
-    if FCount > 0 then FGrid.Row := Max(1, Min(Cur, FCount));
+    if FCount > 0 then
+    begin
+      FGrid.Row := Max(1, Min(Cur, FCount));
+      FAnchor := FGrid.Row;   // sorting keeps the cursor on this file
+    end;
   finally
     FMouseHeld := False;
   end;
@@ -493,26 +596,54 @@ begin
   end;
 end;
 
+procedure TFindForm.FilesMovedTo(ADirs: TStrings);
+var
+  I: Integer;
+begin
+  if FRules.Root = '' then Exit;   // nothing searched yet
+  for I := 0 to ADirs.Count - 1 do if PathIsUnder(ADirs[I], FRules.Root) then
+    begin
+      FStale := True;
+      Break;
+    end;
+  RefreshIfDue;
+end;
+
 procedure TFindForm.Finish(ACancelled: Boolean);
 var
   Hits, Folders: int64;
+  Refreshed: Boolean;
 begin
+  Refreshed := FRefreshing;
+  FRefreshing := False;
   Hits := FThread.Hits;
   Folders := FThread.Folders;
   FTimer.Enabled := False;
   FreeAndNil(FThread);
   FStart.Enabled := True;
   FStop.Enabled := False;
-  if ACancelled then FStatus.Caption :=
+  // A search the user stopped is not started again by a move.
+  if ACancelled then FStale := False
+  else
+    FComplete := True;
+  if Refreshed and not ACancelled then ShowFresh;
+  FFresh.Clear;
+  if Refreshed and ACancelled then
+    FStatus.Caption := 'Refresh stopped: files moved since the search may be missing.'
+  else if ACancelled then FStatus.Caption :=
       Format('Stopped: %s found in %s folders.',
       [FormatCount(Hits), FormatCount(Folders)])
   else if Hits >= MaxResults then
     FStatus.Caption := Format('Stopped at %s results; narrow the search.',
       [FormatCount(Hits)])
+  else if Refreshed then
+    FStatus.Caption := Format('Refreshed after the move: %s found in %s folders.',
+      [FormatCount(FCount), FormatCount(Folders)])
   else
     FStatus.Caption := Format(
       'Done: %s found in %s folders. Double-click one to show it.',
       [FormatCount(Hits), FormatCount(Folders)]);
+  RefreshIfDue;   // files moved while it was searching
 end;
 
 procedure TFindForm.FormCloseEvent(Sender: TObject;
@@ -550,7 +681,7 @@ begin
   TS.Layout := tlCenter;
   TS.Clipping := True;
   TS.Opaque := False;
-  if ACol = 2 then TS.Alignment := taRightJustify else TS.Alignment :=
+  if ACol = fcSize then TS.Alignment := taRightJustify else TS.Alignment :=
       taLeftJustify;
 
   if ARow = 0 then
@@ -559,21 +690,21 @@ begin
     C.FillRect(ARect);
     C.Font.Color := clBtnText;
     C.Font.Style := [fsBold];
+    S := ColTitles[ACol];
+    if ACol = FSortCol then if FSortDesc then
+        S := S + ' ▼' else S := S + ' ▲';
+    // The second pad on the right clears the grip.
     C.TextRect(Rect(ARect.Left + Pad, ARect.Top, ARect.Right -
-      Pad, ARect.Bottom),
-      ARect.Left + Pad, ARect.Top, ColTitles[ACol], TS);
+      2 * Pad, ARect.Bottom), ARect.Left + Pad, ARect.Top, S, TS);
     C.Font.Style := [];
     C.Pen.Color := FDimColor;
     C.Line(ARect.Left, ARect.Bottom - 1, ARect.Right, ARect.Bottom - 1);
-    if ACol = FGrid.SizableCol then
-    begin
-      // Grip on the draggable border: two short bars.
-      G := Max(3, (ARect.Bottom - ARect.Top) div 4);
-      C.Line(ARect.Right - 2, ARect.Top + G, ARect.Right - 2,
-        ARect.Bottom - G);
-      C.Line(ARect.Right - 5, ARect.Top + G, ARect.Right - 5,
-        ARect.Bottom - G);
-    end;
+    // Grip on the draggable border: two short bars.
+    G := Max(3, (ARect.Bottom - ARect.Top) div 4);
+    C.Line(ARect.Right - 2, ARect.Top + G, ARect.Right - 2,
+      ARect.Bottom - G);
+    C.Line(ARect.Right - 5, ARect.Top + G, ARect.Right - 5,
+      ARect.Bottom - G);
     Exit;
   end;
 
@@ -598,12 +729,16 @@ begin
   C.Font.Color := Fg;
   C.Brush.Style := bsClear;
   case ACol of
-    0: S := H.Name;
-    1: S := H.Folder;
-    2: if H.Size < 0 then S := 'folder' else S := FormatSize(H.Size);
-    3: S := FormatDateTime(DateFmt, H.MTime);
+    fcName: S := H.Name;
+    fcType: if H.Size < 0 then S := 'Folder'
+      else if H.Ext <> '' then S := '.' + H.Ext
+      else
+        S := '';
+    fcFolder: S := H.Folder;
+    fcSize: if H.Size < 0 then S := '' else S := FormatSize(H.Size);
+    fcDate: S := FormatDateTime(DateFmt, H.MTime);
   end;
-  if (ACol = 2) and (H.Size < 0) and (Fg = clWindowText) then
+  if (ACol = fcType) and (H.Size < 0) and (Fg = clWindowText) then
     C.Font.Color := FDimColor;
   C.TextRect(Rect(ARect.Left + Pad, ARect.Top, ARect.Right -
     Pad, ARect.Bottom),
@@ -625,10 +760,14 @@ end;
 
 procedure TFindForm.GridHeaderSized(Sender: TObject; IsColumn: Boolean;
   Index: Integer);
+var
+  I: Integer;
 begin
-  if not IsColumn or (Index <> FGrid.SizableCol) then Exit;
-  FNameDragW := FGrid.ColWidths[Index];
-  LayoutColumns;   // Folder takes up the room again
+  if not IsColumn or (Index < 0) or (Index > High(FDragW)) then Exit;
+  // The columns to its left stay as they are too, or fitting them again
+  // would move the border from where it was dropped.
+  for I := 0 to Index do FDragW[I] := FGrid.ColWidths[I];
+  LayoutColumns;   // Folder, unless dragged, takes up the room again
 end;
 
 procedure TFindForm.GridKeyDown(Sender: TObject; var Key: word;
@@ -649,6 +788,21 @@ begin
   else if (Key = VK_DELETE) and (Shift = [ssShift]) then
   begin
     MenuDelete(nil);
+    Key := 0;
+  end
+  else if (Key = VK_C) and (Shift = [ssCtrl]) then
+  begin
+    MenuCopy(nil);
+    Key := 0;
+  end
+  else if (Key = VK_X) and (Shift = [ssCtrl]) then
+  begin
+    MenuCut(nil);
+    Key := 0;
+  end
+  else if (Key = VK_F6) and (Shift = []) then
+  begin
+    MenuMove(nil);
     Key := 0;
   end
   else if (Key = VK_A) and (Shift = [ssCtrl]) then
@@ -688,13 +842,9 @@ begin
   if ARow = 0 then
   begin
     if FGrid.OnSizableBorder(X) then Exit;
-    // the grid resizes the Name column
-    // A click on Name's title re-fits it to the names on screen.
-    if (Button = mbLeft) and (ACol = 0) then
-    begin
-      FNameDragW := 0;
-      LayoutColumns;
-    end;
+    // the grid resizes the column
+    if (Button = mbLeft) and
+      (X < FGrid.CellRect(FGrid.ColCount - 1, 0).Right) then SortBy(ACol);
     Exit;
   end;
   if (ARow < 1) or (ARow > FCount) then
@@ -767,9 +917,10 @@ end;
 
 procedure TFindForm.GridResize(Sender: TObject);
 begin
-  // Scroll bars coming and going change only the client area: keep a
-  // dragged Name width until the list itself changes size.
-  if (FGrid.Width = FGridW) and (FGrid.Height = FGridH) then Exit;
+  // The vertical scroll bar coming or going changes only the client width:
+  // Folder gives up the room, or Modified would be cut off.
+  if (FGrid.Width = FGridW) and (FGrid.Height = FGridH) and
+    (FGrid.ClientWidth = FGridClientW) then Exit;
   LayoutColumns;
 end;
 
@@ -830,20 +981,35 @@ begin
   FRegex.SetBounds(FEm + LW + 30 * FEm, Y, 18 * FEm, H);
   Inc(Y, H + FEm div 2);
   FStatus.SetBounds(FEm, ClientHeight - H - FEm div 2, W - 2 * FEm, H);
-  // A wider target for the Name column's draggable border.
-  varColRowBorderTolerance := Max(3, FEm div 3);
+  // A wider target for the draggable borders: both bars of the grip
+  // (the setting is global: the panes and the Find window use the same).
+  varColRowBorderTolerance := Max(7, FEm div 2);
   FGrid.SetBounds(FEm, Y, W - 2 * FEm, Max(4 * FEm, FStatus.Top -
     Y - FEm div 2));
   LayoutColumns;
 end;
 
-{ Name is as wide as the longest name on screen (or as dragged); Size and
-  Modified fit their text; Folder takes the rest, so long folders scroll
-  only when Name leaves no room. }
+{ A dragged column keeps its width. Otherwise Name is as wide as the longest
+  name on screen; Type fits all but the longest extensions; Size and Modified
+  fit their text; Folder takes the rest, so long folders scroll only when Name
+  leaves no room. }
 procedure TFindForm.LayoutColumns;
 var
   C: TCanvas;
-  Avail, Pad, NameW, FolderW, SizeW, DateW, I, W: Integer;
+  Avail, Pad, NameW, TypeW, FolderW, SizeW, DateW, I, W: Integer;
+
+  function Dragged(ACol, AFitted: Integer): Integer;
+  begin
+    if FDragW[ACol] > 0 then Result := Max(FDragW[ACol], 4 * FEm)
+    else
+      Result := AFitted;
+  end;
+
+  procedure SetWidth(ACol, AWidth: Integer);
+  begin
+    if FGrid.ColWidths[ACol] <> AWidth then FGrid.ColWidths[ACol] := AWidth;
+  end;
+
 begin
   if FRowH <= 0 then Exit;
   C := FGrid.Canvas;
@@ -852,20 +1018,23 @@ begin
   FGridW := FGrid.Width;
   FGridH := FGrid.Height;
   Avail := FGrid.ClientWidth;
+  FGridClientW := Avail;
   if Avail <= 0 then Exit;
   C.Font.Style := [fsBold];
-  NameW := C.TextWidth(ColTitles[0]);
-  SizeW := C.TextWidth(ColTitles[2]);
-  DateW := C.TextWidth(ColTitles[3]);
+  // Room for the sort arrow, and a pad that clears the grip.
+  NameW := C.TextWidth(ColTitles[fcName] + ' ▲');
+  TypeW := C.TextWidth(ColTitles[fcType] + ' ▲') + Pad;
+  SizeW := C.TextWidth(ColTitles[fcSize] + ' ▲') + Pad;
+  DateW := C.TextWidth(ColTitles[fcDate] + ' ▲') + Pad;
   C.Font.Style := [];
+  TypeW := Max(TypeW, C.TextWidth('.abcdefghij')) + 2 * Pad;
   // The widest sizes FormatSize writes (a measured "1.1 TB" was narrower
   // than "6.2 MB").
   SizeW := Max(SizeW, Max(C.TextWidth('999.9 MB'), C.TextWidth('999 bytes'))) +
     2 * Pad;
   DateW := Max(DateW, C.TextWidth(FormatDateTime(DateFmt,
     EncodeDate(2026, 12, 28) + EncodeTime(23, 58, 0, 0)))) + 2 * Pad;
-  if FNameDragW > 0 then NameW := FNameDragW
-  else
+  if FDragW[fcName] = 0 then
   begin
     for I := Max(0, FGrid.TopRow - 1) to Min(FCount - 1, LastVisibleIdx) do
     begin
@@ -874,12 +1043,17 @@ begin
     end;
     NameW := NameW + 3 * Pad + 1;   // the third pad clears the grip
   end;
-  NameW := Max(NameW, FEm * 4);
-  FolderW := Max(12 * FEm, Avail - NameW - SizeW - DateW);
-  if FGrid.ColWidths[0] <> NameW then FGrid.ColWidths[0] := NameW;
-  if FGrid.ColWidths[1] <> FolderW then FGrid.ColWidths[1] := FolderW;
-  if FGrid.ColWidths[2] <> SizeW then FGrid.ColWidths[2] := SizeW;
-  if FGrid.ColWidths[3] <> DateW then FGrid.ColWidths[3] := DateW;
+  NameW := Dragged(fcName, Max(NameW, FEm * 4));
+  TypeW := Dragged(fcType, TypeW);
+  SizeW := Dragged(fcSize, SizeW);
+  DateW := Dragged(fcDate, DateW);
+  FolderW := Dragged(fcFolder, Max(12 * FEm, Avail - NameW -
+    TypeW - SizeW - DateW));
+  SetWidth(fcName, NameW);
+  SetWidth(fcType, TypeW);
+  SetWidth(fcFolder, FolderW);
+  SetWidth(fcSize, SizeW);
+  SetWidth(fcDate, DateW);
 end;
 
 procedure TFindForm.MenuDelete(Sender: TObject);
@@ -958,13 +1132,34 @@ begin
     Add(Sub, 'Other application / set default…', @MenuOpenWithOther);
   end;
   {$ENDIF}
+  Add(FMenu.Items, 'Cut', @MenuCut, 0, 'Ctrl+X');
+  Add(FMenu.Items, 'Copy', @MenuCopy, 0, 'Ctrl+C');
   if N > 1 then Add(FMenu.Items, Format('Copy %d paths', [N]), @MenuCopyPath)
   else
     Add(FMenu.Items, 'Copy path', @MenuCopyPath);
   Add(FMenu.Items, '-', nil);
+  Add(FMenu.Items, 'Move to folder…', @MenuMove, 0, 'F6');
   Add(FMenu.Items, 'Move to ' + TrashName, @MenuTrash, 0, 'Del');
   Add(FMenu.Items, 'Delete permanently…', @MenuDelete, 0, 'Shift+Del');
   FMenu.PopUp(AScreenPt.X, AScreenPt.Y);
+end;
+
+{ Repeats the last search (as it was run, whatever the boxes say now) if files
+  have moved since. A first search still running is left to finish, and a
+  hidden window waits until it is shown. }
+procedure TFindForm.RefreshIfDue;
+begin
+  if not FStale or not Visible or not FComplete then Exit;
+  StopSearch;   // an earlier refresh: it may have passed the new place already
+  FStale := False;
+  if not DirectoryExists(FRules.Root) then Exit;
+  FFresh.Clear;
+  FRefreshing := True;
+  FThread := TFindThread.Create(FRules);
+  FThread.Start;
+  FStop.Enabled := True;   // Find stays enabled: a new search replaces this one
+  FStatus.Caption := 'Files moved: refreshing…';
+  FTimer.Enabled := True;
 end;
 
 procedure TFindForm.RegexClick(Sender: TObject);
@@ -999,6 +1194,37 @@ begin
   if (Result.Count = 0) and (SelectedPath <> '') then Result.Add(SelectedPath);
 end;
 
+{ SelectedPaths without those inside a folder that is selected as well: they
+  move along with it. }
+function TFindForm.SelectedTopPaths: TStringList;
+var
+  All: TStringList;
+  AllOwner: specialize TOwned<TStringList>;
+  I: Integer;
+  P, Up: String;
+begin
+  Result := SelectedPaths;
+  All := AllOwner.Own(TStringList.Create);
+  All.CaseSensitive := True;
+  All.Assign(Result);
+  All.Sorted := True;
+  for I := Result.Count - 1 downto 0 do
+  begin
+    P := Result[I];
+    Up := ExtractFileDir(P);
+    while Length(Up) < Length(P) do
+    begin
+      if All.IndexOf(Up) >= 0 then
+      begin
+        Result.Delete(I);
+        Break;
+      end;
+      P := Up;
+      Up := ExtractFileDir(P);
+    end;
+  end;
+end;
+
 procedure TFindForm.SelectOnly(ARow: Integer);
 var
   I: Integer;
@@ -1018,6 +1244,168 @@ begin
   FGrid.Invalidate;
 end;
 
+{ Puts what the refresh found in place of the list. The selection and the
+  cursor stay with their files, and the list does not scroll. }
+procedure TFindForm.ShowFresh;
+var
+  Sel: TStringList;
+  SelOwner: specialize TOwned<TStringList>;
+  CurPath: String;
+  I, NewRow, OldTop: Integer;
+  Picked, Held: Boolean;
+begin
+  Sel := SelOwner.Own(TStringList.Create);
+  Sel.CaseSensitive := True;
+  Sel.UseLocale := False;
+  for I := 0 to FCount - 1 do if FHits[I].Selected then Sel.Add(HitPath(I));
+  Sel.Sorted := True;
+  CurPath := SelectedPath;
+  Picked := FAnchor > 0;
+  NewRow := FGrid.Row;
+  OldTop := FGrid.TopRow;
+  Held := FMouseHeld;
+  FMouseHeld := True;   // the rows change under the cursor: not a selection
+  try
+    FHits := nil;
+    FCount := 0;
+    FHoverRow := -1;
+    FAnchor := 0;
+    AddHits(FFresh);
+    SortHits(0);
+    for I := 0 to FCount - 1 do
+    begin
+      if (Sel.Count > 0) and (Sel.IndexOf(HitPath(I)) >= 0) then
+        FHits[I].Selected := True;
+      if (CurPath <> '') and (HitPath(I) = CurPath) then NewRow := I + 1;
+    end;
+    if FCount > 0 then
+    begin
+      FGrid.Row := EnsureRange(NewRow, 1, FCount);
+      FGrid.TopRow := EnsureRange(OldTop, 1, FCount);
+      if Picked then FAnchor := FGrid.Row;
+    end;
+  finally
+    FMouseHeld := Held;
+  end;
+  DropMissing;   // trashed or deleted while it was searching
+  LayoutColumns;
+  FGrid.Invalidate;
+end;
+
+{ A click on a title: sorts by that column, or reverses the order if it is
+  sorted on already. Name is also fitted again to the names on screen. }
+procedure TFindForm.SortBy(ACol: Integer);
+var
+  Page: Integer;
+begin
+  if (ACol < 0) or (ACol > High(ColTitles)) then Exit;
+  if ACol = FSortCol then FSortDesc := not FSortDesc
+  else
+  begin
+    FSortCol := ACol;
+    FSortDesc := False;
+  end;
+  BeginWait;
+  try
+    SortHits(0);
+  finally
+    EndWait;
+  end;
+  // Show the row the user was on, or start again from the top.
+  if FCount > 0 then
+  begin
+    Page := LastVisibleIdx - FGrid.TopRow + 1;
+    if FAnchor = 0 then FGrid.TopRow := 1
+    else if (FGrid.Row < FGrid.TopRow) or
+      (FGrid.Row >= FGrid.TopRow + Page) then
+      FGrid.TopRow := Max(1, FGrid.Row - Page div 2);
+  end;
+  if ACol = fcName then FDragW[fcName] := 0;
+  LayoutColumns;
+  FGrid.Invalidate;
+end;
+
+{ Puts the hits in the chosen order. Those before AFrom are in order already
+  (results still arriving are merged in). The selection, the cursor and the
+  Shift anchor stay with their files; the list does not scroll. }
+procedure TFindForm.SortHits(AFrom: Integer);
+var
+  Order, Tmp: array of Integer;   // indexes into FHits
+
+  procedure Merge(L, M, R: Integer);
+  var
+    I, J, K: Integer;
+  begin
+    I := L;
+    J := M + 1;
+    for K := L to R do if (J > R) or ((I <= M) and
+        (CompareHits(FHits[Order[I]], FHits[Order[J]]) <= 0)) then
+      begin
+        Tmp[K] := Order[I];
+        Inc(I);
+      end
+      else
+      begin
+        Tmp[K] := Order[J];
+        Inc(J);
+      end;
+    for K := L to R do Order[K] := Tmp[K];
+  end;
+
+  procedure MergeSort(L, R: Integer);
+  var
+    M: Integer;
+  begin
+    if L >= R then Exit;
+    M := (L + R) div 2;
+    MergeSort(L, M);
+    MergeSort(M + 1, R);
+    Merge(L, M, R);
+  end;
+
+var
+  Sorted: array of TFindHit;
+  I, Cur, NewCur, NewAnchor, OldTop: Integer;
+  Held: Boolean;
+begin
+  if (FSortCol < 0) or (FCount < 2) or (AFrom >= FCount) then Exit;
+  SetLength(Order, FCount);
+  SetLength(Tmp, FCount);
+  for I := 0 to FCount - 1 do Order[I] := I;
+  MergeSort(AFrom, FCount - 1);
+  if AFrom > 0 then Merge(0, AFrom - 1, FCount - 1);
+
+  Cur := FGrid.Row;
+  NewCur := Cur;
+  NewAnchor := FAnchor;
+  SetLength(Sorted, Length(FHits));
+  for I := 0 to FCount - 1 do
+  begin
+    Sorted[I] := FHits[Order[I]];
+    if Order[I] = Cur - 1 then NewCur := I + 1;
+    if Order[I] = FAnchor - 1 then NewAnchor := I + 1;
+  end;
+  FHits := Sorted;
+  // Until the user picks a row, the cursor waits at the top.
+  if FAnchor > 0 then
+  begin
+    FAnchor := NewAnchor;
+    OldTop := FGrid.TopRow;
+    Held := FMouseHeld;
+    FMouseHeld := True;   // the cursor follows its file: not a selection
+    try
+      if NewCur <> Cur then
+      begin
+        FGrid.Row := NewCur;
+        FGrid.TopRow := OldTop;
+      end;
+    finally
+      FMouseHeld := Held;
+    end;
+  end;
+  FGrid.Invalidate;
+end;
+
 procedure TFindForm.MenuOpenWithApp(Sender: TObject);
 {$IFDEF UNIX}
 var
@@ -1032,6 +1420,21 @@ begin
 end;
 {$ENDIF}
 
+{ Copies the files themselves, to paste in a folder; pasted into text, their
+  paths. }
+procedure TFindForm.MenuCopy(Sender: TObject);
+var
+  L: TStringList;
+  LOwner: specialize TOwned<TStringList>;
+begin
+  if not Assigned(OnCopy) then Exit;
+  L := LOwner.Own(SelectedTopPaths);
+  if L.Count = 0 then Exit;
+  OnCopy(L);
+  if FThread = nil then FStatus.Caption :=
+      Format('%s copied. Paste in a folder.', [FormatCount(L.Count)]);
+end;
+
 procedure TFindForm.MenuCopyPath(Sender: TObject);
 var
   L: TStringList;
@@ -1040,6 +1443,30 @@ begin
   L := LOwner.Own(SelectedPaths);
   L.LineBreak := #10;
   if L.Count > 0 then Clipboard.AsText := TrimRight(L.Text);
+end;
+
+{ As in the panes: the files move when they are pasted somewhere. }
+procedure TFindForm.MenuCut(Sender: TObject);
+var
+  L: TStringList;
+  LOwner: specialize TOwned<TStringList>;
+begin
+  if not Assigned(OnCut) then Exit;
+  L := LOwner.Own(SelectedTopPaths);
+  if L.Count = 0 then Exit;
+  OnCut(L);
+  if FThread = nil then FStatus.Caption :=
+      Format('%s cut. Paste in a folder to move.', [FormatCount(L.Count)]);
+end;
+
+procedure TFindForm.MenuMove(Sender: TObject);
+var
+  L: TStringList;
+  LOwner: specialize TOwned<TStringList>;
+begin
+  if not Assigned(OnMove) then Exit;
+  L := LOwner.Own(SelectedTopPaths);
+  if L.Count > 0 then OnMove(L);   // runs as a job: FindFilesMoved follows it
 end;
 
 procedure TFindForm.MenuOpen(Sender: TObject);
@@ -1077,6 +1504,7 @@ begin
     FName.SetFocus;
     FName.SelectAll;
   end;
+  RefreshIfDue;   // files moved while the window was closed
 end;
 
 procedure TFindForm.StartClick(Sender: TObject);
@@ -1120,9 +1548,13 @@ begin
     if not CheckRegex(R.Text, 'Containing') then Exit;
   end;
   R.SameDrive := FSameDrive.Checked;
+  FRules := R;
+  FComplete := False;
+  FStale := False;
   FCount := 0;
   FHits := nil;
-  FNameDragW := 0;   // new results fit their names
+  // New results fit their names; the sort order stays.
+  FillChar(FDragW, SizeOf(FDragW), 0);
   FAnchor := 0;
   FHoverRow := -1;
   FGrid.RowCount := 1;
@@ -1149,6 +1581,8 @@ begin
     FThread.WaitFor;
     FreeAndNil(FThread);
   end;
+  if FRefreshing then FStale := True;   // still due
+  FRefreshing := False;
   FStart.Enabled := True;
   FStop.Enabled := False;
 end;
@@ -1157,39 +1591,31 @@ procedure TFindForm.Tick(Sender: TObject);
 var
   New: TStringList;
   NewOwner: specialize TOwned<TStringList>;
-  Cur, P, Rest: String;
-  I, K, Old: Integer;
-  Size: int64;
-  MT: double;
+  Cur: String;
+  Old: Integer;
 begin
   if FThread = nil then Exit;
   New := NewOwner.Own(TStringList.Create);
   FThread.Drain(New, Cur);
-  if New.Count > 0 then
+  if FRefreshing then FFresh.AddStrings(New)
+  else if New.Count > 0 then
   begin
     Old := FCount;
-    if FCount + New.Count > Length(FHits) then
-      SetLength(FHits, Max(FCount + New.Count, 2 * Length(FHits)));
-    for I := 0 to New.Count - 1 do
-    begin
-      K := Pos(#1, New[I]);
-      P := Copy(New[I], 1, K - 1);
-      Rest := Copy(New[I], K + 1, MaxInt);
-      K := Pos(#1, Rest);
-      Size := StrToInt64Def(Copy(Rest, 1, K - 1), 0);
-      MT := StrToFloatDef(Copy(Rest, K + 1, MaxInt), 0);
-      FHits[FCount].Name := ExtractFileName(P);
-      FHits[FCount].Folder := ExtractFileDir(P);
-      FHits[FCount].Size := Size;
-      FHits[FCount].MTime := MT;
-      FHits[FCount].Selected := False;
-      Inc(FCount);
-    end;
-    FGrid.RowCount := 1 + FCount;
+    AddHits(New);
+    SortHits(Old);
     // Re-fit only when new names land on screen: scrolling keeps the width.
-    if Old <= LastVisibleIdx then LayoutColumns;
+    // Sorted, they can land anywhere.
+    if (FSortCol >= 0) or (Old <= LastVisibleIdx) then LayoutColumns;
   end;
-  if FThread.Finished then Finish(FThread.Terminated)
+  if FThread.Finished then
+  begin
+    // Found between the Drain above and its end.
+    if FRefreshing then FThread.Drain(FFresh, Cur);
+    Finish(FThread.Terminated);
+  end
+  else if FRefreshing then
+    FStatus.Caption := Format('Files moved: refreshing…  %s folders  ·  %s',
+      [FormatCount(FThread.Folders), Cur])
   else
     FStatus.Caption := Format('Searching…  %s found in %s folders  ·  %s',
       [FormatCount(FThread.Hits), FormatCount(FThread.Folders), Cur]);
@@ -1199,6 +1625,7 @@ destructor TFindForm.Destroy;
 begin
   StopSearch;
   FApps.Free;
+  FFresh.Free;
   if GFind = Self then GFind := nil;
   inherited Destroy;
 end;

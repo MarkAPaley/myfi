@@ -25,9 +25,11 @@ function ConflictDialog(const ADest: String;
   and what to do when a name already exists: AAsk, or else AChoice for
   every one. A move within one drive is a rename and copies nothing, so
   there the verify box is greyed. }
+{ ABrowse adds a button that picks the destination folder. }
 function CopyDialog(const ATitle, APrompt: String; ASources: TStrings;
   AMove: Boolean; var ADest: String; var AVerify: Boolean;
-  out AAsk: Boolean; out AChoice: TConflictChoice): Boolean;
+  out AAsk: Boolean; out AChoice: TConflictChoice;
+  ABrowse: Boolean = False): Boolean;
 function CompressDialog(var AOpts: TCompressOptions): Boolean;
 function ConfirmListDialog(const ATitle, AIntro: String;
   AItems: TStrings; const AOkCaption: String): Boolean;
@@ -885,8 +887,19 @@ type
     IsMove: Boolean;
     Sources: TStrings;
     VerifyBox: TCheckBox;
+    procedure BrowseClick(Sender: TObject);
     procedure DestChange(Sender: TObject);
   end;
+
+procedure TCopyForm.BrowseClick(Sender: TObject);
+var
+  Dir, Start: String;
+begin
+  Start := '';
+  if DirectoryExists(Edit.Text) then Start := Edit.Text;
+  if SelectDirectory('Choose a folder', Start, Dir) then Edit.Text := Dir;
+  Edit.SetFocus;
+end;
 
 { For a move, the verify box counts only when something leaves its drive. }
 procedure TCopyForm.DestChange(Sender: TObject);
@@ -914,14 +927,14 @@ end;
 
 function CopyDialog(const ATitle, APrompt: String; ASources: TStrings;
   AMove: Boolean; var ADest: String; var AVerify: Boolean;
-  out AAsk: Boolean; out AChoice: TConflictChoice): Boolean;
+  out AAsk: Boolean; out AChoice: TConflictChoice; ABrowse: Boolean): Boolean;
 const
   Choices: array[1..3] of TConflictChoice = (ccOverwrite, ccSkip, ccKeepBoth);
 var
   F: TCopyForm;
   FormOwner: specialize TOwned<TCopyForm>;
-  Em, W, Y, LW: Integer;
-  OK, Cancel: TBitBtn;
+  Em, W, Y, LW, BW, BH: Integer;
+  OK, Cancel, Browse: TBitBtn;
   Lbl, ExistsLbl: TLabel;
   Exists: TComboBox;
 begin
@@ -946,6 +959,16 @@ begin
   F.Edit.SetBounds(Em, Round(Em * 2.6), W - 2 * Em, Round(Em * 1.9));
   F.BaseLen := UTF8Length(ADest);
   Y := F.Edit.Top + F.Edit.Height + Em;
+  if ABrowse then
+  begin
+    Browse := MakeButton(F, 'Browse…', mrNone);
+    Browse.OnClick := @F.BrowseClick;
+    BW := ButtonWidth(Browse, 7 * Em);
+    BH := ButtonHeight([Browse], Em);
+    F.Edit.Width := W - 3 * Em - BW;
+    Browse.SetBounds(W - Em - BW, F.Edit.Top + (F.Edit.Height - BH) div 2,
+      BW, BH);
+  end;
 
   F.VerifyBox := TCheckBox.Create(F);
   F.VerifyBox.Parent := F;

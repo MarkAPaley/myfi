@@ -35,13 +35,14 @@ type
 
   { The pane's grid. Only the right border of column SizableCol can be
     dragged: the other borders show no sizing cursor, and a click on one is
-    an ordinary header click. }
+    an ordinary header click. AllSizable (the Find window) frees them all. }
   TPaneGrid = class(TDrawGrid)
   protected
     procedure MouseDown(Button: TMouseButton; Shift: TShiftState;
       X, Y: Integer); override;
     procedure MouseMove(Shift: TShiftState; X, Y: Integer); override;
   public
+    AllSizable: Boolean;
     SizableCol: Integer;
     function NearSizableBorder(X: Integer): Boolean;
     function OnSizableBorder(X: Integer): Boolean;
@@ -258,14 +259,20 @@ end;
 { ---------- TPaneGrid ---------- }
 
 function TPaneGrid.NearSizableBorder(X: Integer): Boolean;
+
+  function Near(ACol: Integer): Boolean;
+  begin
+    Result := (ACol >= 0) and (ACol < ColCount) and
+      IsFixedCellVisible(ACol, 0) and
+      (Abs(X - CellRect(ACol, 0).Right) <= varColRowBorderTolerance);
+  end;
+
 var
-  R: TRect;
+  I: Integer;
 begin
+  if not AllSizable then Exit(Near(SizableCol));
   Result := False;
-  if (SizableCol < 0) or (SizableCol >= ColCount) or not
-    IsFixedCellVisible(SizableCol, 0) then Exit;
-  R := CellRect(SizableCol, 0);
-  Result := Abs(X - R.Right) <= varColRowBorderTolerance;
+  for I := 0 to ColCount - 1 do if Near(I) then Exit(True);
 end;
 
 function TPaneGrid.OnSizableBorder(X: Integer): Boolean;
@@ -1418,8 +1425,9 @@ begin
   end;
   FGrid.SetBounds(0, Y, W, Max(0, ClientHeight - Y));
   FGrid.DefaultRowHeight := FRowH;
-  // A wider target for the Name column's draggable border.
-  varColRowBorderTolerance := Max(3, AEm div 3);
+  // A wider target for the draggable borders: both bars of the grip
+  // (the setting is global: the panes and the Find window use the same).
+  varColRowBorderTolerance := Max(7, AEm div 2);
   if FGrid.RowCount > 0 then FGrid.RowHeights[0] := FRowH;
   LayoutColumns;
 end;

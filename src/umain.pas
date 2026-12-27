@@ -159,6 +159,8 @@ type
     procedure Compress(const AFormat: String; AAskOptions: Boolean);
     function ConfirmDelete(APaths: TStrings): Boolean;
     procedure CopyOrMoveOther(AMove: Boolean);
+    procedure CopyOrMoveTo(APaths: TStrings; AMove: Boolean;
+      const ADest: String; ABrowse: Boolean);
     function CustomApplies(AAction: TCustomAction; AItems: TList;
       ABackground: Boolean): Boolean;
     procedure DividerMouseDown(Sender: TObject; Button: TMouseButton;
@@ -174,8 +176,11 @@ type
     procedure DropInto(APaths: TStrings; const ADest: String);
     procedure DualClick(Sender: TObject);
     procedure Extract(AMode: TExtractMode);
+    procedure FindCopy(APaths: TStrings);
+    procedure FindCut(APaths: TStrings);
     procedure FindDelete(APaths: TStrings);
     procedure FindDeleteFinished(AJob: TJob);
+    procedure FindMove(APaths: TStrings);
     procedure FindShowItem(const APath: String);
     procedure FindTrash(APaths: TStrings);
     procedure FormCloseQueryEvent(Sender: TObject; var CanClose: Boolean);
@@ -1220,6 +1225,9 @@ procedure TMainForm.ActFind(Sender: TObject);
 begin
   if FCtxPane = nil then FCtxPane := ActivePane;
   FindWindow.OnShowItem := @FindShowItem;
+  FindWindow.OnCopy := @FindCopy;
+  FindWindow.OnCut := @FindCut;
+  FindWindow.OnMove := @FindMove;
   FindWindow.OnTrash := @FindTrash;
   FindWindow.OnDelete := @FindDelete;
   FindWindow.ShowFor(FCtxPane.Dir);
@@ -1294,6 +1302,7 @@ begin
   finally
     EndWait;
   end;
+  if Step.Kind = ukMove then FindFilesMoved(Dirs);
   // Items going back to another drive: verified moves, one per item.
   for I := 0 to Back.Count - 1 do
   begin
@@ -1963,6 +1972,22 @@ begin
   if ToTrash.Count > 0 then TrashList(ToTrash);
   if ToDelete.Count > 0 then FindDelete(ToDelete);
   RefreshPanesFor('', True);
+end;
+
+procedure TMainForm.FindCopy(APaths: TStrings);
+begin
+  SetClipboardPaths(APaths, False);
+end;
+
+procedure TMainForm.FindCut(APaths: TStrings);
+begin
+  SetClipboardPaths(APaths, True);
+end;
+
+{ Find results to a folder the user picks, the active pane's to begin with. }
+procedure TMainForm.FindMove(APaths: TStrings);
+begin
+  CopyOrMoveTo(APaths, True, ActivePane.Dir, True);
 end;
 
 procedure TMainForm.FindDelete(APaths: TStrings);
@@ -3014,6 +3039,8 @@ var
   Msg: String;
   I: Integer;
   ShownVerify: Boolean;
+  Dests: TStringList;
+  DestsOwner: specialize TOwned<TStringList>;
 begin
   ShownVerify := False;
   // A job that changed files reads both panes again outright, as F5 does:
@@ -3022,6 +3049,10 @@ begin
   // check that ran while the job was under way).
   if not ((AJob is TChecksumJob) and (TChecksumJob(AJob).Mode <> cmSave)) then
     RefreshPanesFor('', True);
+  // Moved from the Find window, or cut there and pasted here. The search
+  // itself is repeated at the end, once empty folders have gone.
+  if (AJob is TCopyJob) and (TCopyJob(AJob).MovedFrom.Count > 0) then
+    FindDropMissing;
   if AJob.ResultDir <> '' then
   begin
     if (AJob.ResultName <> '') and SamePath(ActivePane.Dir,
@@ -3089,6 +3120,12 @@ begin
   if (AJob is TCopyJob) and TCopyJob(AJob).IsMove and
     (AJob.State in [jsDone, jsFailed]) then
     OfferEmptySourceRemoval(TCopyJob(AJob).MovedFrom);
+  if (AJob is TCopyJob) and (TCopyJob(AJob).MovedFrom.Count > 0) then
+  begin
+    Dests := DestsOwner.Own(TStringList.Create);
+    Dests.Add(TCopyJob(AJob).DestDir);
+    FindFilesMoved(Dests);
+  end;
 end;
 
 { ---------- jobs ---------- }
@@ -3569,24 +3606,33 @@ procedure TMainForm.CopyOrMoveOther(AMove: Boolean);
 var
   Paths: TStringList;
   PathsOwner: specialize TOwned<TStringList>;
+begin
+  Paths := PathsOwner.Own(TargetPaths);
+  if Paths.Count > 0 then
+    CopyOrMoveTo(Paths, AMove, FPanes[1 - FCtxPane.Index].Dir, False);
+end;
+
+{ Asks where to (ADest to begin with; ABrowse: with a Browse button), then
+  queues the job. }
+procedure TMainForm.CopyOrMoveTo(APaths: TStrings; AMove: Boolean;
+  const ADest: String; ABrowse: Boolean);
+var
   Dest, Verb: String;
   Verify, Ask: Boolean;
   Choice: TConflictChoice;
   J: TCopyJob;
 begin
-  Paths := PathsOwner.Own(TargetPaths);
-  if Paths.Count = 0 then Exit;
-  Dest := FPanes[1 - FCtxPane.Index].Dir;
+  Dest := ADest;
   Verify := Settings.VerifyCopies;
   Verb := IfThen(AMove, 'Move', 'Copy');
-  if not CopyDialog(Verb, Format('%s %d item(s) to:', [Verb, Paths.Count]),
-    Paths, AMove, Dest, Verify, Ask, Choice) then Exit;
+  if not CopyDialog(Verb, Format('%s %d item(s) to:', [Verb, APaths.Count]),
+    APaths, AMove, Dest, Verify, Ask, Choice, ABrowse) then Exit;
   if not DirectoryExists(Dest) then
   begin
     MessageDlg('Folder not found: ' + Dest, mtError, [mbOK], 0);
     Exit;
   end;
-  J := QueueCopy(Paths, Dest, AMove, False, False);
+  J := QueueCopy(APaths, Dest, AMove, False, False);
   J.Verify := Verify;
   J.ConflictPreset := not Ask;
   J.ConflictPresetChoice := Choice;

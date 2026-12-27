@@ -335,6 +335,7 @@ var
   // used in turn: one is hashed while the other fills
   Pipe: TPipedHasher;
   Overwrote: Boolean;      // set by Resolve: the last answer was Overwrite
+  Landed: TStringList;     // what this job has put in DestDir so far
   InPlace: Boolean;        // DestDir cannot rename (a phone): no .myfi-part
 
   procedure AddPlan(AKind: TPlanKind; const ASrc, ADst: String;
@@ -383,6 +384,20 @@ var
       AddError('Skipped special file ' + ASrc);
   end;
 
+  { Did this job put ADst there itself, or a folder it is in? }
+  function LandedHere(const ADst: String): Boolean;
+  var
+    P: String;
+  begin
+    Result := False;
+    P := ADst;
+    while Length(P) > Length(DestDir) do
+    begin
+      if Landed.IndexOf(P) >= 0 then Exit(True);
+      P := ExtractFileDir(P);
+    end;
+  end;
+
   function Resolve(const ADst: String; out AFinal: String): Boolean;
   var
     Choice: TConflictChoice;
@@ -392,7 +407,13 @@ var
     Result := True;
     Overwrote := False;
     if not PathExistsL(ADst) then Exit;     // no conflict
-    if ConflictAll then Choice := ConflictAllChoice
+    if ConflictAll then
+    begin
+      Choice := ConflictAllChoice;
+      // Sources from different folders can share a name (Find results):
+      // "overwrite all" must not make one of them replace another.
+      if (Choice = ccOverwrite) and LandedHere(ADst) then Choice := ccKeepBoth;
+    end
     else
     begin
       Choice := AskConflict(ADst, All);
@@ -634,6 +655,11 @@ begin
   LogLines := TStringList.Create;
   Remap := TStringList.Create;
   Top := TStringList.Create;
+  Landed := TStringList.Create;
+  {$IFDEF UNIX}
+  Landed.CaseSensitive := True;
+  {$ENDIF}
+  Landed.Sorted := True;
   // Aligned, as unbuffered reads on Windows require.
   GetMem(RawBuf[0], ChunkSize + UncachedAlign);
   GetMem(RawBuf[1], ChunkSize + UncachedAlign);
@@ -683,6 +709,7 @@ begin
           Continue;  // merging into an existing folder: use the copy path
         if RenameEntry(Top[I], Final) then
         begin
+          Landed.Add(Final);
           if not Overwrote then Results.Add(MakePair(Top[I], Final));
           MovedFrom.Add(NormalizeDir(ExtractFileDir(NormalizeDir(Top[I]))));
           LogLines.Add(Format('%s'#9'MOVED'#9'-'#9'-'#9'%s -> %s',
@@ -741,6 +768,7 @@ begin
             begin
               Plan[I].Copied := True;
               Plan[I].Dst := Dst;
+              Landed.Add(Dst);
             end
             else
               AddError('Cannot create folder ' + Dst + ': ' + LastErrorText);
@@ -755,7 +783,10 @@ begin
             Plan[I].Replaced := Overwrote;
             Plan[I].Dst := Final;
             if MakeLink(Target, Final, Plan[I].Info.LinkToDir) then
-              Plan[I].Copied := True
+            begin
+              Plan[I].Copied := True;
+              Landed.Add(Final);
+            end
             else
               AddError('Cannot create link ' + Final + ': ' + LastErrorText);
           end;
@@ -766,6 +797,7 @@ begin
             Plan[I].Replaced := Overwrote;
             Plan[I].Dst := Final;
             Plan[I].Copied := CopyFile(Plan[I], Final);
+            if Plan[I].Copied then Landed.Add(Final);
           end
           else
             Inc(Done, Plan[I].Size * (1 + Ord(Verify)));
@@ -823,6 +855,7 @@ begin
     FreeMem(RawBuf[0]);
     FreeMem(RawBuf[1]);
     Top.Free;
+    Landed.Free;
     Remap.Free;
     LogLines.Free;
     Detail := '';

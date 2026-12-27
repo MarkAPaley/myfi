@@ -210,6 +210,12 @@ Useful `settings.ini` switches in `[Behaviour]`: `TerminalCommand`,
   come: part of a name or wildcards, optional text inside files, match case,
   stay on this drive (which also keeps a search of / out of /proc). Links to
   folders are not followed. Double-click a result to show it in the pane.
+  Results show name, type, folder, size and modified date. Click a column
+  title to sort by it, again to reverse; drag a title's right
+  border to resize the column. Right-click to cut, copy, move to a
+  folder or trash. After a move the list is brought up to date: files that
+  left the searched folder go, and the search is repeated for those moved
+  within it.
 - Batch rename (F2 with several selected, or Shift+F2): name and extension
   templates ([N] name, [E] extension, [C] counter with start/step/digits,
   [D] date, [P] folder), find and replace (plain or regular expression),
