@@ -43,7 +43,10 @@ Wine) and portable zips for Win64 and Win32, an MSIX package for the
 Microsoft Store, and a SHA256SUMS file. `--help` lists the options for
 leaving parts out; the notes at the top of the script list the tools it
 needs (linuxdeploy, Wine with Inno Setup, makemsix, ImageMagick) and the
-settings. The MSIX package identity is a placeholder until myfi is
+settings. `--format-only` only sorts and formats the sources. A version that
+is already tagged is not built again, as that would overwrite the published
+files' local copies: raise the version, or add `--rebuild-published`. The
+MSIX package identity is a placeholder until myfi is
 reserved in Partner Center.
 
 You can also open `myfi.lpi` in the Lazarus IDE and press F9. The code uses

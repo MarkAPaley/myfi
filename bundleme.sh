@@ -21,8 +21,13 @@
 # sources (src/*.pas, src/*.pp, *.lpr) in place, so they are built and
 # committed sorted. It changes only files that need it, and only after
 # checking the result holds the same code, merely rearranged. It then
-# formats them with the Jedi Code Formatter (jcf). If pasmembersort is not
-# found, a warning says so and the build goes on with the sources as they are.
+# formats them with the Jedi Code Formatter (jcf). If pasmembersort, jcf or
+# its settings are missing, the script stops. --format-only does just this
+# step (with --dry-run, only reporting) and builds nothing.
+#
+# Published versions: if the version is already tagged, here or on GitHub,
+# the script stops before changing anything, as a rebuild would overwrite
+# the published files' local copies. --rebuild-published builds it anyway.
 #
 # Building: unless --no-build is given, every release mode is built first
 # with lazbuild, two passes each for whole-program optimisation -- "Linux
@@ -84,8 +89,7 @@ cd -- "$(dirname -- "$0")"
 ROOT="$(pwd)"
 # The Jedi Code Formatter settings the sources are formatted with after
 # sorting: one file for all the projects, kept in filey's repository.
-# JCF_SETTINGS names another. Without it (or without the jcf program)
-# pasmembersort only sorts, and says so.
+# JCF_SETTINGS names another.
 JCF_SETTINGS="${JCF_SETTINGS:-$ROOT/../../filey/main/src/jcfsettings.jcf}"
 
 die() { printf 'bundleme: %s\n' "$@" >&2; exit 1; }
@@ -99,6 +103,10 @@ DO_WIN32=1
 DO_INSTALLER=1
 DO_PORTABLE=1
 DO_MSIX=1
+FORMAT_ONLY=0
+REBUILD=0
+CHECK_VERSION=0
+DRY=0
 for ARG in "$@"; do
     case "$ARG" in
         --no-build) BUILD=0 ;;
@@ -108,6 +116,10 @@ for ARG in "$@"; do
         --no-installer) DO_INSTALLER=0 ;;
         --no-portable) DO_PORTABLE=0 ;;
         --no-msix) DO_MSIX=0 ;;
+        --format-only) FORMAT_ONLY=1 ;;
+        --rebuild-published) REBUILD=1 ;;
+        --check-version) CHECK_VERSION=1 ;;
+        --dry-run) DRY=1 ;;
         -h|--help)
             echo "Usage: ./bundleme.sh [options]"
             echo "  --no-build      package the executables already in bin/, don't build them"
@@ -117,11 +129,16 @@ for ARG in "$@"; do
             echo "  --no-installer  don't build the Windows installers (Inno Setup)"
             echo "  --no-portable   don't make the Windows portable zips"
             echo "  --no-msix       don't make the Microsoft Store MSIX package"
+            echo "  --format-only   only sort and format the sources, in place; build nothing"
+            echo "  --dry-run       with --format-only: show what would change, change nothing"
+            echo "  --rebuild-published build even if this version is already tagged"
+            echo "  --check-version print the version and whether it is tagged, and stop"
             echo "See the notes at the top of this script for the settings."
             exit 0 ;;
         *) die "Unknown option: $ARG (try --help)" ;;
     esac
 done
+if (( DRY && ! FORMAT_ONLY )); then die "--dry-run only goes with --format-only."; fi
 
 APP_SUMMARY="A dual-pane file manager: Detail view, nothing hidden"
 APP_DEVELOPER="Mark A Paley Software"
@@ -227,11 +244,96 @@ lazbuild_mode() {
         || { tail -30 "$log" >&2; die "lazbuild \"$1\" failed (see $log)."; }
 }
 
+SKIP_HINT=", or use --no-sort"
+
+# ---- Formatting and published versions ------------------------------------------
+# The functions from here to "end of the shared part" are the same in the
+# bundleme.sh of filey, manot, myfi, OpenWP and pasmembersort.
+
+# Finds pasmembersort (as SORTER) and checks that it can format: without
+# jcf or its settings it would only sort, so that stops the script.
+need_formatter() {
+    SORTER="${PASMEMBERSORT:-$(command -v pasmembersort || true)}"
+    if [[ -z "$SORTER" && -x "$HOME/.local/bin/pasmembersort" ]]; then
+        SORTER="$HOME/.local/bin/pasmembersort"
+    fi
+    [[ -n "$SORTER" && -x "$SORTER" ]] \
+        || die "pasmembersort not found (put it in ~/.local/bin, or set PASMEMBERSORT)$SKIP_HINT."
+    SORTER="$(readlink -f -- "$SORTER")"
+    command -v jcf >/dev/null 2>&1 \
+        || die "The Jedi Code Formatter (jcf) is not on the PATH, so the sources can't be formatted$SKIP_HINT."
+    [[ -f "$JCF_SETTINGS" ]] \
+        || die "No JCF settings file $JCF_SETTINGS (set JCF_SETTINGS)$SKIP_HINT."
+    JCF_SETTINGS="$(readlink -f -- "$JCF_SETTINGS")"
+}
+
+# Reads tags or versions, one a line, and drops a leading v and trailing
+# .0 parts, so that v1.0.13 and 1.0.13.0 compare as the same version.
+plain_version() { sed -E 's/^v//; s/(\.0+)+$//'; }
+
+# Prints whether version $2 is tagged in git repository $1 or on one of its
+# remotes: "tagged", "untagged", or "unknown" if a remote didn't answer.
+tag_status() {
+    local want remote out answer=untagged
+    want="$(plain_version <<< "$2")"
+    out="$(git -C "$1" tag 2>/dev/null)" || answer=unknown
+    if plain_version <<< "$out" | grep -xF -- "$want" >/dev/null; then echo tagged; return 0; fi
+    for remote in $(git -C "$1" remote 2>/dev/null || true); do
+        if out="$(GIT_TERMINAL_PROMPT=0 timeout 15 git -C "$1" ls-remote --tags --refs "$remote" 2>/dev/null)"; then
+            if sed 's#.*refs/tags/##' <<< "$out" | plain_version | grep -xF -- "$want" >/dev/null; then
+                echo tagged; return 0
+            fi
+        else
+            answer=unknown
+        fi
+    done
+    echo "$answer"
+}
+
+# Stops if version $2 is tagged in repository $1: its files are published,
+# and new ones under the same names would not match them.
+refuse_published() {
+    if (( REBUILD )); then return 0; fi
+    case "$(tag_status "$1" "$2")" in
+        tagged) die "Version $2 is already tagged, so its files are published. Nothing was built." \
+            "Raise the version first, or add --rebuild-published to overwrite the local files." ;;
+        unknown) echo "WARNING: could not check every remote for a tag of version $2." >&2 ;;
+    esac
+}
+
+# ---- end of the shared part ----
+
+# Sorts and formats the sources in place; with --dry-run, only reports.
+# In a build the full report goes to build/pasmembersort.log.
+format_sources() {
+    local mode=--in-place
+    if (( DRY )); then mode=--dry-run; fi
+    need_formatter
+    echo "== pasmembersort"
+    SOURCES=()
+    for F in src/*.pas src/*.pp ./*.lpr; do
+        if [[ -f "$F" ]]; then SOURCES+=("$F"); fi
+    done
+    if (( FORMAT_ONLY )); then
+        "$SORTER" "$mode" "--jcf-settings=$JCF_SETTINGS" "${SOURCES[@]}" || die "pasmembersort failed."
+        return 0
+    fi
+    mkdir -p build
+    "$SORTER" "$mode" "--jcf-settings=$JCF_SETTINGS" "${SOURCES[@]}" > build/pasmembersort.log 2>&1 \
+        || { tail -30 build/pasmembersort.log >&2; die "pasmembersort failed (see build/pasmembersort.log)."; }
+    # What could not be formatted, and the totals.
+    grep -E '^Note: |Not formatted|^Done:' build/pasmembersort.log || true
+}
+
+if (( FORMAT_ONLY )); then format_sources; exit 0; fi
+
 # ---- Version -----------------------------------------------------------------
 
 VERSION=$(sed -n "s/^ *AppVersion *= *'\([^']*\)'.*/\1/p" src/umain.pas)
 is_version "$VERSION" || die "AppVersion in src/umain.pas is not a version (\"$VERSION\")."
+if (( CHECK_VERSION )); then echo "$VERSION $(tag_status "$ROOT" "$VERSION")"; exit 0; fi
 echo "===== myfi $VERSION ====="
+refuse_published "$ROOT" "$VERSION"
 
 WIN_ARCHES=(win64)
 if (( DO_WIN32 )); then WIN_ARCHES+=(win32); fi
@@ -239,27 +341,7 @@ WANT_WINDOWS=$(( DO_INSTALLER || DO_PORTABLE || DO_MSIX ))
 
 # ---- Build -------------------------------------------------------------------
 
-if (( BUILD && SORT )); then
-    PMS="${PASMEMBERSORT:-}"
-    if [[ -z "$PMS" ]]; then
-        PMS="$(command -v pasmembersort 2>/dev/null || true)"
-        [[ -z "$PMS" && -x "$HOME/.local/bin/pasmembersort" ]] && PMS="$HOME/.local/bin/pasmembersort"
-    fi
-    if [[ -n "$PMS" ]]; then
-        echo "== pasmembersort"
-        mkdir -p build
-        SOURCES=()
-        for F in src/*.pas src/*.pp ./*.lpr; do
-            [[ -f "$F" ]] && SOURCES+=("$F")
-        done
-        "$PMS" --in-place "--jcf-settings=$JCF_SETTINGS" "${SOURCES[@]}" > build/pasmembersort.log 2>&1 \
-            || { tail -30 build/pasmembersort.log >&2; die "pasmembersort failed (see build/pasmembersort.log)."; }
-        # What could not be formatted, and the totals.
-        grep -E '^Note: |Not formatted|^Done:' build/pasmembersort.log || true
-    else
-        warn "pasmembersort not found (set PASMEMBERSORT): building the sources unsorted and unformatted."
-    fi
-fi
+if (( BUILD && SORT )); then format_sources; fi
 
 if (( BUILD )); then
     find_lazbuild
