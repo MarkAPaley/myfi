@@ -38,6 +38,8 @@
 # on a failure its last lines are shown. With --no-build the executables
 # already in bin/ are packaged, with a warning for any that is older than
 # a source file.
+# The whole-program feedback files Pass1 writes for Pass2 (myfi_*.wpo, in
+# $TEMP or /tmp) are deleted at the end, once everything has succeeded.
 #
 # Settings (environment variables):
 #   FPCUP_DIR    the fpcupdeluxe install whose lazbuild is used (default
@@ -343,18 +345,25 @@ WANT_WINDOWS=$(( DO_INSTALLER || DO_PORTABLE || DO_MSIX ))
 
 if (( BUILD && SORT )); then format_sources; fi
 
+# The feedback files this run's Pass1 builds write for Pass2, where myfi.lpi
+# puts them (its WpoDir and WpoName); deleted at the end.
+WPO_DIR="${TEMP:-/tmp}"
+WPO_FILES=()
 if (( BUILD )); then
     find_lazbuild
     if (( DO_APPIMAGE )); then
         lazbuild_mode "Linux WPO Pass1"
         lazbuild_mode "Linux WPO Pass2"
+        WPO_FILES+=("$WPO_DIR/myfi_linux_x86_64.wpo")
     fi
     if (( WANT_WINDOWS )); then
         lazbuild_mode "Win64 WPO Pass1"
         lazbuild_mode "Win64 WPO Pass2"
+        WPO_FILES+=("$WPO_DIR/myfi_win64_x86_64.wpo")
         if (( DO_WIN32 && (DO_INSTALLER || DO_PORTABLE) )); then
             lazbuild_mode "Win32 WPO Pass1"
             lazbuild_mode "Win32 WPO Pass2"
+            WPO_FILES+=("$WPO_DIR/myfi_win32_i386.wpo")
         fi
     fi
     echo
@@ -683,3 +692,11 @@ if (( ${#KEPT[@]} )); then
 fi
 echo
 echo "Users can check their download with:  sha256sum -c $SUMS --ignore-missing"
+
+# ---- Clean up ------------------------------------------------------------------
+
+# Only the feedback files this run made (none with --no-build). A Pass2 run
+# by hand needs Pass1 run again.
+if (( ${#WPO_FILES[@]} )); then
+    rm -f -- "${WPO_FILES[@]}" || warn "could not delete every .wpo file in $WPO_DIR."
+fi
