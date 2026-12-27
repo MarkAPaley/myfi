@@ -14,38 +14,40 @@ interface
 
 {$IFDEF UNIX}
 uses
-  LCLType, Classes, SysUtils, Math, Forms, Controls, StdCtrls, Dialogs, Buttons, LazUTF8,
+  LCLType, Classes, SysUtils, Math, Forms, Controls, StdCtrls,
+  Dialogs, Buttons, LazUTF8,
   BaseUnix, uOwned, uUtils, uFileItems, uDialogs;
 
 { "Allow launching", as Nautilus has it: execute permission for whoever may
   read the file. LaunchCandidate says whether a file looks like a program
   (already executable, a #! script, an ELF binary, an AppImage, a .sh or .run
   file), so the right-click menu offers the toggle only where it makes sense. }
-function LaunchCandidate(const APath: string): Boolean;
-function LaunchAllowed(const APath: string): Boolean;
-function SetLaunchAllowed(const APath: string; AAllow: Boolean): Boolean;
+function LaunchCandidate(const APath: String): Boolean;
+function LaunchAllowed(const APath: String): Boolean;
+function SetLaunchAllowed(const APath: String; AAllow: Boolean): Boolean;
 
 { The applications that can open APath, from GIO ("gio mime"), the same list
   Nautilus and xdg-open use, so subclasses count: a Pascal source also lists
   the apps for text/plain. The default comes first. AIds holds desktop ids,
   AFiles their desktop files, ANames their display names. }
-procedure ListOpenWithApps(const APath: string; out AMime, ADefault: string;
+procedure ListOpenWithApps(const APath: String; out AMime, ADefault: String;
   AIds, AFiles, ANames: TStrings);
 { Opens APath with the application of a desktop file, detached. }
-procedure OpenWithApp(const ADesktopFile, APath: string);
+procedure OpenWithApp(const ADesktopFile, APath: String);
 
 { The mode with execute permission given (AAllow) or taken, as Allow
   launching does: execute wherever there is read, and always for the owner. }
 function LaunchModeBits(AMode: TMode; AAllow: Boolean): TMode;
 
 { The Name= of a desktop file's [Desktop Entry] group, else AFallback. }
-function DesktopName(const AFile, AFallback: string): string;
+function DesktopName(const AFile, AFallback: String): String;
 { Finds a desktop id in the applications folders; '' when not installed. }
-function FindDesktopFile(const AId: string): string;
+function FindDesktopFile(const AId: String): String;
 { Lists (AAdd) or stops listing AId for AMime in Open With. }
-function SetOpenWithListed(const AMime, AId: string; AAdd: Boolean; out AError: string): Boolean;
+function SetOpenWithListed(const AMime, AId: String; AAdd: Boolean;
+  out AError: String): Boolean;
 { The applications picker; AFor names the file and type in its prompt. }
-function PickApplication(const AFor: string; out AId, AName: string): Boolean;
+function PickApplication(const AFor: String; out AId, AName: String): Boolean;
 {$ENDIF}
 
 implementation
@@ -53,35 +55,34 @@ implementation
 {$IFDEF UNIX}
 function LaunchModeBits(AMode: TMode; AAllow: Boolean): TMode;
 begin
-  if AAllow then
-    // Execute wherever there is read, and always for the owner.
+  if AAllow then // Execute wherever there is read, and always for the owner.
     Result := AMode or ((AMode and &444) shr 2) or &100
   else
     Result := AMode and not TMode(&111);
 end;
 
-function LaunchAllowed(const APath: string): Boolean;
+function LaunchAllowed(const APath: String): Boolean;
 var
   St: Stat;
 begin
-  Result := (FpStat(APath, St) = 0) and fpS_ISREG(St.st_mode)
-    and ((St.st_mode and &100) <> 0);
+  Result := (FpStat(APath, St) = 0) and fpS_ISREG(St.st_mode) and
+    ((St.st_mode and &100) <> 0);
 end;
 
-function SetLaunchAllowed(const APath: string; AAllow: Boolean): Boolean;
+function SetLaunchAllowed(const APath: String; AAllow: Boolean): Boolean;
 var
   St: Stat;
 begin
-  Result := (FpStat(APath, St) = 0)
-    and (FpChmod(APath, LaunchModeBits(St.st_mode, AAllow) and &7777) = 0);
+  Result := (FpStat(APath, St) = 0) and
+    (FpChmod(APath, LaunchModeBits(St.st_mode, AAllow) and &7777) = 0);
 end;
 
-function LaunchCandidate(const APath: string): Boolean;
+function LaunchCandidate(const APath: String): Boolean;
 var
   St: Stat;
   H: THandle;
-  Magic: array[0..3] of Char;
-  Ext: string;
+  Magic: array[0..3] of char;
+  Ext: String;
 begin
   Result := False;
   if (FpStat(APath, St) <> 0) or not fpS_ISREG(St.st_mode) then Exit;
@@ -93,15 +94,16 @@ begin
   try
     FillChar(Magic, SizeOf(Magic), 0);
     if FileRead(H, Magic, 4) >= 2 then
-      Result := ((Magic[0] = '#') and (Magic[1] = '!'))
-        or ((Magic[0] = #127) and (Magic[1] = 'E') and (Magic[2] = 'L') and (Magic[3] = 'F'));
+      Result := ((Magic[0] = '#') and (Magic[1] = '!')) or
+        ((Magic[0] = #127) and (Magic[1] = 'E') and (Magic[2] = 'L') and
+        (Magic[3] = 'F'));
   finally
     FileClose(H);
   end;
 end;
 
 { The Name= of a desktop file's [Desktop Entry] group. }
-function DesktopName(const AFile, AFallback: string): string;
+function DesktopName(const AFile, AFallback: String): String;
 var
   F: TStringList;
   FileOwner: specialize TOwned<TStringList>;
@@ -116,8 +118,7 @@ begin
     Exit;
   end;
   InEntry := False;
-  for I := 0 to F.Count - 1 do
-    if Copy(F[I], 1, 1) = '[' then
+  for I := 0 to F.Count - 1 do if Copy(F[I], 1, 1) = '[' then
       InEntry := Trim(F[I]) = '[Desktop Entry]'
     else if InEntry and (Copy(F[I], 1, 5) = 'Name=') then
       Exit(Trim(Copy(F[I], 6, MaxInt)));
@@ -125,16 +126,17 @@ end;
 
 
 { The folders desktop files are looked for in, the user's first. }
-function UserApplicationsDir: string;
+function UserApplicationsDir: String;
 begin
   Result := GetEnvironmentVariable('XDG_DATA_HOME');
-  if Result = '' then Result := GetEnvironmentVariable('HOME') + '/.local/share';
+  if Result = '' then Result :=
+      GetEnvironmentVariable('HOME') + '/.local/share';
   Result := ExcludeTrailingPathDelimiter(Result) + '/applications/';
 end;
 
 procedure ApplicationDirs(ADirs: TStrings);
 var
-  S: string;
+  S: String;
   P: Integer;
 begin
   ADirs.Clear;
@@ -145,13 +147,14 @@ begin
   begin
     P := Pos(':', S);
     if P = 0 then P := Length(S) + 1;
-    if P > 1 then ADirs.Add(ExcludeTrailingPathDelimiter(Copy(S, 1, P - 1)) + '/applications/');
+    if P > 1 then ADirs.Add(ExcludeTrailingPathDelimiter(Copy(S, 1, P - 1)) +
+        '/applications/');
     Delete(S, 1, P);
   end;
 end;
 
 { ~/.config/mimeapps.list: where the user's own associations are kept. }
-function MimeAppsListPath: string;
+function MimeAppsListPath: String;
 begin
   Result := GetEnvironmentVariable('XDG_CONFIG_HOME');
   if Result = '' then Result := GetEnvironmentVariable('HOME') + '/.config';
@@ -160,16 +163,16 @@ end;
 
 { Adds AId to (AAdd) or takes it from the list of AMime in one [ASection] of
   L, the lines of mimeapps.list. Everything else is kept as it is. }
-procedure EditMimeList(L: TStrings; const ASection, AMime, AId: string; AAdd: Boolean);
+procedure EditMimeList(L: TStrings; const ASection, AMime, AId: String;
+  AAdd: Boolean);
 var
   I, Sec, Key, Last: Integer;
   Ids: TStringList;
   IdsOwner: specialize TOwned<TStringList>;
-  S: string;
+  S: String;
 begin
   Sec := -1;
-  for I := 0 to L.Count - 1 do
-    if Trim(L[I]) = '[' + ASection + ']' then
+  for I := 0 to L.Count - 1 do if Trim(L[I]) = '[' + ASection + ']' then
     begin
       Sec := I;
       Break;
@@ -208,8 +211,7 @@ begin
     if (Trim(Ids[I]) = '') or (Trim(Ids[I]) = AId) then Ids.Delete(I);
   // Added at the front: the newest choice comes first after the default.
   if AAdd then Ids.Insert(0, AId);
-  if Ids.Count = 0 then
-    L.Delete(Key)
+  if Ids.Count = 0 then L.Delete(Key)
   else
   begin
     S := '';
@@ -221,11 +223,12 @@ end;
 { Lists (AAdd) or stops listing AId for AMime in Open With, through the
   user's mimeapps.list: [Added Associations] and [Removed Associations], as
   GIO, Nautilus and xdg-open read them. }
-function SetOpenWithListed(const AMime, AId: string; AAdd: Boolean; out AError: string): Boolean;
+function SetOpenWithListed(const AMime, AId: String; AAdd: Boolean;
+  out AError: String): Boolean;
 var
   L: TStringList;
   LOwner: specialize TOwned<TStringList>;
-  F: string;
+  F: String;
 begin
   Result := False;
   AError := '';
@@ -246,13 +249,13 @@ end;
 { A program given as a file (an AppImage, say) gets a desktop file of its
   own, hidden from the applications menu, so Open With can list it; its id,
   or '' on failure. }
-function DesktopIdForProgram(const AExe: string; out AError: string): string;
+function DesktopIdForProgram(const AExe: String; out AError: String): String;
 var
-  Dir, Base, Id, Quoted: string;
+  Dir, Base, Id, Quoted: String;
   L: TStringList;
   LOwner: specialize TOwned<TStringList>;
   I: Integer;
-  C: Char;
+  C: char;
 begin
   Result := '';
   AError := '';
@@ -263,7 +266,8 @@ begin
   for I := 1 to Length(Base) do
   begin
     C := Base[I];
-    if C in ['A'..'Z', 'a'..'z', '0'..'9', '.', '_'] then Id := Id + C else Id := Id + '_';
+    if C in ['A'..'Z', 'a'..'z', '0'..'9', '.', '_'] then
+      Id := Id + C else Id := Id + '_';
   end;
   Id := Id + '.desktop';
   // Exec quoting (the desktop entry spec): the path in double quotes with
@@ -297,20 +301,20 @@ end;
 
 type
   TAppEntry = class
-    Id, Name: string;
+    Id, Name: String;
   end;
 
   { The applications picker: every installed application, a filter box,
     and a way to pick a program file instead. }
   TAppPicker = class
     Apps: TList;               // of TAppEntry, sorted by name
-    ChosenId: string;
-    ChosenName: string;
+    ChosenId: String;
+    ChosenName: String;
     Filter: TEdit;
     Form: TForm;
     List: TListBox;
     procedure BrowseClick(Sender: TObject);
-    procedure FilterKey(Sender: TObject; var Key: Word; Shift: TShiftState);
+    procedure FilterKey(Sender: TObject; var Key: word; Shift: TShiftState);
     procedure ListDblClick(Sender: TObject);
     procedure Load;
     procedure Refill(Sender: TObject);
@@ -324,13 +328,13 @@ end;
 
 { Reads the [Desktop Entry] group of a desktop file: its Name, and whether it
   is an application meant to be shown. }
-function ReadAppEntry(const AFile: string; out AName: string): Boolean;
+function ReadAppEntry(const AFile: String; out AName: String): Boolean;
 var
   F: TStringList;
   FileOwner: specialize TOwned<TStringList>;
   I: Integer;
   InEntry, HasExec: Boolean;
-  S: string;
+  S: String;
 begin
   Result := False;
   AName := '';
@@ -355,7 +359,8 @@ begin
       if Copy(S, 1, 5) = 'Name=' then AName := Copy(S, 6, MaxInt)
       else if Copy(S, 1, 5) = 'Exec=' then HasExec := True
       else if (S = 'NoDisplay=true') or (S = 'Hidden=true') then Exit
-      else if (Copy(S, 1, 5) = 'Type=') and (S <> 'Type=Application') then Exit;
+      else if (Copy(S, 1, 5) = 'Type=') and (S <> 'Type=Application') then
+        Exit;
     end;
   end;
   Result := HasExec and (AName <> '');
@@ -367,10 +372,10 @@ var
   DirsOwner, SeenOwner: specialize TOwned<TStringList>;
   I: Integer;
 
-  procedure Scan(const ADir, APrefix: string);
+  procedure Scan(const ADir, APrefix: String);
   var
     SR: TSearchRec;
-    Id, Name: string;
+    Id, Name: String;
     E: TAppEntry;
   begin
     if FindFirst(ADir + '*', faAnyFile, SR) <> 0 then Exit;
@@ -403,15 +408,14 @@ begin
   Seen := SeenOwner.Own(TStringList.Create);
   Seen.Sorted := True;
   ApplicationDirs(Dirs);
-  for I := 0 to Dirs.Count - 1 do
-    Scan(Dirs[I], '');
+  for I := 0 to Dirs.Count - 1 do Scan(Dirs[I], '');
   Apps.Sort(@CompareApps);
 end;
 
 procedure TAppPicker.Refill(Sender: TObject);
 var
   I: Integer;
-  F: string;
+  F: String;
   E: TAppEntry;
 begin
   F := UTF8LowerCase(Trim(Filter.Text));
@@ -421,8 +425,8 @@ begin
     for I := 0 to Apps.Count - 1 do
     begin
       E := TAppEntry(Apps[I]);
-      if (F = '') or (Pos(F, UTF8LowerCase(E.Name)) > 0) or (Pos(F, LowerCase(E.Id)) > 0) then
-        List.Items.AddObject(E.Name, E);
+      if (F = '') or (Pos(F, UTF8LowerCase(E.Name)) > 0) or
+        (Pos(F, LowerCase(E.Id)) > 0) then List.Items.AddObject(E.Name, E);
     end;
   finally
     List.Items.EndUpdate;
@@ -434,7 +438,7 @@ procedure TAppPicker.BrowseClick(Sender: TObject);
 var
   D: TOpenDialog;
   DOwner: specialize TOwned<TOpenDialog>;
-  Id, Err: string;
+  Id, Err: String;
 begin
   D := DOwner.Own(TOpenDialog.Create(Form));
   D.Title := 'Choose a program';
@@ -442,7 +446,8 @@ begin
   if not D.Execute then Exit;
   if FpAccess(D.FileName, X_OK) <> 0 then
   begin
-    MessageDlg(ExtractFileName(D.FileName) + ' is not allowed to run as a program. ' +
+    MessageDlg(ExtractFileName(D.FileName) +
+      ' is not allowed to run as a program. ' +
       'Allow it first (right-click it, Allow launching), then add it again.',
       mtWarning, [mbOK], 0);
     Exit;
@@ -450,27 +455,28 @@ begin
   Id := DesktopIdForProgram(D.FileName, Err);
   if Id = '' then
   begin
-    MessageDlg('Could not add ' + ExtractFileName(D.FileName) + ': ' + Err, mtError, [mbOK], 0);
+    MessageDlg('Could not add ' + ExtractFileName(D.FileName) +
+      ': ' + Err, mtError, [mbOK], 0);
     Exit;
   end;
   ChosenId := Id;
   ChosenName := DesktopName(FindDesktopFile(Id), Id);
-  Form.ModalResult := mrOK;
+  Form.ModalResult := mrOk;
 end;
 
 procedure TAppPicker.ListDblClick(Sender: TObject);
 begin
-  if List.ItemIndex >= 0 then Form.ModalResult := mrOK;
+  if List.ItemIndex >= 0 then Form.ModalResult := mrOk;
 end;
 
 { Up and Down in the filter box move in the list, so typing and choosing
   need no mouse. }
-procedure TAppPicker.FilterKey(Sender: TObject; var Key: Word; Shift: TShiftState);
+procedure TAppPicker.FilterKey(Sender: TObject; var Key: word;
+  Shift: TShiftState);
 begin
   if (Key in [VK_UP, VK_DOWN]) and (List.Items.Count > 0) then
   begin
-    if Key = VK_UP then
-      List.ItemIndex := Max(0, List.ItemIndex - 1)
+    if Key = VK_UP then List.ItemIndex := Max(0, List.ItemIndex - 1)
     else
       List.ItemIndex := Min(List.Items.Count - 1, List.ItemIndex + 1);
     Key := 0;
@@ -481,13 +487,12 @@ destructor TAppPicker.Destroy;
 var
   I: Integer;
 begin
-  if Apps <> nil then
-    for I := 0 to Apps.Count - 1 do TAppEntry(Apps[I]).Free;
+  if Apps <> nil then for I := 0 to Apps.Count - 1 do TAppEntry(Apps[I]).Free;
   Apps.Free;
   inherited Destroy;
 end;
 
-function PickApplication(const AFor: string; out AId, AName: string): Boolean;
+function PickApplication(const AFor: String; out AId, AName: String): Boolean;
 var
   P: TAppPicker;
   Em, W, H, BH, Y: Integer;
@@ -513,7 +518,8 @@ begin
     Lbl.Parent := P.Form;
     Lbl.AutoSize := False;
     Lbl.WordWrap := True;
-    Lbl.Caption := 'Choose an application to list in Open With for ' + AFor + '.';
+    Lbl.Caption := 'Choose an application to list in Open With for ' +
+      AFor + '.';
     Lbl.SetBounds(Em, Em, W - 2 * Em, Round(Em * 2.6));
     Y := Em + Lbl.Height + Em div 2;
     P.Filter := TEdit.Create(P.Form);
@@ -530,7 +536,7 @@ begin
     Browse.Parent := P.Form;
     Browse.Caption := 'Browse for a program…';
     Browse.OnClick := @P.BrowseClick;
-    OK := MakeButton(P.Form, 'Add', mrOK);
+    OK := MakeButton(P.Form, 'Add', mrOk);
     OK.Default := True;
     Cancel := MakeButton(P.Form, 'Cancel', mrCancel);
     Cancel.Cancel := True;
@@ -551,7 +557,7 @@ begin
     P.Form.Constraints.MinHeight := 18 * Em;
     P.Form.ActiveControl := P.Filter;
     P.Refill(nil);
-    if P.Form.ShowModal <> mrOK then Exit;
+    if P.Form.ShowModal <> mrOk then Exit;
     if P.ChosenId <> '' then
     begin
       AId := P.ChosenId;
@@ -571,19 +577,18 @@ end;
 
 { Finds a desktop id in the applications folders ("a-b.desktop" may also be
   a/b.desktop); '' when it is not installed. }
-function FindDesktopFile(const AId: string): string;
+function FindDesktopFile(const AId: String): String;
 var
   Dirs: TStringList;
   DirsOwner: specialize TOwned<TStringList>;
-  Sub: string;
+  Sub: String;
   I, P: Integer;
 begin
   Result := '';
   Dirs := DirsOwner.Own(TStringList.Create);
   ApplicationDirs(Dirs);
   P := Pos('-', AId);
-  if P > 0 then
-    Sub := Copy(AId, 1, P - 1) + '/' + Copy(AId, P + 1, MaxInt)
+  if P > 0 then Sub := Copy(AId, 1, P - 1) + '/' + Copy(AId, P + 1, MaxInt)
   else
     Sub := '';
   for I := 0 to Dirs.Count - 1 do
@@ -595,13 +600,14 @@ end;
 
 { The file's content type as GIO sees it (by name and by content), falling
   back to the shared-mime-info globs. }
-function ContentTypeOf(const APath: string): string;
+function ContentTypeOf(const APath: String): String;
 var
-  Output: string;
+  Output: String;
   P: Integer;
 begin
   Result := '';
-  if RunCapture('gio', ['info', '-a', 'standard::content-type', APath], Output, False) = 0 then
+  if RunCapture('gio', ['info', '-a', 'standard::content-type', APath],
+    Output, False) = 0 then
   begin
     P := Pos('standard::content-type:', Output);
     if P > 0 then
@@ -615,10 +621,10 @@ begin
   if Result = '' then Result := MimeTypeForName(ExtractFileName(APath));
 end;
 
-procedure ListOpenWithApps(const APath: string; out AMime, ADefault: string;
+procedure ListOpenWithApps(const APath: String; out AMime, ADefault: String;
   AIds, AFiles, ANames: TStrings);
 var
-  Output, Id, F: string;
+  Output, Id, F: String;
   Lines: TStringList;
   LinesOwner: specialize TOwned<TStringList>;
   I: Integer;
@@ -629,8 +635,8 @@ begin
   ADefault := '';
   AMime := ContentTypeOf(APath);
   if AMime = '' then Exit;
-  if RunCapture('xdg-mime', ['query', 'default', AMime], Output, False) = 0 then
-    ADefault := Trim(Output);
+  if RunCapture('xdg-mime', ['query', 'default', AMime], Output, False) =
+    0 then ADefault := Trim(Output);
   Lines := LinesOwner.Own(TStringList.Create);
   // Indented lines are desktop ids: the registered list, then the
   // recommended one (the headings are translated, so they are skipped).
@@ -650,7 +656,7 @@ begin
   end;
 end;
 
-procedure OpenWithApp(const ADesktopFile, APath: string);
+procedure OpenWithApp(const ADesktopFile, APath: String);
 begin
   LaunchDetached('gio', ['launch', ADesktopFile, APath]);
 end;

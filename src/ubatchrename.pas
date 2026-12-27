@@ -22,16 +22,18 @@ unit uBatchRename;
 interface
 
 uses
-  Classes, SysUtils, Math, Forms, Controls, StdCtrls, ExtCtrls, Graphics, Grids,
-  Spin, Buttons, RegExpr, LazUTF8, uOwned, uUtils, uPlatform, uFileItems, uDialogs;
+  Classes, SysUtils, Math, Forms, Controls, StdCtrls, ExtCtrls,
+  Graphics, Grids,
+  Spin, Buttons, RegExpr, LazUTF8, uOwned, uUtils, uPlatform,
+  uFileItems, uDialogs;
 
 type
   TRenameCase = (rcKeep, rcLower, rcUpper, rcTitle);
 
   TRenameRules = record
-    NameTemplate, ExtTemplate: string;
+    NameTemplate, ExtTemplate: String;
     CounterStart, CounterStep, CounterDigits: Integer;
-    Find, Replace: string;
+    Find, Replace: String;
     UseRegex, MatchCase: Boolean;
     CaseMode: TRenameCase;
   end;
@@ -39,8 +41,9 @@ type
 { The new name of each item (AItems holds TFileItem), in order, into ANames.
   False, with AError, when the rules themselves are wrong (a bad regular
   expression). }
-function ApplyRenameRules(const ARules: TRenameRules; const ADir: string;
-  AItems: TList; ANames: TStrings; out AError: string): Boolean;
+function ApplyRenameRules(const ARules: TRenameRules;
+  const ADir: String; AItems: TList; ANames: TStrings;
+  out AError: String): Boolean;
 
 { For each new name, '' or why it cannot be used. AExisting: the names now in
   the folder. }
@@ -48,7 +51,8 @@ procedure CheckNewNames(AItems: TList; ANames, AExisting, AProblems: TStrings);
 
 { Shows the dialog for AItems (TFileItem, in ADir). On Rename, APairs gets
   OldPath=NewPath for every item whose name changes. }
-function BatchRenameDialog(const ADir: string; AItems: TList; APairs: TStrings): Boolean;
+function BatchRenameDialog(const ADir: String; AItems: TList;
+  APairs: TStrings): Boolean;
 
 implementation
 
@@ -66,7 +70,7 @@ begin
   Result.CaseMode := rcKeep;
 end;
 
-function NameKey(const A: string): string;
+function NameKey(const A: String): String;
 begin
   {$IFDEF WINDOWS}
   Result := UTF8LowerCase(A);
@@ -80,7 +84,7 @@ var
   Seen, Olds, Existing: TStringList;
   SeenOwner, OldsOwner, ExistingOwner: specialize TOwned<TStringList>;
   I, J: Integer;
-  N: string;
+  N: String;
 begin
   AProblems.Clear;
   Seen := SeenOwner.Own(TStringList.Create);
@@ -94,8 +98,7 @@ begin
   Existing.CaseSensitive := True;
   for I := 0 to AItems.Count - 1 do
     Olds.Add(NameKey(TFileItem(AItems[I]).Name));
-  for I := 0 to AExisting.Count - 1 do
-    Existing.Add(NameKey(AExisting[I]));
+  for I := 0 to AExisting.Count - 1 do Existing.Add(NameKey(AExisting[I]));
   // Names wanted more than once.
   for I := 0 to ANames.Count - 1 do
   begin
@@ -106,8 +109,7 @@ begin
   for I := 0 to ANames.Count - 1 do
   begin
     N := ANames[I];
-    if N = '' then
-      AProblems.Add('empty name')
+    if N = '' then AProblems.Add('empty name')
     else if (N = '.') or (N = '..') or not IsNameValid(N) then
       AProblems.Add('not a valid name')
     else
@@ -115,7 +117,8 @@ begin
       J := Seen.IndexOf(NameKey(N));
       if (J >= 0) and (Seen.Objects[J] <> nil) then
         AProblems.Add('same as another new name')
-      else if (Existing.IndexOf(NameKey(N)) >= 0) and (Olds.IndexOf(NameKey(N)) < 0) then
+      else if (Existing.IndexOf(NameKey(N)) >= 0) and
+        (Olds.IndexOf(NameKey(N)) < 0) then
         AProblems.Add('already exists here')
       else
         AProblems.Add('');
@@ -124,7 +127,8 @@ begin
 end;
 
 { Plain text replace of every occurrence, optionally ignoring case. }
-function ReplacePlain(const S, AFind, AReplace: string; AMatchCase: Boolean): string;
+function ReplacePlain(const S, AFind, AReplace: String;
+  AMatchCase: Boolean): String;
 var
   Flags: TReplaceFlags;
 begin
@@ -133,7 +137,7 @@ begin
   Result := StringReplace(S, AFind, AReplace, Flags);
 end;
 
-function SameName(const A, B: string): Boolean;
+function SameName(const A, B: String): Boolean;
 begin
   {$IFDEF WINDOWS}
   Result := UTF8LowerCase(A) = UTF8LowerCase(B);
@@ -142,11 +146,11 @@ begin
   {$ENDIF}
 end;
 
-function TitleCaseOf(const S: string): string;
+function TitleCaseOf(const S: String): String;
 var
   I: Integer;
   Start: Boolean;
-  Ch: string;
+  Ch: String;
 begin
   Result := '';
   Start := True;
@@ -157,18 +161,20 @@ begin
     Inc(I, Length(Ch));
     if Start then Result := Result + UTF8UpperCase(Ch)
     else Result := Result + UTF8LowerCase(Ch);
-    Start := (Ch = ' ') or (Ch = '-') or (Ch = '_') or (Ch = '.') or (Ch = '(') or (Ch = '[');
+    Start := (Ch = ' ') or (Ch = '-') or (Ch = '_') or (Ch = '.') or
+      (Ch = '(') or (Ch = '[');
   end;
 end;
 
-function ApplyRenameRules(const ARules: TRenameRules; const ADir: string;
-  AItems: TList; ANames: TStrings; out AError: string): Boolean;
+function ApplyRenameRules(const ARules: TRenameRules;
+  const ADir: String; AItems: TList; ANames: TStrings;
+  out AError: String): Boolean;
 var
   RE: TRegExpr;
   REOwner: specialize TOwned<TRegExpr>;
   It: TFileItem;
   I: Integer;
-  Base, Ext, NewName, NewExt, Counter, Parent: string;
+  Base, Ext, NewName, NewExt, Counter, Parent: String;
 begin
   Result := False;
   AError := '';
@@ -202,31 +208,39 @@ begin
     Counter := IntToStr(ARules.CounterStart + I * ARules.CounterStep);
     while Length(Counter) < ARules.CounterDigits do Counter := '0' + Counter;
     NewName := ARules.NameTemplate;
-    NewName := StringReplace(NewName, '[N]', Base, [rfReplaceAll, rfIgnoreCase]);
-    NewName := StringReplace(NewName, '[E]', Ext, [rfReplaceAll, rfIgnoreCase]);
-    NewName := StringReplace(NewName, '[C]', Counter, [rfReplaceAll, rfIgnoreCase]);
-    NewName := StringReplace(NewName, '[D]', FormatDateTime('yyyy-mm-dd', It.MTime), [rfReplaceAll, rfIgnoreCase]);
-    NewName := StringReplace(NewName, '[P]', Parent, [rfReplaceAll, rfIgnoreCase]);
+    NewName := StringReplace(NewName, '[N]', Base,
+      [rfReplaceAll, rfIgnoreCase]);
+    NewName := StringReplace(NewName, '[E]', Ext,
+      [rfReplaceAll, rfIgnoreCase]);
+    NewName := StringReplace(NewName, '[C]', Counter,
+      [rfReplaceAll, rfIgnoreCase]);
+    NewName := StringReplace(NewName, '[D]',
+      FormatDateTime('yyyy-mm-dd', It.MTime), [rfReplaceAll, rfIgnoreCase]);
+    NewName := StringReplace(NewName, '[P]', Parent,
+      [rfReplaceAll, rfIgnoreCase]);
     if not It.IsDir then
     begin
       NewExt := ARules.ExtTemplate;
-      NewExt := StringReplace(NewExt, '[E]', Ext, [rfReplaceAll, rfIgnoreCase]);
-      NewExt := StringReplace(NewExt, '[N]', Base, [rfReplaceAll, rfIgnoreCase]);
-      NewExt := StringReplace(NewExt, '[C]', Counter, [rfReplaceAll, rfIgnoreCase]);
+      NewExt := StringReplace(NewExt, '[E]', Ext,
+        [rfReplaceAll, rfIgnoreCase]);
+      NewExt := StringReplace(NewExt, '[N]', Base,
+        [rfReplaceAll, rfIgnoreCase]);
+      NewExt := StringReplace(NewExt, '[C]', Counter,
+        [rfReplaceAll, rfIgnoreCase]);
       if NewExt <> '' then NewName := NewName + '.' + NewExt;
     end;
     if ARules.Find <> '' then
     begin
-      if RE <> nil then
-        NewName := RE.Replace(NewName, ARules.Replace, True)
+      if RE <> nil then NewName := RE.Replace(NewName, ARules.Replace, True)
       else
-        NewName := ReplacePlain(NewName, ARules.Find, ARules.Replace, ARules.MatchCase);
+        NewName := ReplacePlain(NewName, ARules.Find, ARules.Replace,
+          ARules.MatchCase);
     end;
     case ARules.CaseMode of
       rcLower: NewName := UTF8LowerCase(NewName);
       rcUpper: NewName := UTF8UpperCase(NewName);
       rcTitle: NewName := TitleCaseOf(NewName);
-    else ;   // rcKeep
+      else;   // rcKeep
     end;
     ANames.Add(Trim(NewName));
   end;
@@ -239,7 +253,7 @@ type
   TBatchRenameForm = class(TForm)
   public
     CaseCombo: TComboBox;
-    Dir: string;
+    Dir: String;
     Existing, NewNames, Problems: TStringList;
     Grid: TStringGrid;
     Items: TList;
@@ -250,14 +264,15 @@ type
     Status: TLabel;
     procedure Changed(Sender: TObject);
     procedure FormResizeEvent(Sender: TObject);
-    procedure GridPrepareCanvas(Sender: TObject; ACol, ARow: Integer; AState: TGridDrawState);
+    procedure GridPrepareCanvas(Sender: TObject; ACol, ARow: Integer;
+      AState: TGridDrawState);
     function Rules: TRenameRules;
     destructor Destroy; override;
   end;
 
 procedure TBatchRenameForm.Changed(Sender: TObject);
 var
-  Err: string;
+  Err: String;
   I, Changes, Bad: Integer;
 begin
   if Grid = nil then Exit;
@@ -285,12 +300,12 @@ begin
     if NewNames[I] <> TFileItem(Items[I]).Name then Inc(Changes);
     if Problems[I] <> '' then Inc(Bad);
   end;
-  if Bad > 0 then
-    Status.Caption := Format('%d name(s) cannot be used (shown in red).', [Bad])
-  else if Changes = 0 then
-    Status.Caption := 'No name changes yet.'
+  if Bad > 0 then Status.Caption :=
+      Format('%d name(s) cannot be used (shown in red).', [Bad])
+  else if Changes = 0 then Status.Caption := 'No name changes yet.'
   else
-    Status.Caption := Format('%d of %d item(s) will be renamed. Ctrl+Z undoes it.',
+    Status.Caption := Format(
+      '%d of %d item(s) will be renamed. Ctrl+Z undoes it.',
       [Changes, Items.Count]);
   OKBtn.Enabled := (Bad = 0) and (Changes > 0);
   Grid.Invalidate;
@@ -306,14 +321,13 @@ begin
   Grid.ColWidths[1] := Max(40, W - Grid.ColWidths[0]);
 end;
 
-procedure TBatchRenameForm.GridPrepareCanvas(Sender: TObject; ACol, ARow: Integer;
-  AState: TGridDrawState);
+procedure TBatchRenameForm.GridPrepareCanvas(Sender: TObject;
+  ACol, ARow: Integer; AState: TGridDrawState);
 begin
   if (ARow = 0) or (ARow - 1 >= Problems.Count) then Exit;
-  if Problems[ARow - 1] <> '' then
-    Grid.Canvas.Font.Color := clRed
-  else if (ACol = 1) and (NewNames[ARow - 1] = TFileItem(Items[ARow - 1]).Name) then
-    Grid.Canvas.Font.Color := clGrayText;   // unchanged
+  if Problems[ARow - 1] <> '' then Grid.Canvas.Font.Color := clRed
+  else if (ACol = 1) and (NewNames[ARow - 1] = TFileItem(Items[ARow - 1]).Name)
+  then Grid.Canvas.Font.Color := clGrayText;   // unchanged
 end;
 
 function TBatchRenameForm.Rules: TRenameRules;
@@ -339,7 +353,8 @@ begin
   inherited Destroy;
 end;
 
-function BatchRenameDialog(const ADir: string; AItems: TList; APairs: TStrings): Boolean;
+function BatchRenameDialog(const ADir: String; AItems: TList;
+  APairs: TStrings): Boolean;
 var
   F: TBatchRenameForm;
   FormOwner: specialize TOwned<TBatchRenameForm>;
@@ -348,9 +363,9 @@ var
   BH: Integer;
   Help: TLabel;
   Entries: TDirEntries;
-  Err: string;
+  Err: String;
 
-  function Lbl(const S: string; X, AY, AW: Integer): TLabel;
+  function Lbl(const S: String; X, AY, AW: Integer): TLabel;
   begin
     Result := TLabel.Create(F);
     Result.Parent := F;
@@ -360,7 +375,7 @@ var
     Result.SetBounds(X, AY, AW, H);
   end;
 
-  function Edit(const S: string; X, AY, AW: Integer): TEdit;
+  function Edit(const S: String; X, AY, AW: Integer): TEdit;
   begin
     Result := TEdit.Create(F);
     Result.Parent := F;
@@ -380,7 +395,7 @@ var
     Result.SetBounds(X, AY, 6 * Em, H);
   end;
 
-  function Check(const S: string; X, AY, AW: Integer): TCheckBox;
+  function Check(const S: String; X, AY, AW: Integer): TCheckBox;
   begin
     Result := TCheckBox.Create(F);
     Result.Parent := F;
@@ -397,8 +412,7 @@ begin
   F.Existing := TStringList.Create;
   F.NewNames := TStringList.Create;
   F.Problems := TStringList.Create;
-  if ReadDirEntries(ADir, Entries, Err) then
-    for I := 0 to High(Entries) do
+  if ReadDirEntries(ADir, Entries, Err) then for I := 0 to High(Entries) do
       F.Existing.Add(Entries[I].Name);
   F.Caption := Format('Rename %d items', [AItems.Count]);
   F.BorderStyle := bsSizeable;
@@ -414,8 +428,7 @@ begin
   Lbl('Extension', Em + LW + 21 * Em, Y, 7 * Em).Font.Style := [fsBold];
   F.ExtEdit := Edit('[E]', Em + LW + 28 * Em, Y, W - (LW + 29 * Em) - Em);
   Inc(Y, H + Em div 2);
-  Help := Lbl('[N] name   [E] extension   [C] counter   [D] date modified   [P] folder name',
-    Em + LW, Y, W - LW - 2 * Em);
+  Help := Lbl('[N] name   [E] extension   [C] counter   [D] date modified   [P] folder name', Em + LW, Y, W - LW - 2 * Em);
   Help.Font.Color := clGrayText;
   Inc(Y, H + Em div 2);
 
@@ -433,7 +446,8 @@ begin
   Lbl('Replace with', Em + LW + 21 * Em, Y, 7 * Em).Font.Style := [fsBold];
   F.ReplaceEdit := Edit('', Em + LW + 28 * Em, Y, W - (LW + 29 * Em) - Em);
   Inc(Y, H + Em div 2);
-  F.RegexBox := Check('Regular expression ($1 … in Replace with)', Em + LW, Y, 24 * Em);
+  F.RegexBox := Check('Regular expression ($1 … in Replace with)',
+    Em + LW, Y, 24 * Em);
   F.MatchCaseBox := Check('Match case', Em + LW + 25 * Em, Y, 12 * Em);
   Inc(Y, H + Em);
 
@@ -441,7 +455,8 @@ begin
   F.CaseCombo := TComboBox.Create(F);
   F.CaseCombo.Parent := F;
   F.CaseCombo.Style := csDropDownList;
-  F.CaseCombo.Items.CommaText := '"Unchanged","lower case","UPPER CASE","Title Case"';
+  F.CaseCombo.Items.CommaText :=
+    '"Unchanged","lower case","UPPER CASE","Title Case"';
   F.CaseCombo.ItemIndex := 0;
   F.CaseCombo.OnChange := @F.Changed;
   F.CaseCombo.SetBounds(Em + LW, Y, 14 * Em, H);
@@ -453,14 +468,15 @@ begin
   F.Grid.FixedCols := 0;
   F.Grid.FixedRows := 1;
   F.Grid.RowCount := 1 + AItems.Count;
-  F.Grid.Options := F.Grid.Options - [goEditing, goRangeSelect] + [goRowSelect];
+  F.Grid.Options := F.Grid.Options - [goEditing, goRangeSelect] +
+    [goRowSelect];
   F.Grid.Cells[0, 0] := 'Current name';
   F.Grid.Cells[1, 0] := 'New name';
   F.Grid.Cells[2, 0] := 'Problem';
   F.Grid.ColWidths[2] := 13 * Em;
   F.Grid.DefaultRowHeight := Round(Em * 1.6);
-  for I := 0 to AItems.Count - 1 do
-    F.Grid.Cells[0, I + 1] := TFileItem(AItems[I]).Name;
+  for I := 0 to AItems.Count - 1 do F.Grid.Cells[0, I + 1] :=
+      TFileItem(AItems[I]).Name;
   F.Grid.OnPrepareCanvas := @F.GridPrepareCanvas;
   F.Grid.SetBounds(Em, Y, W - 2 * Em, 16 * Em);
   Inc(Y, 16 * Em + Em div 2);
@@ -468,7 +484,7 @@ begin
   F.Status := Lbl('', Em, Y, W - 2 * Em);
   Inc(Y, H + Em div 2);
 
-  F.OKBtn := MakeButton(F, 'Rename', mrOK);
+  F.OKBtn := MakeButton(F, 'Rename', mrOk);
   F.OKBtn.Default := True;
   CancelBtn := MakeButton(F, 'Cancel', mrCancel);
   CancelBtn.Cancel := True;
@@ -486,7 +502,7 @@ begin
   F.Changed(nil);
   F.ActiveControl := F.NameEdit;
 
-  if F.ShowModal <> mrOK then Exit;
+  if F.ShowModal <> mrOk then Exit;
   APairs.Clear;
   for I := 0 to AItems.Count - 1 do
     if F.NewNames[I] <> TFileItem(AItems[I]).Name then

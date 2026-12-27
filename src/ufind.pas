@@ -24,18 +24,20 @@ unit uFind;
 interface
 
 uses
-  Classes, LCLType, SysUtils, Types, Math, SyncObjs, Forms, Controls, StdCtrls, ExtCtrls,
+  Classes, LCLType, SysUtils, Types, Math, SyncObjs, Forms,
+  Controls, StdCtrls, ExtCtrls,
   Grids, Graphics, Buttons, Menus, Clipbrd, Masks, LazUTF8, RegExpr,
-  LCLProc, uOwned, uUtils, uPlatform, uDialogs, uFilePane, uProperties, uOpenWith, uMenuItems;
+  LCLProc, uOwned, uUtils, uPlatform, uDialogs, uFilePane,
+  uProperties, uOpenWith, uMenuItems;
 
 type
-  TFindShowEvent = procedure(const APath: string) of object;
+  TFindShowEvent = procedure(const APath: String) of object;
   TFindPathsEvent = procedure(APaths: TStrings) of object;
 
   TFindRules = record
-    Root: string;
-    NamePattern: string;
-    Text: string;
+    Root: String;
+    NamePattern: String;
+    Text: String;
     MatchCase: Boolean;
     Regex: Boolean;               // Name and Text are regular expressions
     SameDrive: Boolean;
@@ -43,32 +45,32 @@ type
 
   TFindThread = class(TThread)
   private
-    FCurrent: string;
+    FCurrent: String;
     FFound: TStringList;          // path #1 size #1 mtime, waiting for the UI
     FLock: TCriticalSection;
     FNameRE, FTextRE: TRegExpr;   // when Regex: the compiled patterns, or nil
     FRootDev: QWord;
     FRules: TFindRules;
-    FTextKey: RawByteString;
-    function FileContains(const APath: string): Boolean;
-    function NameMatches(const AName: string): Boolean;
-    procedure Walk(const ADir: string);
+    FTextKey: rawbytestring;
+    function FileContains(const APath: String): Boolean;
+    function NameMatches(const AName: String): Boolean;
+    procedure Walk(const ADir: String);
 
   protected
     procedure Execute; override;
 
   public
-    Folders, Hits: Int64;
+    Folders, Hits: int64;
     constructor Create(const ARules: TFindRules);
     { Takes what was found since the last call; also the folder now being read. }
-    procedure Drain(AInto: TStrings; out ACurrent: string);
+    procedure Drain(AInto: TStrings; out ACurrent: String);
     destructor Destroy; override;
   end;
 
   TFindHit = record
-    Name, Folder: string;
-    Size: Int64;                  // -1: a folder
-    MTime: Double;
+    Name, Folder: String;
+    Size: int64;                  // -1: a folder
+    MTime: double;
     Selected: Boolean;
   end;
 
@@ -79,36 +81,46 @@ type
     FCase, FRegex, FSameDrive: TCheckBox;
     FCount: Integer;              // hits in FHits
     FDimColor, FHoverColor, FSelInactive: TColor;
-    FDownRow: Integer;            // row of the last mouse press (0: the header)
+    FDownRow: Integer;
+    // row of the last mouse press (0: the header)
     FEm, FRowH: Integer;
     FFolder, FName, FText: TEdit;
-    FGrid: TPaneGrid;             // the results; only Name's border can be dragged
-    FGridH, FGridW: Integer;      // size LayoutColumns last saw: a drag survives until it changes
+    FGrid: TPaneGrid;
+    // the results; only Name's border can be dragged
+    FGridH, FGridW: Integer;
+    // size LayoutColumns last saw: a drag survives until it changes
     FHits: array of TFindHit;
     FHoverRow: Integer;
     FMenu: TPopupMenu;
-    FMouseHeld: Boolean;          // a button is down on a row: the mouse selects
-    FNameDragW: Integer;          // Name width the user dragged; 0: fit the names on screen
+    FMouseHeld: Boolean;
+    // a button is down on a row: the mouse selects
+    FNameDragW: Integer;
+    // Name width the user dragged; 0: fit the names on screen
     FStart, FStop: TBitBtn;
     FStatus: TLabel;
     FThread: TFindThread;
     FTimer: TTimer;
-    procedure EditKeyDown(Sender: TObject; var Key: Word; Shift: TShiftState);
+    procedure EditKeyDown(Sender: TObject; var Key: word; Shift: TShiftState);
     procedure Finish(ACancelled: Boolean);
     procedure FormCloseEvent(Sender: TObject; var CloseAction: TCloseAction);
     procedure FormResizeEvent(Sender: TObject);
     procedure GridDblClick(Sender: TObject);
-    procedure GridDrawCell(Sender: TObject; ACol, ARow: Integer; ARect: TRect; AState: TGridDrawState);
+    procedure GridDrawCell(Sender: TObject; ACol, ARow: Integer;
+      ARect: TRect; AState: TGridDrawState);
     procedure GridFocusChange(Sender: TObject);
-    procedure GridHeaderSized(Sender: TObject; IsColumn: Boolean; Index: Integer);
-    procedure GridKeyDown(Sender: TObject; var Key: Word; Shift: TShiftState);
-    procedure GridMouseDown(Sender: TObject; Button: TMouseButton; Shift: TShiftState; X, Y: Integer);
+    procedure GridHeaderSized(Sender: TObject; IsColumn: Boolean;
+      Index: Integer);
+    procedure GridKeyDown(Sender: TObject; var Key: word; Shift: TShiftState);
+    procedure GridMouseDown(Sender: TObject; Button: TMouseButton;
+      Shift: TShiftState; X, Y: Integer);
     procedure GridMouseLeave(Sender: TObject);
-    procedure GridMouseMove(Sender: TObject; Shift: TShiftState; X, Y: Integer);
-    procedure GridMouseUp(Sender: TObject; Button: TMouseButton; Shift: TShiftState; X, Y: Integer);
+    procedure GridMouseMove(Sender: TObject; Shift: TShiftState;
+      X, Y: Integer);
+    procedure GridMouseUp(Sender: TObject; Button: TMouseButton;
+      Shift: TShiftState; X, Y: Integer);
     procedure GridResize(Sender: TObject);
     procedure GridSelection(Sender: TObject; ACol, ARow: Integer);
-    function HitPath(I: Integer): string;
+    function HitPath(I: Integer): String;
     function LastVisibleIdx: Integer;
     procedure Layout;
     procedure LayoutColumns;
@@ -122,7 +134,7 @@ type
     procedure PopupAt(const AScreenPt: TPoint);
     procedure RegexClick(Sender: TObject);
     function SelectedCount: Integer;
-    function SelectedPath: string;
+    function SelectedPath: String;
     procedure SelectOnly(ARow: Integer);
     procedure SelectRange(AFrom, ATo: Integer);
     procedure StartClick(Sender: TObject);
@@ -138,7 +150,7 @@ type
     procedure DropMissing;
     { The selected results' paths, else the one under the cursor. }
     function SelectedPaths: TStringList;
-    procedure ShowFor(const ADir: string);
+    procedure ShowFor(const ADir: String);
     destructor Destroy; override;
   end;
 
@@ -149,25 +161,25 @@ implementation
 
 { A compiled regular expression, case-insensitive unless AMatchCase; raises
   ERegExpr for a bad pattern. }
-function MakeRegex(const APattern: string; AMatchCase: Boolean): TRegExpr; forward;
+function MakeRegex(const APattern: String;
+  AMatchCase: Boolean): TRegExpr; forward;
 
 const
   MaxResults = 20000;
   ChunkSize = 256 * 1024;
   DateFmt = 'yyyy-mm-dd  hh:nn';
-  ColTitles: array[0..3] of string = ('Name', 'Folder', 'Size', 'Modified');
+  ColTitles: array[0..3] of String = ('Name', 'Folder', 'Size', 'Modified');
 
 var
   GFind: TFindForm = nil;
 
 function FindWindow: TFindForm;
 begin
-  if GFind = nil then
-    GFind := TFindForm.CreateFind(Application);
+  if GFind = nil then GFind := TFindForm.CreateFind(Application);
   Result := GFind;
 end;
 
-function MakeRegex(const APattern: string; AMatchCase: Boolean): TRegExpr;
+function MakeRegex(const APattern: String; AMatchCase: Boolean): TRegExpr;
 begin
   Result := TRegExpr.Create;
   try
@@ -195,15 +207,16 @@ begin
   if ARules.Regex then
   begin
     // Patterns were checked by the window, so these compile.
-    if ARules.NamePattern <> '' then FNameRE := MakeRegex(ARules.NamePattern, ARules.MatchCase);
-    if ARules.Text <> '' then FTextRE := MakeRegex(ARules.Text, ARules.MatchCase);
+    if ARules.NamePattern <> '' then
+      FNameRE := MakeRegex(ARules.NamePattern, ARules.MatchCase);
+    if ARules.Text <> '' then
+      FTextRE := MakeRegex(ARules.Text, ARules.MatchCase);
   end
-  else if not ARules.MatchCase then
-    FTextKey := LowerCase(FTextKey);
+  else if not ARules.MatchCase then FTextKey := LowerCase(FTextKey);
   if FileInfo(ARules.Root, St) then FRootDev := St.Dev else FRootDev := 0;
 end;
 
-procedure TFindThread.Drain(AInto: TStrings; out ACurrent: string);
+procedure TFindThread.Drain(AInto: TStrings; out ACurrent: String);
 var
   Lock: TLockGuard;
 begin
@@ -218,13 +231,13 @@ begin
   Walk(FRules.Root);
 end;
 
-function TFindThread.FileContains(const APath: string): Boolean;
+function TFindThread.FileContains(const APath: String): Boolean;
 var
   H: System.THandle;
-  Buf: RawByteString;
-  Carry: RawByteString;
+  Buf: rawbytestring;
+  Carry: rawbytestring;
   N, Keep: Integer;
-  Hay: RawByteString;
+  Hay: rawbytestring;
 begin
   Result := False;
   H := FileOpen(APath, fmOpenRead or fmShareDenyNone);
@@ -256,25 +269,24 @@ begin
   end;
 end;
 
-function TFindThread.NameMatches(const AName: string): Boolean;
+function TFindThread.NameMatches(const AName: String): Boolean;
 var
-  P: string;
+  P: String;
 begin
   P := FRules.NamePattern;
   if P = '' then Exit(True);
   if FNameRE <> nil then Exit(FNameRE.Exec(AName));
   if (Pos('*', P) > 0) or (Pos('?', P) > 0) then
     Result := MatchesMaskList(AName, P, ';', FRules.MatchCase)
-  else if FRules.MatchCase then
-    Result := Pos(P, AName) > 0
+  else if FRules.MatchCase then Result := Pos(P, AName) > 0
   else
     Result := Pos(UTF8LowerCase(P), UTF8LowerCase(AName)) > 0;
 end;
 
-procedure TFindThread.Walk(const ADir: string);
+procedure TFindThread.Walk(const ADir: String);
 var
   Entries: TDirEntries;
-  Err, P: string;
+  Err, P: String;
   I: Integer;
   Found: Boolean;
 begin
@@ -283,7 +295,8 @@ begin
   FCurrent := ADir;
   FLock.Leave;
   Inc(Folders);
-  if not ReadDirEntries(ADir, Entries, Err) then Exit;   // unreadable: skip quietly
+  if not ReadDirEntries(ADir, Entries, Err) then Exit;
+  // unreadable: skip quietly
   for I := 0 to High(Entries) do
   begin
     if Terminated or (Hits >= MaxResults) then Exit;
@@ -291,8 +304,7 @@ begin
     P := CombinePath(ADir, Entries[I].Name);
     if NameMatches(Entries[I].Name) then
     begin
-      if FTextKey = '' then
-        Found := True
+      if FTextKey = '' then Found := True
       else
         Found := Entries[I].Info.IsFile and FileContains(P);
       if Found then
@@ -303,8 +315,8 @@ begin
           if Entries[I].Info.IsDir then
             FFound.Add(P + #1 + '-1' + #1 + FloatToStr(Entries[I].Info.MTime))
           else
-            FFound.Add(P + #1 + IntToStr(Entries[I].Info.Size) + #1 +
-              FloatToStr(Entries[I].Info.MTime));
+            FFound.Add(P + #1 + IntToStr(Entries[I].Info.Size) +
+              #1 + FloatToStr(Entries[I].Info.MTime));
         finally
           FLock.Leave;
         end;
@@ -312,8 +324,7 @@ begin
     end;
     // Into real folders only (never through links), and on this drive if asked.
     if Entries[I].Info.IsDir and not Entries[I].Info.IsLink and
-       (not FRules.SameDrive or (Entries[I].Info.Dev = FRootDev)) then
-      Walk(P);
+      (not FRules.SameDrive or (Entries[I].Info.Dev = FRootDev)) then Walk(P);
   end;
 end;
 
@@ -330,7 +341,7 @@ end;
 
 constructor TFindForm.CreateFind(AOwner: TComponent);
 
-  function MakeLabel(const S: string): TLabel;
+  function MakeLabel(const S: String): TLabel;
   begin
     Result := TLabel.Create(Self);
     Result.Parent := Self;
@@ -347,7 +358,7 @@ constructor TFindForm.CreateFind(AOwner: TComponent);
     Result.OnKeyDown := @EditKeyDown;
   end;
 
-  function MakeCheck(const S: string; AChecked: Boolean): TCheckBox;
+  function MakeCheck(const S: String; AChecked: Boolean): TCheckBox;
   begin
     Result := TCheckBox.Create(Self);
     Result.Parent := Self;
@@ -444,14 +455,12 @@ var
 begin
   N := 0;
   Cur := FGrid.Row;
-  for I := 0 to FCount - 1 do
-    if PathExistsL(HitPath(I)) then
+  for I := 0 to FCount - 1 do if PathExistsL(HitPath(I)) then
     begin
       if N <> I then FHits[N] := FHits[I];
       Inc(N);
     end
-    else if I + 1 < FGrid.Row then
-      Dec(Cur);
+    else if I + 1 < FGrid.Row then Dec(Cur);
   if N = FCount then Exit;
   FCount := N;
   FHoverRow := -1;
@@ -465,11 +474,12 @@ begin
   end;
   LayoutColumns;
   FGrid.Invalidate;
-  if FThread = nil then
-    FStatus.Caption := Format('%s results.', [FormatCount(FCount)]);
+  if FThread = nil then FStatus.Caption :=
+      Format('%s results.', [FormatCount(FCount)]);
 end;
 
-procedure TFindForm.EditKeyDown(Sender: TObject; var Key: Word; Shift: TShiftState);
+procedure TFindForm.EditKeyDown(Sender: TObject; var Key: word;
+  Shift: TShiftState);
 begin
   if Key = VK_RETURN then
   begin
@@ -485,7 +495,7 @@ end;
 
 procedure TFindForm.Finish(ACancelled: Boolean);
 var
-  Hits, Folders: Int64;
+  Hits, Folders: int64;
 begin
   Hits := FThread.Hits;
   Folders := FThread.Folders;
@@ -493,16 +503,20 @@ begin
   FreeAndNil(FThread);
   FStart.Enabled := True;
   FStop.Enabled := False;
-  if ACancelled then
-    FStatus.Caption := Format('Stopped: %s found in %s folders.', [FormatCount(Hits), FormatCount(Folders)])
+  if ACancelled then FStatus.Caption :=
+      Format('Stopped: %s found in %s folders.',
+      [FormatCount(Hits), FormatCount(Folders)])
   else if Hits >= MaxResults then
-    FStatus.Caption := Format('Stopped at %s results; narrow the search.', [FormatCount(Hits)])
+    FStatus.Caption := Format('Stopped at %s results; narrow the search.',
+      [FormatCount(Hits)])
   else
-    FStatus.Caption := Format('Done: %s found in %s folders. Double-click one to show it.',
+    FStatus.Caption := Format(
+      'Done: %s found in %s folders. Double-click one to show it.',
       [FormatCount(Hits), FormatCount(Folders)]);
 end;
 
-procedure TFindForm.FormCloseEvent(Sender: TObject; var CloseAction: TCloseAction);
+procedure TFindForm.FormCloseEvent(Sender: TObject;
+  var CloseAction: TCloseAction);
 begin
   StopSearch;
   CloseAction := caHide;   // keeps the last results for next time
@@ -518,12 +532,12 @@ begin
   if FDownRow > 0 then MenuShow(nil);
 end;
 
-procedure TFindForm.GridDrawCell(Sender: TObject; ACol, ARow: Integer; ARect: TRect;
-  AState: TGridDrawState);
+procedure TFindForm.GridDrawCell(Sender: TObject; ACol, ARow: Integer;
+  ARect: TRect; AState: TGridDrawState);
 var
   C: TCanvas;
   Pad, G: Integer;
-  S: string;
+  S: String;
   TS: TTextStyle;
   Bg, Fg: TColor;
   H: TFindHit;
@@ -536,7 +550,8 @@ begin
   TS.Layout := tlCenter;
   TS.Clipping := True;
   TS.Opaque := False;
-  if ACol = 2 then TS.Alignment := taRightJustify else TS.Alignment := taLeftJustify;
+  if ACol = 2 then TS.Alignment := taRightJustify else TS.Alignment :=
+      taLeftJustify;
 
   if ARow = 0 then
   begin
@@ -544,7 +559,8 @@ begin
     C.FillRect(ARect);
     C.Font.Color := clBtnText;
     C.Font.Style := [fsBold];
-    C.TextRect(Rect(ARect.Left + Pad, ARect.Top, ARect.Right - Pad, ARect.Bottom),
+    C.TextRect(Rect(ARect.Left + Pad, ARect.Top, ARect.Right -
+      Pad, ARect.Bottom),
       ARect.Left + Pad, ARect.Top, ColTitles[ACol], TS);
     C.Font.Style := [];
     C.Pen.Color := FDimColor;
@@ -553,8 +569,10 @@ begin
     begin
       // Grip on the draggable border: two short bars.
       G := Max(3, (ARect.Bottom - ARect.Top) div 4);
-      C.Line(ARect.Right - 2, ARect.Top + G, ARect.Right - 2, ARect.Bottom - G);
-      C.Line(ARect.Right - 5, ARect.Top + G, ARect.Right - 5, ARect.Bottom - G);
+      C.Line(ARect.Right - 2, ARect.Top + G, ARect.Right - 2,
+        ARect.Bottom - G);
+      C.Line(ARect.Right - 5, ARect.Top + G, ARect.Right - 5,
+        ARect.Bottom - G);
     end;
     Exit;
   end;
@@ -570,8 +588,7 @@ begin
     else
       Bg := FSelInactive;
   end
-  else if ARow = FHoverRow then
-    Bg := FHoverColor
+  else if ARow = FHoverRow then Bg := FHoverColor
   else
     Bg := clWindow;
   C.Brush.Color := Bg;
@@ -586,13 +603,17 @@ begin
     2: if H.Size < 0 then S := 'folder' else S := FormatSize(H.Size);
     3: S := FormatDateTime(DateFmt, H.MTime);
   end;
-  if (ACol = 2) and (H.Size < 0) and (Fg = clWindowText) then C.Font.Color := FDimColor;
-  C.TextRect(Rect(ARect.Left + Pad, ARect.Top, ARect.Right - Pad, ARect.Bottom),
+  if (ACol = 2) and (H.Size < 0) and (Fg = clWindowText) then
+    C.Font.Color := FDimColor;
+  C.TextRect(Rect(ARect.Left + Pad, ARect.Top, ARect.Right -
+    Pad, ARect.Bottom),
     ARect.Left + Pad, ARect.Top, S, TS);
   // The cursor row, when it is not simply the one selected row: a line under it.
-  if (ARow = FGrid.Row) and FGrid.Focused and not (H.Selected and (SelectedCount = 1)) then
+  if (ARow = FGrid.Row) and FGrid.Focused and not
+    (H.Selected and (SelectedCount = 1)) then
   begin
-    if H.Selected then C.Pen.Color := clHighlightText else C.Pen.Color := clHighlight;
+    if H.Selected then C.Pen.Color := clHighlightText else C.Pen.Color :=
+        clHighlight;
     C.Line(ARect.Left, ARect.Bottom - 1, ARect.Right, ARect.Bottom - 1);
   end;
 end;
@@ -602,14 +623,16 @@ begin
   FGrid.Invalidate;   // the selected row's colour follows the focus
 end;
 
-procedure TFindForm.GridHeaderSized(Sender: TObject; IsColumn: Boolean; Index: Integer);
+procedure TFindForm.GridHeaderSized(Sender: TObject; IsColumn: Boolean;
+  Index: Integer);
 begin
   if not IsColumn or (Index <> FGrid.SizableCol) then Exit;
   FNameDragW := FGrid.ColWidths[Index];
   LayoutColumns;   // Folder takes up the room again
 end;
 
-procedure TFindForm.GridKeyDown(Sender: TObject; var Key: Word; Shift: TShiftState);
+procedure TFindForm.GridKeyDown(Sender: TObject; var Key: word;
+  Shift: TShiftState);
 var
   R: TRect;
 begin
@@ -655,8 +678,8 @@ begin
   end;
 end;
 
-procedure TFindForm.GridMouseDown(Sender: TObject; Button: TMouseButton; Shift: TShiftState;
-  X, Y: Integer);
+procedure TFindForm.GridMouseDown(Sender: TObject; Button: TMouseButton;
+  Shift: TShiftState; X, Y: Integer);
 var
   ACol, ARow: Integer;
 begin
@@ -664,7 +687,8 @@ begin
   FDownRow := ARow;
   if ARow = 0 then
   begin
-    if FGrid.OnSizableBorder(X) then Exit;   // the grid resizes the Name column
+    if FGrid.OnSizableBorder(X) then Exit;
+    // the grid resizes the Name column
     // A click on Name's title re-fits it to the names on screen.
     if (Button = mbLeft) and (ACol = 0) then
     begin
@@ -708,8 +732,7 @@ begin
   finally
     if Button = mbRight then FMouseHeld := False;
   end;
-  if Button = mbRight then
-    PopupAt(FGrid.ClientToScreen(Point(X, Y)));
+  if Button = mbRight then PopupAt(FGrid.ClientToScreen(Point(X, Y)));
 end;
 
 procedure TFindForm.GridMouseLeave(Sender: TObject);
@@ -721,7 +744,8 @@ begin
   end;
 end;
 
-procedure TFindForm.GridMouseMove(Sender: TObject; Shift: TShiftState; X, Y: Integer);
+procedure TFindForm.GridMouseMove(Sender: TObject; Shift: TShiftState;
+  X, Y: Integer);
 var
   ACol, ARow: Integer;
 begin
@@ -735,8 +759,8 @@ begin
   end;
 end;
 
-procedure TFindForm.GridMouseUp(Sender: TObject; Button: TMouseButton; Shift: TShiftState;
-  X, Y: Integer);
+procedure TFindForm.GridMouseUp(Sender: TObject; Button: TMouseButton;
+  Shift: TShiftState; X, Y: Integer);
 begin
   FMouseHeld := False;
 end;
@@ -757,15 +781,13 @@ var
 begin
   if FMouseHeld or (ARow < 1) or (ARow > FCount) then Exit;
   Shift := GetKeyShiftState;
-  if ssCtrl in Shift then
-    FGrid.Invalidate
-  else if (ssShift in Shift) and (FAnchor >= 1) then
-    SelectRange(FAnchor, ARow)
+  if ssCtrl in Shift then FGrid.Invalidate
+  else if (ssShift in Shift) and (FAnchor >= 1) then SelectRange(FAnchor, ARow)
   else
     SelectOnly(ARow);
 end;
 
-function TFindForm.HitPath(I: Integer): string;
+function TFindForm.HitPath(I: Integer): String;
 begin
   Result := CombinePath(FHits[I].Folder, FHits[I].Name);
 end;
@@ -796,7 +818,8 @@ begin
   FFolder.SetBounds(FEm + LW, Y, W - LW - BW - 3 * FEm, H);
   FStart.SetBounds(W - BW - FEm, Y, BW, BH);
   // Stop sits under Find, clear of it however tall the buttons measure.
-  FStop.SetBounds(W - BW - FEm, Y + Max(H + FEm div 2, BH + FEm div 3), BW, BH);
+  FStop.SetBounds(W - BW - FEm, Y + Max(H + FEm div 2, BH +
+    FEm div 3), BW, BH);
   Inc(Y, H + FEm div 2);
   FName.SetBounds(FEm + LW, Y, W - LW - BW - 3 * FEm, H);
   Inc(Y, H + FEm div 2);
@@ -809,7 +832,8 @@ begin
   FStatus.SetBounds(FEm, ClientHeight - H - FEm div 2, W - 2 * FEm, H);
   // A wider target for the Name column's draggable border.
   varColRowBorderTolerance := Max(3, FEm div 3);
-  FGrid.SetBounds(FEm, Y, W - 2 * FEm, Max(4 * FEm, FStatus.Top - Y - FEm div 2));
+  FGrid.SetBounds(FEm, Y, W - 2 * FEm, Max(4 * FEm, FStatus.Top -
+    Y - FEm div 2));
   LayoutColumns;
 end;
 
@@ -836,10 +860,11 @@ begin
   C.Font.Style := [];
   // The widest sizes FormatSize writes (a measured "1.1 TB" was narrower
   // than "6.2 MB").
-  SizeW := Max(SizeW, Max(C.TextWidth('999.9 MB'), C.TextWidth('999 bytes'))) + 2 * Pad;
-  DateW := Max(DateW, C.TextWidth(FormatDateTime(DateFmt, EncodeDate(2026, 12, 28) + EncodeTime(23, 58, 0, 0)))) + 2 * Pad;
-  if FNameDragW > 0 then
-    NameW := FNameDragW
+  SizeW := Max(SizeW, Max(C.TextWidth('999.9 MB'), C.TextWidth('999 bytes'))) +
+    2 * Pad;
+  DateW := Max(DateW, C.TextWidth(FormatDateTime(DateFmt,
+    EncodeDate(2026, 12, 28) + EncodeTime(23, 58, 0, 0)))) + 2 * Pad;
+  if FNameDragW > 0 then NameW := FNameDragW
   else
   begin
     for I := Max(0, FGrid.TopRow - 1) to Min(FCount - 1, LastVisibleIdx) do
@@ -883,11 +908,12 @@ end;
   default first, then a way to the Properties tab where the default is set. }
 procedure TFindForm.PopupAt(const AScreenPt: TPoint);
 var
-  P: string;
+  P: String;
   N: Integer;
 
-  function Add(AParent: TMenuItem; const ACaption: string; AHandler: TNotifyEvent;
-    ATag: Integer = 0; const AKey: string = ''): TMenuItem;
+  function Add(AParent: TMenuItem; const ACaption: String;
+    AHandler: TNotifyEvent; ATag: Integer = 0;
+  const AKey: String = ''): TMenuItem;
   begin
     Result := NewMenuItem(FMenu);
     Result.Caption := ACaption;
@@ -898,14 +924,14 @@ var
     AParent.Add(Result);
   end;
 
-{$IFDEF UNIX}
+  {$IFDEF UNIX}
 var
   Sub: TMenuItem;
   Ids, Names: TStringList;
   IdsOwner, NamesOwner: specialize TOwned<TStringList>;
-  Mime, Def: string;
+  Mime, Def: String;
   I: Integer;
-{$ENDIF}
+  {$ENDIF}
 begin
   P := SelectedPath;
   if P = '' then Exit;
@@ -924,8 +950,7 @@ begin
     Ids := IdsOwner.Own(TStringList.Create);
     Names := NamesOwner.Own(TStringList.Create);
     ListOpenWithApps(P, Mime, Def, Ids, FApps, Names);
-    for I := 0 to Names.Count - 1 do
-      if Ids[I] = Def then
+    for I := 0 to Names.Count - 1 do if Ids[I] = Def then
         Add(Sub, Names[I] + '  (default)', @MenuOpenWithApp, I)
       else
         Add(Sub, Names[I], @MenuOpenWithApp, I);
@@ -933,8 +958,7 @@ begin
     Add(Sub, 'Other application / set default…', @MenuOpenWithOther);
   end;
   {$ENDIF}
-  if N > 1 then
-    Add(FMenu.Items, Format('Copy %d paths', [N]), @MenuCopyPath)
+  if N > 1 then Add(FMenu.Items, Format('Copy %d paths', [N]), @MenuCopyPath)
   else
     Add(FMenu.Items, 'Copy path', @MenuCopyPath);
   Add(FMenu.Items, '-', nil);
@@ -947,7 +971,8 @@ procedure TFindForm.RegexClick(Sender: TObject);
 begin
   if FRegex.Checked then
   begin
-    FName.TextHint := 'regular expression, e.g. ^IMG_\d+\.(jpe?g|png)$ (empty: everything)';
+    FName.TextHint :=
+      'regular expression, e.g. ^IMG_\d+\.(jpe?g|png)$ (empty: everything)';
     FText.TextHint := 'optional regular expression inside files (slower)';
   end
   else
@@ -962,8 +987,7 @@ var
   I: Integer;
 begin
   Result := 0;
-  for I := 0 to FCount - 1 do
-    if FHits[I].Selected then Inc(Result);
+  for I := 0 to FCount - 1 do if FHits[I].Selected then Inc(Result);
 end;
 
 function TFindForm.SelectedPaths: TStringList;
@@ -971,8 +995,7 @@ var
   I: Integer;
 begin
   Result := TStringList.Create;
-  for I := 0 to FCount - 1 do
-    if FHits[I].Selected then Result.Add(HitPath(I));
+  for I := 0 to FCount - 1 do if FHits[I].Selected then Result.Add(HitPath(I));
   if (Result.Count = 0) and (SelectedPath <> '') then Result.Add(SelectedPath);
 end;
 
@@ -990,8 +1013,8 @@ procedure TFindForm.SelectRange(AFrom, ATo: Integer);
 var
   I: Integer;
 begin
-  for I := 0 to FCount - 1 do
-    FHits[I].Selected := (I + 1 >= Min(AFrom, ATo)) and (I + 1 <= Max(AFrom, ATo));
+  for I := 0 to FCount - 1 do FHits[I].Selected :=
+      (I + 1 >= Min(AFrom, ATo)) and (I + 1 <= Max(AFrom, ATo));
   FGrid.Invalidate;
 end;
 
@@ -1021,7 +1044,8 @@ end;
 
 procedure TFindForm.MenuOpen(Sender: TObject);
 begin
-  if SelectedPath <> '' then OpenWithDefault(SelectedPath, ExtractFileDir(SelectedPath));
+  if SelectedPath <> '' then
+    OpenWithDefault(SelectedPath, ExtractFileDir(SelectedPath));
 end;
 
 procedure TFindForm.MenuOpenWithOther(Sender: TObject);
@@ -1031,17 +1055,19 @@ end;
 
 procedure TFindForm.MenuShow(Sender: TObject);
 begin
-  if (SelectedPath <> '') and Assigned(OnShowItem) then OnShowItem(SelectedPath);
+  if (SelectedPath <> '') and Assigned(OnShowItem) then
+    OnShowItem(SelectedPath);
 end;
 
-function TFindForm.SelectedPath: string;
+function TFindForm.SelectedPath: String;
 begin
   Result := '';
   if (FGrid.Row < 1) or (FGrid.Row > FCount) then Exit;
-  Result := CombinePath(FHits[FGrid.Row - 1].Folder, FHits[FGrid.Row - 1].Name);
+  Result := CombinePath(FHits[FGrid.Row - 1].Folder,
+    FHits[FGrid.Row - 1].Name);
 end;
 
-procedure TFindForm.ShowFor(const ADir: string);
+procedure TFindForm.ShowFor(const ADir: String);
 begin
   if (FThread = nil) then FFolder.Text := ADir;
   Show;
@@ -1057,7 +1083,7 @@ procedure TFindForm.StartClick(Sender: TObject);
 var
   R: TFindRules;
 
-  function CheckRegex(const APattern, AField: string): Boolean;
+  function CheckRegex(const APattern, AField: String): Boolean;
   begin
     Result := True;
     if APattern = '' then Exit;
@@ -1066,7 +1092,8 @@ var
     except
       on E: Exception do
       begin
-        FStatus.Caption := AField + ': not a valid regular expression (' + E.Message + ')';
+        FStatus.Caption := AField + ': not a valid regular expression (' +
+          E.Message + ')';
         Result := False;
       end;
     end;
@@ -1075,7 +1102,8 @@ var
 begin
   StopSearch;
   R.Root := NormalizeDir(Trim(FFolder.Text));
-  if (Copy(R.Root, 1, 1) = '~') then R.Root := HomeDir + Copy(R.Root, 2, MaxInt);
+  if (Copy(R.Root, 1, 1) = '~') then
+    R.Root := HomeDir + Copy(R.Root, 2, MaxInt);
   if not DirectoryExists(R.Root) then
   begin
     FStatus.Caption := 'Folder not found: ' + R.Root;
@@ -1129,10 +1157,10 @@ procedure TFindForm.Tick(Sender: TObject);
 var
   New: TStringList;
   NewOwner: specialize TOwned<TStringList>;
-  Cur, P, Rest: string;
+  Cur, P, Rest: String;
   I, K, Old: Integer;
-  Size: Int64;
-  MT: Double;
+  Size: int64;
+  MT: double;
 begin
   if FThread = nil then Exit;
   New := NewOwner.Own(TStringList.Create);
@@ -1161,8 +1189,7 @@ begin
     // Re-fit only when new names land on screen: scrolling keeps the width.
     if Old <= LastVisibleIdx then LayoutColumns;
   end;
-  if FThread.Finished then
-    Finish(FThread.Terminated)
+  if FThread.Finished then Finish(FThread.Terminated)
   else
     FStatus.Caption := Format('Searching…  %s found in %s folders  ·  %s',
       [FormatCount(FThread.Hits), FormatCount(FThread.Folders), Cur]);

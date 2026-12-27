@@ -14,106 +14,105 @@ uses
 type
   TFilePath = record
     { Joins a directory and a name with exactly one separator between them.
-      An absolute AName is returned unchanged. }
-    class function Combine(const ADir, AName: string): string; static;
+      An absolute AName is returned unchanged. }    class function Combine(
+      const ADir, AName: String): String; static;
   end;
 
-function CombinePath(const ADir, AName: string): string;
-function ParentDir(const APath: string): string;
+function CombinePath(const ADir, AName: String): String;
+function ParentDir(const APath: String): String;
 { A path's last part, for titles and Name fields; a root, which has none,
   is shown whole (Z:\, /). }
-function PathDisplayName(const APath: string): string;
+function PathDisplayName(const APath: String): String;
 { Drops trailing separators (a root keeps its own: "/", "C:\"); on Windows
   also turns "/" into "\". }
-function NormalizeDir(const APath: string): string;
-function IsAbsolutePath(const APath: string): Boolean;
+function NormalizeDir(const APath: String): String;
+function IsAbsolutePath(const APath: String): Boolean;
 { True for "/" and, on Windows, for "C:\" and "\\server\share". }
-function IsRootDir(const APath: string): Boolean;
+function IsRootDir(const APath: String): Boolean;
 { Same path: case-insensitive on Windows. }
-function SamePath(const A, B: string): Boolean;
+function SamePath(const A, B: String): Boolean;
 
 { Natural, case-insensitive, Unicode-aware compare: 'file2' < 'file10'. }
-function NaturalCompare(const A, B: string): Integer;
+function NaturalCompare(const A, B: String): Integer;
 
 { Splits a file name into base and extension. Compound extensions such as
   tar.gz count as one. A leading dot alone (".bashrc") is not an extension.
   AExt is returned without its dot, in the original case. }
-procedure SplitExt(const AName: string; out ABase, AExt: string);
-function ExtOf(const AName: string): string;          // lower case, no dot
+procedure SplitExt(const AName: String; out ABase, AExt: String);
+function ExtOf(const AName: String): String;          // lower case, no dot
 
-function FormatSize(ABytes: Int64): string;
-function FormatCount(N: Int64): string;
+function FormatSize(ABytes: int64): String;
+function FormatCount(N: int64): String;
 
-function URIEncodePath(const APath: string): string;   // file:///... form
-function URIDecode(const S: string): string;
+function URIEncodePath(const APath: String): String;   // file:///... form
+function URIDecode(const S: String): String;
 { The local path in a file:// URI, or '' when it is not one. }
-function URIToPath(const AURI: string): string;
+function URIToPath(const AURI: String): String;
 
-function ShellQuote(const S: string): string;
+function ShellQuote(const S: String): String;
 
 { Runs a program, waits, and captures stdout (and stderr if AMergeErr).
   Returns the exit code, or -1 if the program could not be started. }
-function RunCapture(const AExe: string; const AArgs: array of string;
-  out AOutput: string; AMergeErr: Boolean = True; const ADir: string = ''): Integer;
+function RunCapture(const AExe: String; const AArgs: array of String;
+  out AOutput: String; AMergeErr: Boolean = True;
+  const ADir: String = ''): Integer;
 { Starts a program fully detached from myfi (no zombie, no shared lifetime). }
-procedure LaunchDetached(const AExe: string; const AArgs: array of string;
-  const ADir: string = '');
+procedure LaunchDetached(const AExe: String; const AArgs: array of String;
+  const ADir: String = '');
 { Runs a shell command line detached, in ADir. }
-procedure LaunchShell(const ACommand, ADir: string);
-function FindExe(const AName: string): string;
+procedure LaunchShell(const ACommand, ADir: String);
+function FindExe(const AName: String): String;
 
-function HomeDir: string;
+function HomeDir: String;
 { Standard XDG user folders (Desktop, Documents, ...), resolved from
   ~/.config/user-dirs.dirs. Keys are the XDG names (DESKTOP, DOCUMENTS ...). }
 function XdgUserDirs: TStringList;
-function XdgUserDir(const AKey: string): string;
+function XdgUserDir(const AKey: String): String;
 
 { Writes AText to AFileName atomically: temporary file, fsync, rename. }
-procedure AtomicWriteText(const AFileName, AText: string);
+procedure AtomicWriteText(const AFileName, AText: String);
 
-function UniqueName(const ADir, AName: string): string;
+function UniqueName(const ADir, AName: String): String;
 
 { Two paths kept as one string (undo records, copy results). Not "A=B":
   paths may hold "=" (network mounts: sftp:host=…); #1 never appears in one. }
 const
   PairSep = #1;
-function MakePair(const A, B: string): string;
-function PairFirst(const S: string): string;
-function PairSecond(const S: string): string;
 
-function PathIsUnder(const APath, ARoot: string): Boolean;
-function BlendColorRGB(C1, C2: LongInt; AFraction: Double): LongInt;
+function MakePair(const A, B: String): String;
+function PairFirst(const S: String): String;
+function PairSecond(const S: String): String;
 
-function FreeSpaceInfo(const APath: string; out AFree, ATotal: Int64): Boolean;
-function StatDev(const APath: string): QWord;
+function PathIsUnder(const APath, ARoot: String): Boolean;
+function BlendColorRGB(C1, C2: LongInt; AFraction: double): LongInt;
+
+function FreeSpaceInfo(const APath: String; out AFree, ATotal: int64): Boolean;
+function StatDev(const APath: String): QWord;
 
 {$IFDEF WINDOWS}
 { SysUtils' versions give up on reparse points they cannot resolve (OneDrive
   placeholders, Wine's links into Linux folders); these ask the file system
   directly.  Units list uUtils after SysUtils, so these are the ones used. }
-function DirectoryExists(const APath: string): Boolean;
-function FileExists(const APath: string): Boolean;
+function DirectoryExists(const APath: String): Boolean;
+function FileExists(const APath: String): Boolean;
 {$ENDIF}
-function FileSizeOf(const APath: string): Int64;
+function FileSizeOf(const APath: String): int64;
 
 implementation
 
-class function TFilePath.Combine(const ADir, AName: string): string;
+class function TFilePath.Combine(const ADir, AName: String): String;
 var
-  N: string;
+  N: String;
   SB: TStringBuilder;
   SBOwner: specialize TOwned<TStringBuilder>;
 begin
-  if AName = '' then
-    Exit(ADir);
-  if (ADir = '') or IsAbsolutePath(AName) then
-    Exit(AName);
+  if AName = '' then Exit(ADir);
+  if (ADir = '') or IsAbsolutePath(AName) then Exit(AName);
   N := AName;
   {$IFDEF WINDOWS}
   N := StringReplace(N, '/', '\', [rfReplaceAll]);
   {$ENDIF}
-  while (Length(N) > 0) and (N[1] = PathDelim) do
-    Delete(N, 1, 1);
+  while (Length(N) > 0) and (N[1] = PathDelim) do Delete(N, 1, 1);
   SB := SBOwner.Own(TStringBuilder.Create(Length(ADir) + Length(N) + 1));
   SB.Append(ADir);
   if not (ADir[Length(ADir)] in AllowDirectorySeparators) then
@@ -122,20 +121,20 @@ begin
   Result := SB.ToString;
 end;
 
-function CombinePath(const ADir, AName: string): string;
+function CombinePath(const ADir, AName: String): String;
 begin
   Result := TFilePath.Combine(ADir, AName);
 end;
 
-function IsDigitByte(C: Char): Boolean; inline;
+function IsDigitByte(C: char): Boolean; inline;
 begin
   Result := (C >= '0') and (C <= '9');
 end;
 
-function NaturalCompare(const A, B: string): Integer;
+function NaturalCompare(const A, B: String): Integer;
 var
   IA, IB, SA, SB, LA, LB: Integer;
-  ChunkA, ChunkB, DA, DB: string;
+  ChunkA, ChunkB, DA, db: String;
 begin
   IA := 1;
   IB := 1;
@@ -150,14 +149,13 @@ begin
       SB := IB;
       while (IB <= LB) and IsDigitByte(B[IB]) do Inc(IB);
       DA := Copy(A, SA, IA - SA);
-      DB := Copy(B, SB, IB - SB);
+      db := Copy(B, SB, IB - SB);
       while (Length(DA) > 1) and (DA[1] = '0') do Delete(DA, 1, 1);
-      while (Length(DB) > 1) and (DB[1] = '0') do Delete(DB, 1, 1);
-      if Length(DA) <> Length(DB) then
-        Exit(Ord(Length(DA) > Length(DB)) * 2 - 1);
-      Result := CompareStr(DA, DB);
-      if Result <> 0 then
-        Exit(Ord(Result > 0) * 2 - 1);
+      while (Length(db) > 1) and (db[1] = '0') do Delete(db, 1, 1);
+      if Length(DA) <> Length(db) then
+        Exit(Ord(Length(DA) > Length(db)) * 2 - 1);
+      Result := CompareStr(DA, db);
+      if Result <> 0 then Exit(Ord(Result > 0) * 2 - 1);
     end
     else
     begin
@@ -168,23 +166,21 @@ begin
       ChunkA := Copy(A, SA, IA - SA);
       ChunkB := Copy(B, SB, IB - SB);
       Result := UTF8CompareText(ChunkA, ChunkB);
-      if Result <> 0 then
-        Exit(Ord(Result > 0) * 2 - 1);
+      if Result <> 0 then Exit(Ord(Result > 0) * 2 - 1);
     end;
   end;
   if (IA > LA) and (IB > LB) then
     Result := UTF8CompareStr(A, B)   // equal ignoring case: stable tie-break
-  else if IA > LA then
-    Result := -1
+  else if IA > LA then Result := -1
   else
     Result := 1;
 end;
 
-function IsAbsolutePath(const APath: string): Boolean;
+function IsAbsolutePath(const APath: String): Boolean;
 begin
   {$IFDEF WINDOWS}
-  Result := ((Length(APath) >= 3) and (APath[2] = ':') and (APath[3] in ['\', '/'])) or
-    ((APath <> '') and (APath[1] in ['\', '/']));
+  Result := ((Length(APath) >= 3) and (APath[2] = ':') and
+    (APath[3] in ['\', '/'])) or ((APath <> '') and (APath[1] in ['\', '/']));
   {$ELSE}
   Result := (APath <> '') and (APath[1] = '/');
   {$ENDIF}
@@ -193,7 +189,7 @@ end;
 {$IFDEF WINDOWS}
 { Length of the root part of a normalized Windows path: 3 for "C:\", the
   length of "\\server\share" for a UNC path, 1 for "\", else 0. }
-function RootLength(const P: string): Integer;
+function RootLength(const P: String): Integer;
 var
   I, Seps: Integer;
 begin
@@ -217,24 +213,21 @@ begin
     end;
     Result := Length(P);
   end
-  else if (P <> '') and (P[1] = '\') then
-    Result := 1;
+  else if (P <> '') and (P[1] = '\') then Result := 1;
 end;
 {$ENDIF}
 
-function NormalizeDir(const APath: string): string;
+function NormalizeDir(const APath: String): String;
 {$IFDEF WINDOWS}
 var
   R: Integer;
 begin
   Result := StringReplace(APath, '/', '\', [rfReplaceAll]);
-  if Result = '' then
-    Exit('\');
-  if (Length(Result) = 2) and (Result[2] = ':') then
-    Result := Result + '\';
+  if Result = '' then Exit('\');
+  if (Length(Result) = 2) and (Result[2] = ':') then Result := Result + '\';
   R := RootLength(Result);
-  while (Length(Result) > R) and (Length(Result) > 1) and (Result[Length(Result)] = '\') do
-    Delete(Result, Length(Result), 1);
+  while (Length(Result) > R) and (Length(Result) > 1) and
+    (Result[Length(Result)] = '\') do Delete(Result, Length(Result), 1);
   if (Length(Result) >= 2) and (Result[2] = ':') then
     Result[1] := UpCase(Result[1]);
 end;
@@ -248,10 +241,10 @@ begin
 end;
 {$ENDIF}
 
-function IsRootDir(const APath: string): Boolean;
+function IsRootDir(const APath: String): Boolean;
 {$IFDEF WINDOWS}
 var
-  P: string;
+  P: String;
 begin
   P := NormalizeDir(APath);
   Result := RootLength(P) >= Length(P);
@@ -262,7 +255,7 @@ begin
 end;
 {$ENDIF}
 
-function SamePath(const A, B: string): Boolean;
+function SamePath(const A, B: String): Boolean;
 begin
   {$IFDEF WINDOWS}
   Result := UTF8LowerCase(NormalizeDir(A)) = UTF8LowerCase(NormalizeDir(B));
@@ -271,20 +264,17 @@ begin
   {$ENDIF}
 end;
 
-function ParentDir(const APath: string): string;
+function ParentDir(const APath: String): String;
 var
-  P: string;
+  P: String;
   I: Integer;
 begin
   P := NormalizeDir(APath);
-  if IsRootDir(P) then
-    Exit(P);
+  if IsRootDir(P) then Exit(P);
   I := Length(P);
-  while (I > 0) and (P[I] <> PathDelim) do
-    Dec(I);
+  while (I > 0) and (P[I] <> PathDelim) do Dec(I);
   {$IFDEF WINDOWS}
-  if I <= RootLength(P) then
-    Result := Copy(P, 1, RootLength(P))
+  if I <= RootLength(P) then Result := Copy(P, 1, RootLength(P))
   else
     Result := Copy(P, 1, I - 1);
   if Result = '' then Result := P;
@@ -297,15 +287,15 @@ begin
 end;
 
 const
-  CompoundExts: array[0..7] of string =
-    ('.tar.gz', '.tar.xz', '.tar.bz2', '.tar.zst', '.tar.lz', '.tar.lzma',
-     '.tar.7z', '.tar.z');
+  CompoundExts: array[0..7] of String =
+    ('.tar.gz', '.tar.xz', '.tar.bz2', '.tar.zst', '.tar.lz',
+    '.tar.lzma', '.tar.7z', '.tar.z');
 
-procedure AtomicWriteText(const AFileName, AText: string);
+procedure AtomicWriteText(const AFileName, AText: String);
 var
-  Tmp: string;
+  Tmp: String;
   FD: THandle;
-  Data: RawByteString;
+  Data: rawbytestring;
   Written: LongInt;
 begin
   ForceDirectories(ExtractFileDir(AFileName));
@@ -329,35 +319,36 @@ begin
     raise EInOutError.CreateFmt('Cannot replace %s', [AFileName]);
 end;
 
-function BlendColorRGB(C1, C2: LongInt; AFraction: Double): LongInt;
+function BlendColorRGB(C1, C2: LongInt; AFraction: double): LongInt;
 var
   R, G, B: Integer;
 begin
   R := Round((C1 and $FF) * (1 - AFraction) + (C2 and $FF) * AFraction);
-  G := Round(((C1 shr 8) and $FF) * (1 - AFraction) + ((C2 shr 8) and $FF) * AFraction);
-  B := Round(((C1 shr 16) and $FF) * (1 - AFraction) + ((C2 shr 16) and $FF) * AFraction);
+  G := Round(((C1 shr 8) and $FF) * (1 - AFraction) +
+    ((C2 shr 8) and $FF) * AFraction);
+  B := Round(((C1 shr 16) and $FF) * (1 - AFraction) +
+    ((C2 shr 16) and $FF) * AFraction);
   Result := R or (G shl 8) or (B shl 16);
 end;
 
-function ExtOf(const AName: string): string;
+function ExtOf(const AName: String): String;
 var
-  B: string;
+  B: String;
 begin
   SplitExt(AName, B, Result);
   Result := UTF8LowerCase(Result);
 end;
 
-function FileSizeOf(const APath: string): Int64;
+function FileSizeOf(const APath: String): int64;
 var
   Info: TFileInfo;
 begin
-  if FileInfo(APath, Info) then
-    Result := Info.Size
+  if FileInfo(APath, Info) then Result := Info.Size
   else
     Result := -1;
 end;
 
-function IsRunnable(const ACandidate: string): Boolean;
+function IsRunnable(const ACandidate: String): Boolean;
 begin
   {$IFDEF WINDOWS}
   Result := FileExists(ACandidate) and not DirectoryExists(ACandidate);
@@ -366,12 +357,12 @@ begin
   {$ENDIF}
 end;
 
-function FindExe(const AName: string): string;
+function FindExe(const AName: String): String;
 var
   Dirs, Exts: TStringList;
   DirsOwner, ExtsOwner: specialize TOwned<TStringList>;
   I, J: Integer;
-  Candidate: string;
+  Candidate: String;
 begin
   Result := '';
   Exts := ExtsOwner.Own(TStringList.Create);
@@ -388,10 +379,11 @@ begin
     Exts.Insert(0, '.exe');
   end;
   {$ENDIF}
-  if (Pos(PathDelim, AName) > 0) {$IFDEF WINDOWS}or (Pos('/', AName) > 0){$ENDIF} then
+  if (Pos(PathDelim, AName) > 0) {$IFDEF WINDOWS} or
+    (Pos('/', AName) > 0){$ENDIF} then
   begin
-    for J := 0 to Exts.Count - 1 do
-      if IsRunnable(AName + Exts[J]) then Exit(AName + Exts[J]);
+    for J := 0 to Exts.Count - 1 do if IsRunnable(AName + Exts[J]) then
+        Exit(AName + Exts[J]);
     Exit;
   end;
   Dirs.Delimiter := PathSeparator;
@@ -406,34 +398,31 @@ begin
     for J := 0 to Exts.Count - 1 do
     begin
       Candidate := CombinePath(Trim(Dirs[I]), AName + Exts[J]);
-      if IsRunnable(Candidate) then
-        Exit(Candidate);
+      if IsRunnable(Candidate) then Exit(Candidate);
     end;
   end;
 end;
 
-function FormatCount(N: Int64): string;
+function FormatCount(N: int64): String;
 begin
   Result := Format('%.0n', [N * 1.0]);
 end;
 
-function PathDisplayName(const APath: string): string;
+function PathDisplayName(const APath: String): String;
 begin
   Result := ExtractFileName(ExcludeTrailingPathDelimiter(APath));
   if Result = '' then Result := APath;
 end;
 
-function FormatSize(ABytes: Int64): string;
+function FormatSize(ABytes: int64): String;
 const
-  Units: array[0..5] of string = ('bytes', 'kB', 'MB', 'GB', 'TB', 'PB');
+  Units: array[0..5] of String = ('bytes', 'kB', 'MB', 'GB', 'TB', 'PB');
 var
-  V: Double;
+  V: double;
   U: Integer;
 begin
-  if ABytes < 0 then
-    Exit('');
-  if ABytes < 1000 then
-    Exit(IntToStr(ABytes) + ' bytes');
+  if ABytes < 0 then Exit('');
+  if ABytes < 1000 then Exit(IntToStr(ABytes) + ' bytes');
   V := ABytes;
   U := 0;
   while (V >= 1000) and (U < High(Units)) do
@@ -441,47 +430,46 @@ begin
     V := V / 1000;
     Inc(U);
   end;
-  if V >= 100 then
-    Result := Format('%.0f %s', [V, Units[U]])
+  if V >= 100 then Result := Format('%.0f %s', [V, Units[U]])
   else
     Result := Format('%.1f %s', [V, Units[U]]);
 end;
 
 {$IFDEF WINDOWS}
-function DirectoryExists(const APath: string): Boolean;
+function DirectoryExists(const APath: String): Boolean;
 var
   Info: TFileInfo;
 begin
   Result := (APath <> '') and uPlatform.FileInfo(APath, Info) and Info.IsDir;
 end;
 
-function FileExists(const APath: string): Boolean;
+function FileExists(const APath: String): Boolean;
 var
   Info: TFileInfo;
 begin
-  Result := (APath <> '') and uPlatform.FileInfo(APath, Info) and not Info.IsDir;
+  Result := (APath <> '') and uPlatform.FileInfo(APath, Info) and
+    not Info.IsDir;
 end;
 {$ENDIF}
 
-function FreeSpaceInfo(const APath: string; out AFree, ATotal: Int64): Boolean;
+function FreeSpaceInfo(const APath: String; out AFree, ATotal: int64): Boolean;
 begin
   Result := DiskSpace(APath, AFree, ATotal);
 end;
 
-function HomeDir: string;
+function HomeDir: String;
 begin
   {$IFDEF WINDOWS}
   Result := GetEnvironmentVariable('USERPROFILE');
   {$ELSE}
   Result := GetEnvironmentVariable('HOME');
   {$ENDIF}
-  if Result = '' then
-    Result := GetUserDir;
+  if Result = '' then Result := GetUserDir;
   Result := NormalizeDir(Result);
 end;
 
-procedure LaunchDetached(const AExe: string; const AArgs: array of string;
-  const ADir: string);
+procedure LaunchDetached(const AExe: String; const AArgs: array of String;
+  const ADir: String);
 var
   P: TProcess;
   POwner: specialize TOwned<TProcess>;
@@ -492,10 +480,8 @@ begin
   // Windows processes never become zombies: start it and let go.
   P.Executable := AExe;
   if FindExe(AExe) <> '' then P.Executable := FindExe(AExe);
-  for I := Low(AArgs) to High(AArgs) do
-    P.Parameters.Add(AArgs[I]);
-  if ADir <> '' then
-    P.CurrentDirectory := ADir;
+  for I := Low(AArgs) to High(AArgs) do P.Parameters.Add(AArgs[I]);
+  if ADir <> '' then P.CurrentDirectory := ADir;
   P.Options := [];
   P.ShowWindow := swoShowNormal;
   {$ELSE}
@@ -514,12 +500,12 @@ begin
   P.Execute;
 end;
 
-procedure LaunchShell(const ACommand, ADir: string);
+procedure LaunchShell(const ACommand, ADir: String);
 {$IFDEF WINDOWS}
 var
   P: TProcess;
   POwner: specialize TOwned<TProcess>;
-  Shell: string;
+  Shell: String;
 begin
   // cmd /S /C "…" strips exactly the outer quotes, so the command keeps its
   // own quoting.  No console of its own: a program that wants one (a
@@ -532,8 +518,7 @@ begin
   P.Parameters.Add('/S');
   P.Parameters.Add('/C');
   P.Parameters.Add('"' + ACommand + '"');
-  if ADir <> '' then
-    P.CurrentDirectory := ADir;
+  if ADir <> '' then P.CurrentDirectory := ADir;
   P.Options := [poNoConsole];
   P.Execute;
 end;
@@ -543,9 +528,9 @@ begin
 end;
 {$ENDIF}
 
-function PathIsUnder(const APath, ARoot: string): Boolean;
+function PathIsUnder(const APath, ARoot: String): Boolean;
 var
-  R, P: string;
+  R, P: String;
 begin
   R := NormalizeDir(ARoot);
   P := APath;
@@ -561,16 +546,16 @@ begin
   Result := (P = R) or (Copy(P, 1, Length(R) + 1) = R + PathDelim);
 end;
 
-function RunCapture(const AExe: string; const AArgs: array of string;
-  out AOutput: string; AMergeErr: Boolean; const ADir: string): Integer;
+function RunCapture(const AExe: String; const AArgs: array of String;
+  out AOutput: String; AMergeErr: Boolean; const ADir: String): Integer;
 var
   P: TProcess;
   POwner: specialize TOwned<TProcess>;
-  Buf: array[0..65535] of Byte;
+  Buf: array[0..65535] of byte;
   N: LongInt;
   OutS: TMemoryStream;
   OutSOwner: specialize TOwned<TMemoryStream>;
-  S: RawByteString;
+  S: rawbytestring;
   I: Integer;
 begin
   AOutput := '';
@@ -578,18 +563,15 @@ begin
   P := POwner.Own(TProcess.Create(nil));
   OutS := OutSOwner.Own(TMemoryStream.Create);
   P.Executable := AExe;
-  for I := Low(AArgs) to High(AArgs) do
-    P.Parameters.Add(AArgs[I]);
-  if ADir <> '' then
-    P.CurrentDirectory := ADir;
+  for I := Low(AArgs) to High(AArgs) do P.Parameters.Add(AArgs[I]);
+  if ADir <> '' then P.CurrentDirectory := ADir;
   {$IFDEF WINDOWS}
   if FindExe(AExe) <> '' then P.Executable := FindExe(AExe);
   P.Options := [poUsePipes, poNoConsole];
   {$ELSE}
   P.Options := [poUsePipes];
   {$ENDIF}
-  if AMergeErr then
-    P.Options := P.Options + [poStderrToOutPut];
+  if AMergeErr then P.Options := P.Options + [poStderrToOutPut];
   try
     P.Execute;
   except
@@ -605,8 +587,7 @@ begin
     end
     else if not AMergeErr and (P.Stderr.NumBytesAvailable > 0) then
       P.Stderr.Read(Buf, SizeOf(Buf))
-    else if P.Running then
-      Sleep(5);
+    else if P.Running then Sleep(5);
   until (N = 0) and not P.Running;
   repeat
     N := P.Output.Read(Buf, SizeOf(Buf));
@@ -615,13 +596,12 @@ begin
   P.WaitOnExit;
   Result := P.ExitStatus;
   SetLength(S, OutS.Size);
-  if OutS.Size > 0 then
-    Move(OutS.Memory^, S[1], OutS.Size);
+  if OutS.Size > 0 then Move(OutS.Memory^, S[1], OutS.Size);
   SetCodePage(S, CP_UTF8, False);
   AOutput := S;
 end;
 
-function ShellQuote(const S: string): string;
+function ShellQuote(const S: String): String;
 begin
   {$IFDEF WINDOWS}
   // cmd.exe: a Windows path cannot hold a double quote.
@@ -631,15 +611,16 @@ begin
   {$ENDIF}
 end;
 
-procedure SplitExt(const AName: string; out ABase, AExt: string);
+procedure SplitExt(const AName: String; out ABase, AExt: String);
 var
-  Lower: string;
+  Lower: String;
   I, P: Integer;
 begin
   Lower := UTF8LowerCase(AName);
   for I := Low(CompoundExts) to High(CompoundExts) do
     if (Length(Lower) > Length(CompoundExts[I])) and
-       (Copy(Lower, Length(Lower) - Length(CompoundExts[I]) + 1, MaxInt) = CompoundExts[I]) then
+      (Copy(Lower, Length(Lower) - Length(CompoundExts[I]) + 1, MaxInt) =
+      CompoundExts[I]) then
     begin
       P := Length(AName) - Length(CompoundExts[I]) + 1;
       ABase := Copy(AName, 1, P - 1);
@@ -647,8 +628,7 @@ begin
       Exit;
     end;
   P := Length(AName);
-  while (P > 0) and (AName[P] <> '.') do
-    Dec(P);
+  while (P > 0) and (AName[P] <> '.') do Dec(P);
   if (P <= 1) or (P = Length(AName)) then
   begin
     ABase := AName;
@@ -661,17 +641,17 @@ begin
   end;
 end;
 
-function StatDev(const APath: string): QWord;
+function StatDev(const APath: String): QWord;
 begin
   Result := VolumeKey(APath);
 end;
 
-function MakePair(const A, B: string): string;
+function MakePair(const A, B: String): String;
 begin
   Result := A + PairSep + B;
 end;
 
-function PairFirst(const S: string): string;
+function PairFirst(const S: String): String;
 var
   P: Integer;
 begin
@@ -680,7 +660,7 @@ begin
   Result := Copy(S, 1, P - 1);
 end;
 
-function PairSecond(const S: string): string;
+function PairSecond(const S: String): String;
 var
   P: Integer;
 begin
@@ -689,19 +669,18 @@ begin
   Result := Copy(S, P + 1, MaxInt);
 end;
 
-function UniqueName(const ADir, AName: string): string;
+function UniqueName(const ADir, AName: String): String;
 var
-  Base, Ext, Candidate: string;
+  Base, Ext, Candidate: String;
   N: Integer;
 begin
   Candidate := CombinePath(ADir, AName);
-  if not PathExistsL(Candidate) then
-    Exit(Candidate);
+  if not PathExistsL(Candidate) then Exit(Candidate);
   SplitExt(AName, Base, Ext);
   N := 2;
   repeat
-    if Ext <> '' then
-      Candidate := CombinePath(ADir, Format('%s (%d).%s', [Base, N, Ext]))
+    if Ext <> '' then Candidate :=
+        CombinePath(ADir, Format('%s (%d).%s', [Base, N, Ext]))
     else
       Candidate := CombinePath(ADir, Format('%s (%d)', [Base, N]));
     Inc(N);
@@ -709,10 +688,10 @@ begin
   Result := Candidate;
 end;
 
-function URIDecode(const S: string): string;
+function URIDecode(const S: String): String;
 var
   I, V: Integer;
-  Buf: RawByteString;
+  Buf: rawbytestring;
   N: Integer;
 begin
   SetLength(Buf, Length(S));
@@ -721,7 +700,7 @@ begin
   while I <= Length(S) do
   begin
     if (S[I] = '%') and (I + 2 <= Length(S)) and
-       TryStrToInt('$' + Copy(S, I + 1, 2), V) then
+      TryStrToInt('$' + Copy(S, I + 1, 2), V) then
     begin
       Inc(N);
       Buf[N] := Chr(V);
@@ -739,38 +718,36 @@ begin
   Result := Buf;
 end;
 
-function URIEncodePath(const APath: string): string;
+function URIEncodePath(const APath: String): String;
 const
   Safe = ['A'..'Z', 'a'..'z', '0'..'9', '-', '_', '.', '~', '/'];
 var
   SB: TStringBuilder;
   SBOwner: specialize TOwned<TStringBuilder>;
   I: Integer;
-  P: string;
+  P: String;
 begin
   P := APath;
   {$IFDEF WINDOWS}
   // file:///C:/dir for a drive path, file://server/share for a UNC one.
   P := StringReplace(P, '\', '/', [rfReplaceAll]);
-  if Copy(P, 1, 2) = '//' then
-    Delete(P, 1, 2)
+  if Copy(P, 1, 2) = '//' then Delete(P, 1, 2)
   else
     P := '/' + P;
   {$ENDIF}
   SB := SBOwner.Own(TStringBuilder.Create(Length(P) + 16));
   SB.Append('file://');
   for I := 1 to Length(P) do
-    if (P[I] in Safe) {$IFDEF WINDOWS}or ((I = 3) and (P[I] = ':')){$ENDIF} then
+    if (P[I] in Safe) {$IFDEF WINDOWS} or ((I = 3) and (P[I] = ':')){$ENDIF} then
       SB.Append(P[I])
     else
       SB.Append('%' + IntToHex(Ord(P[I]), 2));
   Result := SB.ToString;
 end;
 
-function URIToPath(const AURI: string): string;
+function URIToPath(const AURI: String): String;
 begin
-  if Copy(AURI, 1, 7) <> 'file://' then
-    Exit('');
+  if Copy(AURI, 1, 7) <> 'file://' then Exit('');
   Result := URIDecode(Copy(AURI, 8, MaxInt));
   {$IFDEF WINDOWS}
   if (Length(Result) >= 3) and (Result[1] = '/') and (Result[3] = ':') then
@@ -781,7 +758,7 @@ begin
   {$ENDIF}
 end;
 
-function XdgUserDir(const AKey: string): string;
+function XdgUserDir(const AKey: String): String;
 var
   SL: TStringList;
   SLOwner: specialize TOwned<TStringList>;
@@ -795,7 +772,7 @@ var
   SL: TStringList;
   SLOwner: specialize TOwned<TStringList>;
   I, Eq: Integer;
-  Line, Key, Val, FileName: string;
+  Line, Key, Val, FileName: String;
 begin
   Result := TStringList.Create;
   {$IFDEF WINDOWS}
@@ -803,26 +780,22 @@ begin
   Exit;
   {$ENDIF}
   FileName := CombinePath(CombinePath(HomeDir, '.config'), 'user-dirs.dirs');
-  if not FileExists(FileName) then
-    Exit;
+  if not FileExists(FileName) then Exit;
   SL := SLOwner.Own(TStringList.Create);
   SL.LoadFromFile(FileName);
   for I := 0 to SL.Count - 1 do
   begin
     Line := Trim(SL[I]);
-    if (Line = '') or (Line[1] = '#') then
-      Continue;
+    if (Line = '') or (Line[1] = '#') then Continue;
     Eq := Pos('=', Line);
-    if (Eq = 0) or (Copy(Line, 1, 4) <> 'XDG_') then
-      Continue;
+    if (Eq = 0) or (Copy(Line, 1, 4) <> 'XDG_') then Continue;
     Key := Copy(Line, 5, Eq - 5);
     if Copy(Key, Length(Key) - 3, 4) = '_DIR' then
       Key := Copy(Key, 1, Length(Key) - 4);
     Val := Trim(Copy(Line, Eq + 1, MaxInt));
     if (Length(Val) >= 2) and (Val[1] = '"') and (Val[Length(Val)] = '"') then
       Val := Copy(Val, 2, Length(Val) - 2);
-    if Copy(Val, 1, 5) = '$HOME' then
-      Val := HomeDir + Copy(Val, 6, MaxInt);
+    if Copy(Val, 1, 5) = '$HOME' then Val := HomeDir + Copy(Val, 6, MaxInt);
     Val := NormalizeDir(Val);
     if Val <> HomeDir then   // an entry pointing at ~ means "not set"
       Result.Values[Key] := Val;

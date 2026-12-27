@@ -20,12 +20,14 @@ unit uFontDialog;
 interface
 
 uses
-  Classes, SysUtils, Math, Forms, Controls, StdCtrls, ExtCtrls, Graphics, LCLType, uOwned;
+  Classes, SysUtils, Math, Forms, Controls, StdCtrls, ExtCtrls,
+  Graphics, LCLType, uOwned;
 
 { AName and ASize hold the current choice and receive the new one; '' and 0
   mean the system's font.  ADefaultSize is the system's size, shown when
   ASize is 0.  True on OK. }
-function AskFont(var AName: string; var ASize: Integer; ADefaultSize: Integer): Boolean;
+function AskFont(var AName: String; var ASize: Integer;
+  ADefaultSize: Integer): Boolean;
 
 { The installed font families, sorted, without duplicates and without the
   vertical "@" variants some systems list. }
@@ -54,8 +56,8 @@ type
     FSize: TComboBox;
     FUpdating: Boolean;
     procedure DefaultClick(Sender: TObject);
-    procedure DrawFontItem(Control: TWinControl; Index: Integer; ARect: TRect;
-      State: TOwnerDrawState);
+    procedure DrawFontItem(Control: TWinControl; Index: Integer;
+      ARect: TRect; State: TOwnerDrawState);
     procedure FamilyTyped(Sender: TObject);
     procedure FormShown(Sender: TObject);
     procedure ListClicked(Sender: TObject);
@@ -63,7 +65,7 @@ type
     procedure UpdatePreview;
   public
     IsDefault: Boolean;
-    constructor Make(const AName: string; ASize, ADefaultSize: Integer);
+    constructor Make(const AName: String; ASize, ADefaultSize: Integer);
     function ChosenSize: Integer;
     property FamilyText: TEdit read FFamilyEdit;
   end;
@@ -71,7 +73,7 @@ type
 procedure CollectFontFamilies(AList: TStringList);
 var
   I: Integer;
-  Name: string;
+  Name: String;
 begin
   AList.CaseSensitive := False;
   AList.Sorted := True;
@@ -79,12 +81,11 @@ begin
   for I := 0 to Screen.Fonts.Count - 1 do
   begin
     Name := Trim(Screen.Fonts[I]);
-    if (Name <> '') and (Name[1] <> '@') then
-      AList.Add(Name);
+    if (Name <> '') and (Name[1] <> '@') then AList.Add(Name);
   end;
 end;
 
-constructor TFontForm.Make(const AName: string; ASize, ADefaultSize: Integer);
+constructor TFontForm.Make(const AName: String; ASize, ADefaultSize: Integer);
 var
   Em, W, Y, RowH, BtnW, BtnH, ListH: Integer;
   Lbl, SizeLbl: TLabel;
@@ -100,8 +101,7 @@ begin
   Caption := 'Font';
   BorderStyle := bsSizeable;
   BorderIcons := [biSystemMenu];
-  if Application.MainForm <> nil then
-    Position := poMainFormCenter
+  if Application.MainForm <> nil then Position := poMainFormCenter
   else
     Position := poScreenCenter;
   Em := DialogEm(Self);
@@ -144,11 +144,9 @@ begin
   FSize.Style := csDropDown;
   FSize.AutoComplete := True;
   FSize.DropDownCount := 17;
-  for I := Low(Points) to High(Points) do
-    FSize.Items.Add(IntToStr(Points[I]));
+  for I := Low(Points) to High(Points) do FSize.Items.Add(IntToStr(Points[I]));
   FSize.SetBounds(Em, Y + Em + Em div 2, Em * 7, RowH);
-  if ASize > 0 then
-    FSize.Text := IntToStr(ASize)
+  if ASize > 0 then FSize.Text := IntToStr(ASize)
   else
     FSize.Text := IntToStr(ADefaultSize);
   FSize.OnChange := @SizeChanged;
@@ -205,8 +203,7 @@ end;
 function TFontForm.ChosenSize: Integer;
 begin
   Result := StrToIntDef(Trim(FSize.Text), 0);
-  if Result <> 0 then
-    Result := EnsureRange(Result, MinSize, MaxSize);
+  if Result <> 0 then Result := EnsureRange(Result, MinSize, MaxSize);
 end;
 
 procedure TFontForm.DefaultClick(Sender: TObject);
@@ -215,11 +212,11 @@ begin
   ModalResult := mrOk;
 end;
 
-procedure TFontForm.DrawFontItem(Control: TWinControl; Index: Integer; ARect: TRect;
-  State: TOwnerDrawState);
+procedure TFontForm.DrawFontItem(Control: TWinControl;
+  Index: Integer; ARect: TRect; State: TOwnerDrawState);
 var
   C: TCanvas;
-  FontName: string;
+  FontName: String;
 begin
   C := FList.Canvas;
   if odSelected in State then
@@ -237,7 +234,8 @@ begin
   C.Font.Name := FontName;
   C.Font.Size := ListPt;
   C.Brush.Style := bsClear;
-  C.TextOut(ARect.Left + 6, ARect.Top + (ARect.Bottom - ARect.Top - C.TextHeight('Ag')) div 2,
+  C.TextOut(ARect.Left + 6, ARect.Top +
+    (ARect.Bottom - ARect.Top - C.TextHeight('Ag')) div 2,
     FontName);
 end;
 
@@ -245,15 +243,13 @@ end;
 procedure TFontForm.FamilyTyped(Sender: TObject);
 var
   I, Found: Integer;
-  Typed: string;
+  Typed: String;
 begin
-  if FUpdating then
-    Exit;
+  if FUpdating then Exit;
   IsDefault := False;
   Typed := LowerCase(Trim(FFamilyEdit.Text));
   Found := -1;
-  if Typed <> '' then
-    for I := 0 to FList.Items.Count - 1 do
+  if Typed <> '' then for I := 0 to FList.Items.Count - 1 do
       if Pos(Typed, LowerCase(FList.Items[I])) = 1 then
       begin
         Found := I;
@@ -262,8 +258,7 @@ begin
   FUpdating := True;
   try
     FList.ItemIndex := Found;
-    if Found >= 0 then
-      FList.TopIndex := Found;
+    if Found >= 0 then FList.TopIndex := Found;
   finally
     FUpdating := False;
   end;
@@ -279,8 +274,7 @@ end;
 { Clicking: the name goes into the box. }
 procedure TFontForm.ListClicked(Sender: TObject);
 begin
-  if FUpdating or (FList.ItemIndex < 0) then
-    Exit;
+  if FUpdating or (FList.ItemIndex < 0) then Exit;
   IsDefault := False;
   FUpdating := True;
   try
@@ -298,21 +292,20 @@ end;
 
 procedure TFontForm.UpdatePreview;
 var
-  FontName: string;
+  FontName: String;
   Pt: Integer;
 begin
   FontName := Trim(FFamilyEdit.Text);
-  if FontName <> '' then
-    FPreview.Font.Name := FontName
+  if FontName <> '' then FPreview.Font.Name := FontName
   else
     FPreview.Font.Name := 'default';
   Pt := ChosenSize;
-  if Pt = 0 then
-    Pt := FDefaultSize;
+  if Pt = 0 then Pt := FDefaultSize;
   FPreview.Font.Size := EnsureRange(Pt, MinSize, 28);   { must fit its box }
 end;
 
-function AskFont(var AName: string; var ASize: Integer; ADefaultSize: Integer): Boolean;
+function AskFont(var AName: String; var ASize: Integer;
+  ADefaultSize: Integer): Boolean;
 var
   F: TFontForm;
   FormOwner: specialize TOwned<TFontForm>;
@@ -320,8 +313,7 @@ var
 begin
   Result := False;
   F := FormOwner.Own(TFontForm.Make(AName, ASize, ADefaultSize));
-  if F.ShowModal <> mrOk then
-    Exit;
+  if F.ShowModal <> mrOk then Exit;
   if F.IsDefault then
   begin
     AName := '';
@@ -332,8 +324,7 @@ begin
     AName := Trim(F.FamilyText.Text);
     NewSize := F.ChosenSize;
     { The system's own size is kept as "default", so it follows the system. }
-    if NewSize = ADefaultSize then
-      NewSize := 0;
+    if NewSize = ADefaultSize then NewSize := 0;
     ASize := NewSize;
   end;
   Result := True;

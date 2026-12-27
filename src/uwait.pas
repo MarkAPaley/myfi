@@ -36,8 +36,7 @@ procedure EndWait;
 begin
   if Depth = 0 then Exit;
   Dec(Depth);
-  if Depth = 0 then
-    Screen.Cursor := Saved;
+  if Depth = 0 then Screen.Cursor := Saved;
 end;
 
 procedure Flush;

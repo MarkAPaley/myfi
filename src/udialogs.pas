@@ -9,84 +9,89 @@ unit uDialogs;
 interface
 
 uses
-  Classes, SysUtils, Math, Forms, Controls, StdCtrls, ExtCtrls, Graphics, LCLType,
+  Classes, SysUtils, Math, Forms, Controls, StdCtrls, ExtCtrls,
+  Graphics, LCLType,
   Buttons, Dialogs, ComCtrls, LazUTF8, uOwned, uUtils, uJobs, uArchive;
 
-function RenameDialog(const AOldName: string; out ANewName: string): Boolean;
+function RenameDialog(const AOldName: String; out ANewName: String): Boolean;
 { A wide single-line prompt (LCL's InputQuery is too narrow for paths). }
-function TextDialog(const ATitle, APrompt: string; var AValue: string;
+function TextDialog(const ATitle, APrompt: String; var AValue: String;
   AMask: Boolean = False): Boolean;
-function ConflictDialog(const ADest: string; out AApplyAll: Boolean): TConflictChoice;
+function ConflictDialog(const ADest: String;
+  out AApplyAll: Boolean): TConflictChoice;
 
 { Copy or Move to a folder: the destination (ADest, editable), whether to
   verify the copies (AVerify comes in as the setting, for this job only),
   and what to do when a name already exists: AAsk, or else AChoice for
   every one. A move within one drive is a rename and copies nothing, so
   there the verify box is greyed. }
-function CopyDialog(const ATitle, APrompt: string; ASources: TStrings; AMove: Boolean;
-  var ADest: string; var AVerify: Boolean; out AAsk: Boolean;
-  out AChoice: TConflictChoice): Boolean;
+function CopyDialog(const ATitle, APrompt: String; ASources: TStrings;
+  AMove: Boolean; var ADest: String; var AVerify: Boolean;
+  out AAsk: Boolean; out AChoice: TConflictChoice): Boolean;
 function CompressDialog(var AOpts: TCompressOptions): Boolean;
-function ConfirmListDialog(const ATitle, AIntro: string; AItems: TStrings;
-  const AOkCaption: string): Boolean;
+function ConfirmListDialog(const ATitle, AIntro: String;
+  AItems: TStrings; const AOkCaption: String): Boolean;
 
 { A resizable two-column list, one row per "key<Tab>meaning" line, with a
   Close button: the keyboard shortcuts. AFilter puts a box above the list
   that keeps only the rows containing what is typed (either column, any
   case). }
-procedure PairsDialog(const ATitle: string; APairs: TStrings;
-  const AKeyTitle, AValueTitle: string; AFilter: Boolean = False);
+procedure PairsDialog(const ATitle: String; APairs: TStrings;
+  const AKeyTitle, AValueTitle: String; AFilter: Boolean = False);
 
 { The outcome of a checksum verify: a summary line beside one large mark,
   then one row per file with a green tick or a red cross. Each item's object
   is 0 for a match and otherwise a problem; AStatus[n] is the word for kind n. }
-procedure VerifyResultsDialog(const ATitle, ASummary: string; AItems: TStrings;
-  const AStatus: array of string);
+procedure VerifyResultsDialog(const ATitle, ASummary: String;
+  AItems: TStrings; const AStatus: array of String);
 
 function DialogEm(AForm: TForm): Integer;
 
 { A dialog button with the usual icon for its result (a tick for OK, a cross
   for Cancel …); results without a usual icon get none. }
-function MakeButton(AParent: TWinControl; const ACaption: string; AResult: TModalResult): TBitBtn;
+function MakeButton(AParent: TWinControl; const ACaption: String;
+  AResult: TModalResult): TBitBtn;
 
 { Button sizes measured from the button itself (text, icon and the theme's
   padding), never less than AMinW wide or two text lines tall. }
 function ButtonWidth(B: TControl; AMinW: Integer): Integer;
-function ButtonHeight(const AButtons: array of TControl; AEm: Integer): Integer;
+function ButtonHeight(const AButtons: array of TControl;
+  AEm: Integer): Integer;
 
 { Lays out a row of buttons, given left to right, ending at ARight, all as
   tall as the tallest needs; returns the row's height. AMinW is each
   button's least width. ALeft returns where the row starts. }
-function PlaceButtonsRight(const AButtons: array of TControl; ARight, ATop,
-  AMinW, AEm: Integer; out ALeft: Integer): Integer; overload;
-function PlaceButtonsRight(const AButtons: array of TControl; ARight, ATop,
-  AMinW, AEm: Integer): Integer; overload;
+function PlaceButtonsRight(const AButtons: array of TControl;
+  ARight, ATop, AMinW, AEm: Integer; out ALeft: Integer): Integer; overload;
+function PlaceButtonsRight(const AButtons: array of TControl;
+  ARight, ATop, AMinW, AEm: Integer): Integer; overload;
 
 { Puts one button at (X, Y), measured: at least AMinW wide. }
 procedure SizeButton(B: TControl; X, Y, AMinW, AEm: Integer);
 
 { Width a row of these buttons needs, gaps of one Em between them. }
-function ButtonsRowWidth(const AButtons: array of TControl; AMinW, AEm: Integer): Integer;
+function ButtonsRowWidth(const AButtons: array of TControl;
+  AMinW, AEm: Integer): Integer;
 
 { MessageDlg with icons on its buttons. GTK2 draws LCL's MessageDlg natively,
   with text-only buttons; this uses LCL's own dialog, whose buttons carry the
   Yes / No / OK / Cancel icons. Units that list uDialogs after Dialogs get
   these instead of Dialogs' versions. }
-function MessageDlg(const AMsg: string; ADlgType: TMsgDlgType;
-  AButtons: TMsgDlgButtons; AHelpCtx: Longint): TModalResult; overload;
-function MessageDlg(const ACaption, AMsg: string; ADlgType: TMsgDlgType;
-  AButtons: TMsgDlgButtons; AHelpCtx: Longint): TModalResult; overload;
+function MessageDlg(const AMsg: String; ADlgType: TMsgDlgType;
+  AButtons: TMsgDlgButtons; AHelpCtx: LongInt): TModalResult; overload;
+function MessageDlg(const ACaption, AMsg: String; ADlgType: TMsgDlgType;
+  AButtons: TMsgDlgButtons; AHelpCtx: LongInt): TModalResult; overload;
 
 implementation
 
-function MessageDlg(const AMsg: string; ADlgType: TMsgDlgType;
-  AButtons: TMsgDlgButtons; AHelpCtx: Longint): TModalResult;
+function MessageDlg(const AMsg: String; ADlgType: TMsgDlgType;
+  AButtons: TMsgDlgButtons; AHelpCtx: LongInt): TModalResult;
 begin
   Result := MessageDlg('', AMsg, ADlgType, AButtons, AHelpCtx);
 end;
 
-function MessageDlg(const ACaption, AMsg: string; ADlgType: TMsgDlgType;
-  AButtons: TMsgDlgButtons; AHelpCtx: Longint): TModalResult;
+function MessageDlg(const ACaption, AMsg: String; ADlgType: TMsgDlgType;
+  AButtons: TMsgDlgButtons; AHelpCtx: LongInt): TModalResult;
 var
   F: TForm;
   FormOwner: specialize TOwned<TForm>;
@@ -100,7 +105,8 @@ end;
 var
   GIconEm: Integer = 0;   // text height the button icons are sized for
 
-function ButtonHeight(const AButtons: array of TControl; AEm: Integer): Integer;
+function ButtonHeight(const AButtons: array of TControl;
+  AEm: Integer): Integer;
 var
   I, W, H: Integer;
 begin
@@ -116,7 +122,8 @@ begin
   end;
 end;
 
-function ButtonsRowWidth(const AButtons: array of TControl; AMinW, AEm: Integer): Integer;
+function ButtonsRowWidth(const AButtons: array of TControl;
+  AMinW, AEm: Integer): Integer;
 var
   I: Integer;
 begin
@@ -147,13 +154,14 @@ begin
   GIconEm := Result;
 end;
 
-function MakeButton(AParent: TWinControl; const ACaption: string; AResult: TModalResult): TBitBtn;
+function MakeButton(AParent: TWinControl; const ACaption: String;
+  AResult: TModalResult): TBitBtn;
 begin
   Result := TBitBtn.Create(AParent);
   Result.Parent := AParent;
   // Kind brings the icon (and its own caption and result, replaced below).
   case AResult of
-    mrOK: Result.Kind := bkOK;
+    mrOk: Result.Kind := bkOK;
     mrCancel: Result.Kind := bkCancel;
     mrYes: Result.Kind := bkYes;
     mrNo: Result.Kind := bkNo;
@@ -169,8 +177,8 @@ begin
   Result.Cancel := False;
 end;
 
-function PlaceButtonsRight(const AButtons: array of TControl; ARight, ATop,
-  AMinW, AEm: Integer; out ALeft: Integer): Integer;
+function PlaceButtonsRight(const AButtons: array of TControl;
+  ARight, ATop, AMinW, AEm: Integer; out ALeft: Integer): Integer;
 var
   I, X, BW: Integer;
 begin
@@ -185,8 +193,8 @@ begin
   ALeft := X + AEm;
 end;
 
-function PlaceButtonsRight(const AButtons: array of TControl; ARight, ATop,
-  AMinW, AEm: Integer): Integer;
+function PlaceButtonsRight(const AButtons: array of TControl;
+  ARight, ATop, AMinW, AEm: Integer): Integer;
 var
   L: Integer;
 begin
@@ -204,12 +212,13 @@ end;
   included. }
 function SizedButtonGlyph(Kind: TBitBtnKind; var Handled: Boolean): TBitmap;
 const
-  Names: array[TBitBtnKind] of string = ('', 'btn_ok', 'btn_cancel', 'btn_help',
-    'btn_yes', 'btn_no', 'btn_close', 'btn_abort', 'btn_retry', 'btn_ignore',
-    'btn_all', 'btn_no', 'btn_yes');
+  Names: array[TBitBtnKind] of String =
+    ('', 'btn_ok', 'btn_cancel', 'btn_help', 'btn_yes', 'btn_no',
+    'btn_close', 'btn_abort', 'btn_retry', 'btn_ignore', 'btn_all',
+    'btn_no', 'btn_yes');
 var
   Em: Integer;
-  Name: string;
+  Name: String;
   Png: TPortableNetworkGraphic;
   PngOwner: specialize TOwned<TPortableNetworkGraphic>;
 begin
@@ -244,7 +253,7 @@ type
     BaseLen: Integer;
     Edit: TEdit;
     procedure ApplySelection(Data: PtrInt);
-    procedure EditKeyDown(Sender: TObject; var Key: Word; Shift: TShiftState);
+    procedure EditKeyDown(Sender: TObject; var Key: word; Shift: TShiftState);
     procedure FormShowEvent(Sender: TObject);
   end;
 
@@ -255,13 +264,13 @@ begin
   Edit.SelLength := BaseLen;
 end;
 
-procedure TRenameForm.EditKeyDown(Sender: TObject; var Key: Word; Shift: TShiftState);
+procedure TRenameForm.EditKeyDown(Sender: TObject; var Key: word;
+  Shift: TShiftState);
 begin
   if (Key = VK_F2) and AllowToggle then
   begin
     // Second F2 selects the whole name, a third goes back to the base.
-    if Edit.SelLength = BaseLen then
-      Edit.SelectAll
+    if Edit.SelLength = BaseLen then Edit.SelectAll
     else
     begin
       Edit.SelStart := 0;
@@ -289,7 +298,7 @@ var
   FormatBox, LevelBox: TComboBox;
   OK, Cancel: TBitBtn;
 
-  procedure AddLabel(const S: string);
+  procedure AddLabel(const S: String);
   var
     L: TLabel;
   begin
@@ -353,27 +362,29 @@ begin
   SplitEdit.SetBounds(Em + LW, Y, 16 * Em, RowH);
   Inc(Y, RowH + Em);
 
-  OK := MakeButton(F, 'Compress', mrOK);
+  OK := MakeButton(F, 'Compress', mrOk);
   OK.Default := True;
   Cancel := MakeButton(F, 'Cancel', mrCancel);
   Cancel.Cancel := True;
   F.ClientWidth := W;
-  F.ClientHeight := Y + PlaceButtonsRight([OK, Cancel], W - Em, Y, 7 * Em, Em) + Em;
+  F.ClientHeight := Y + PlaceButtonsRight([OK, Cancel], W - Em,
+    Y, 7 * Em, Em) + Em;
 
-  Result := F.ShowModal = mrOK;
+  Result := F.ShowModal = mrOk;
   if Result then
   begin
     AOpts.Format := FormatBox.Text;
     AOpts.ArchiveName := Trim(NameEdit.Text);
     // keep the name's extension in step with the chosen format
     if LowerCase(ExtractFileExt(AOpts.ArchiveName)) <> '.' + AOpts.Format then
-      AOpts.ArchiveName := ChangeFileExt(AOpts.ArchiveName, '') + '.' + AOpts.Format;
+      AOpts.ArchiveName := ChangeFileExt(AOpts.ArchiveName, '') +
+        '.' + AOpts.Format;
     case LevelBox.ItemIndex of
       0: AOpts.Level := 0;
       1: AOpts.Level := 1;
       3: AOpts.Level := 9;
-    else
-      AOpts.Level := 5;
+      else
+        AOpts.Level := 5;
     end;
     AOpts.Password := PassEdit.Text;
     AOpts.SplitSize := LowerCase(Trim(SplitEdit.Text));
@@ -383,8 +394,8 @@ end;
 
 { ---------- confirm with preview ---------- }
 
-function ConfirmListDialog(const ATitle, AIntro: string; AItems: TStrings;
-  const AOkCaption: string): Boolean;
+function ConfirmListDialog(const ATitle, AIntro: String;
+  AItems: TStrings; const AOkCaption: String): Boolean;
 var
   F: TForm;
   FormOwner: specialize TOwned<TForm>;
@@ -412,13 +423,14 @@ begin
   Memo.ScrollBars := ssAutoBoth;
   Memo.WordWrap := False;
   Memo.Lines.Assign(AItems);
-  OK := MakeButton(F, AOkCaption, mrOK);
+  OK := MakeButton(F, AOkCaption, mrOk);
   Cancel := MakeButton(F, 'Cancel', mrCancel);
   Cancel.Cancel := True;
   Cancel.Default := True;
   BH := ButtonHeight([OK, Cancel], Em);
   PlaceButtonsRight([OK, Cancel], W - Em, H - Em - BH, 8 * Em, Em);
-  Memo.SetBounds(Em, Em * 4 + Em div 2, W - 2 * Em, H - Em * 4 - Em div 2 - BH - 2 * Em);
+  Memo.SetBounds(Em, Em * 4 + Em div 2, W - 2 * Em, H - Em *
+    4 - Em div 2 - BH - 2 * Em);
   F.ClientWidth := W;
   F.ClientHeight := H;
   { Growing the window grows the list; the buttons stay at the corner.
@@ -431,7 +443,7 @@ begin
   Cancel.Anchors := [akRight, akBottom];
   F.Constraints.MinWidth := 30 * Em;
   F.Constraints.MinHeight := 14 * Em;
-  Result := F.ShowModal = mrOK;
+  Result := F.ShowModal = mrOk;
 end;
 
 { ---------- verify results ---------- }
@@ -440,9 +452,9 @@ type
   TVerifyDrawer = class
     Em: Integer;
     List: TListBox;
-    Status: array of string;
-    procedure DrawItem(Control: TWinControl; Index: Integer; ARect: TRect;
-      State: TOwnerDrawState);
+    Status: array of String;
+    procedure DrawItem(Control: TWinControl; Index: Integer;
+      ARect: TRect; State: TOwnerDrawState);
     procedure PaintHead(Sender: TObject);
   end;
 
@@ -468,21 +480,23 @@ begin
   else
   begin
     C.Pen.Color := TColor($2020D8);   // red
-    C.Line(X + S * 20 div 100, Y + S * 20 div 100, X + S * 80 div 100, Y + S * 80 div 100);
-    C.Line(X + S * 80 div 100, Y + S * 20 div 100, X + S * 20 div 100, Y + S * 80 div 100);
+    C.Line(X + S * 20 div 100, Y + S * 20 div 100, X + S * 80 div
+      100, Y + S * 80 div 100);
+    C.Line(X + S * 80 div 100, Y + S * 20 div 100, X + S * 20 div
+      100, Y + S * 80 div 100);
   end;
   C.Pen.Width := 1;
 end;
 
-procedure TVerifyDrawer.DrawItem(Control: TWinControl; Index: Integer; ARect: TRect;
-  State: TOwnerDrawState);
+procedure TVerifyDrawer.DrawItem(Control: TWinControl;
+  Index: Integer; ARect: TRect; State: TOwnerDrawState);
 var
   C: TCanvas;
   Kind: PtrInt;
   M: Integer;
   TS: TTextStyle;
   R: TRect;
-  Note: string;
+  Note: String;
 begin
   C := List.Canvas;
   if odSelected in State then
@@ -498,8 +512,8 @@ begin
   C.FillRect(ARect);
   Kind := PtrInt(List.Items.Objects[Index]);
   M := ARect.Bottom - ARect.Top - Em div 2;
-  DrawMark(C, Rect(ARect.Left + Em div 2, ARect.Top + Em div 4,
-    ARect.Left + Em div 2 + M, ARect.Top + Em div 4 + M), Kind = 0);
+  DrawMark(C, Rect(ARect.Left + Em div 2, ARect.Top + Em div
+    4, ARect.Left + Em div 2 + M, ARect.Top + Em div 4 + M), Kind = 0);
   TS := C.TextStyle;
   TS.Layout := tlCenter;
   TS.SingleLine := True;
@@ -508,7 +522,8 @@ begin
   TS.Opaque := False;
   R := ARect;
   R.Left := ARect.Left + Em + M;
-  if (Kind >= 0) and (Kind <= High(Status)) then Note := Status[Kind] else Note := '';
+  if (Kind >= 0) and (Kind <= High(Status)) then
+    Note := Status[Kind] else Note := '';
   if Note <> '' then
   begin
     // The status sits at the right; the name has the room left of it.
@@ -533,9 +548,10 @@ end;
 
 { ---------- conflict ---------- }
 
-function ConflictDialog(const ADest: string; out AApplyAll: Boolean): TConflictChoice;
+function ConflictDialog(const ADest: String;
+  out AApplyAll: Boolean): TConflictChoice;
 const
-  Caps: array[0..3] of string = ('Overwrite', 'Skip', 'Keep both', 'Cancel');
+  Caps: array[0..3] of String = ('Overwrite', 'Skip', 'Keep both', 'Cancel');
   Res: array[0..3] of TModalResult = (mrYes, mrNo, mrRetry, mrCancel);
 var
   F: TForm;
@@ -558,13 +574,15 @@ begin
   Lbl.Parent := F;
   Lbl.WordWrap := True;
   Lbl.AutoSize := False;
-  Lbl.Caption := ExtractFileName(ADest) + ' already exists in ' + ExtractFileDir(ADest) + '.';
+  Lbl.Caption := ExtractFileName(ADest) + ' already exists in ' +
+    ExtractFileDir(ADest) + '.';
   Lbl.SetBounds(Em, Em, W - 2 * Em, Em * 3);
   Info := TLabel.Create(F);
   Info.Parent := F;
   if FileExists(ADest) then
-    Info.Caption := 'Existing: ' + FormatSize(FileSizeOf(ADest)) + ', modified ' +
-      FormatDateTime('yyyy-mm-dd hh:nn', FileDateToDateTime(FileAge(ADest)))
+    Info.Caption := 'Existing: ' + FormatSize(FileSizeOf(ADest)) +
+      ', modified ' + FormatDateTime('yyyy-mm-dd hh:nn',
+      FileDateToDateTime(FileAge(ADest)))
   else
     Info.Caption := '';
   Info.SetBounds(Em, Em * 4 + Em div 2, W - 2 * Em, Round(Em * 1.4));
@@ -573,16 +591,13 @@ begin
   All.Caption := 'Do this for all remaining conflicts';
   All.SetBounds(Em, Em * 6 + Em div 2, W - 2 * Em, Round(Em * 1.6));
   Y := Em * 9;
-  for I := 0 to 3 do
-    B[I] := MakeButton(F, Caps[I], Res[I]);
+  for I := 0 to 3 do B[I] := MakeButton(F, Caps[I], Res[I]);
   // Four equal buttons across, each as wide as the widest needs.
   BW := (W - 5 * Em) div 4;
-  for I := 0 to 3 do
-    BW := Max(BW, ButtonWidth(B[I], 0));
+  for I := 0 to 3 do BW := Max(BW, ButtonWidth(B[I], 0));
   W := Max(W, 4 * BW + 5 * Em);
   BH := ButtonHeight([B[0], B[1], B[2], B[3]], Em);
-  for I := 0 to 3 do
-    B[I].SetBounds(Em + I * (BW + Em), Y, BW, BH);
+  for I := 0 to 3 do B[I].SetBounds(Em + I * (BW + Em), Y, BW, BH);
   Lbl.Width := W - 2 * Em;
   Info.Width := W - 2 * Em;
   All.Width := W - 2 * Em;
@@ -596,8 +611,8 @@ begin
     mrYes: Result := ccOverwrite;
     mrNo: Result := ccSkip;
     mrRetry: Result := ccKeepBoth;
-  else
-    Result := ccCancel;
+    else
+      Result := ccCancel;
   end;
 end;
 
@@ -609,8 +624,9 @@ type
     List: TListView;
     procedure Fill;
     procedure FilterChange(Sender: TObject);
-    procedure FilterKeyDown(Sender: TObject; var Key: Word; Shift: TShiftState);
-    procedure FormKeyDown(Sender: TObject; var Key: Word; Shift: TShiftState);
+    procedure FilterKeyDown(Sender: TObject; var Key: word;
+      Shift: TShiftState);
+    procedure FormKeyDown(Sender: TObject; var Key: word; Shift: TShiftState);
     procedure ListUTF8KeyPress(Sender: TObject; var UTF8Key: TUTF8Char);
     destructor Destroy; override;
   end;
@@ -620,7 +636,7 @@ procedure TPairsForm.Fill;
 var
   I: Integer;
   Item: TListItem;
-  T: string;
+  T: String;
 begin
   T := '';
   if Filter <> nil then T := UTF8LowerCase(Trim(Filter.Text));
@@ -629,7 +645,7 @@ begin
     List.Items.Clear;
     for I := 0 to Keys.Count - 1 do
       if (T = '') or (Pos(T, UTF8LowerCase(Keys[I])) > 0) or
-         (Pos(T, UTF8LowerCase(Values[I])) > 0) then
+        (Pos(T, UTF8LowerCase(Values[I])) > 0) then
       begin
         Item := List.Items.Add;
         Item.Caption := Keys[I];
@@ -646,7 +662,8 @@ begin
 end;
 
 { Down goes to the list. }
-procedure TPairsForm.FilterKeyDown(Sender: TObject; var Key: Word; Shift: TShiftState);
+procedure TPairsForm.FilterKeyDown(Sender: TObject; var Key: word;
+  Shift: TShiftState);
 begin
   if (Key = VK_DOWN) and (Shift = []) and (List.Items.Count > 0) then
   begin
@@ -664,7 +681,8 @@ end;
   because LCL's Esc-for-Cancel runs on key up and only when the key down was
   not handled: once the first Esc had cleared the filter, Windows ignored the
   next one. }
-procedure TPairsForm.FormKeyDown(Sender: TObject; var Key: Word; Shift: TShiftState);
+procedure TPairsForm.FormKeyDown(Sender: TObject; var Key: word;
+  Shift: TShiftState);
 begin
   if (Key <> VK_ESCAPE) or (Shift <> []) then Exit;
   Key := 0;
@@ -694,15 +712,15 @@ begin
   inherited Destroy;
 end;
 
-procedure PairsDialog(const ATitle: string; APairs: TStrings;
-  const AKeyTitle, AValueTitle: string; AFilter: Boolean);
+procedure PairsDialog(const ATitle: String; APairs: TStrings;
+  const AKeyTitle, AValueTitle: String; AFilter: Boolean);
 var
   F: TPairsForm;
   FormOwner: specialize TOwned<TPairsForm>;
   Em, W, H, BH, KeyW, I, P, Top: Integer;
   List: TListView;
   CloseBtn: TBitBtn;
-  K, V: string;
+  K, V: String;
 begin
   F := FormOwner.Own(TPairsForm.CreateNew(Application));
   F.Keys := TStringList.Create;
@@ -773,18 +791,19 @@ begin
   F.Constraints.MinHeight := 14 * Em;
   F.KeyPreview := True;
   F.OnKeyDown := @F.FormKeyDown;
-  if F.Filter <> nil then F.ActiveControl := F.Filter else F.ActiveControl := List;
+  if F.Filter <> nil then F.ActiveControl :=
+      F.Filter else F.ActiveControl := List;
   F.ShowModal;
 end;
 
-function RenameDialog(const AOldName: string; out ANewName: string): Boolean;
+function RenameDialog(const AOldName: String; out ANewName: String): Boolean;
 var
   F: TRenameForm;
   FormOwner: specialize TOwned<TRenameForm>;
   Em, W: Integer;
   OK, Cancel: TBitBtn;
   Lbl: TLabel;
-  Base, Ext: string;
+  Base, Ext: String;
 begin
   ANewName := AOldName;
   F := FormOwner.Own(TRenameForm.CreateNew(Application));
@@ -807,20 +826,21 @@ begin
   SplitExt(AOldName, Base, Ext);
   // Select only the base name, so typing never wipes out the extension.
   F.BaseLen := UTF8Length(Base);
-  OK := MakeButton(F, 'Rename', mrOK);
+  OK := MakeButton(F, 'Rename', mrOk);
   OK.Default := True;
   Cancel := MakeButton(F, 'Cancel', mrCancel);
   Cancel.Cancel := True;
   F.ClientWidth := W;
-  F.ClientHeight := Round(Em * 5.2) +
-    PlaceButtonsRight([OK, Cancel], W - Em, Round(Em * 5.2), 7 * Em, Em) + Em;
+  F.ClientHeight := Round(Em * 5.2) + PlaceButtonsRight(
+    [OK, Cancel], W - Em, Round(Em * 5.2), 7 * Em, Em) + Em;
   F.OnShow := @F.FormShowEvent;
-  Result := (F.ShowModal = mrOK) and (Trim(F.Edit.Text) <> '') and (F.Edit.Text <> AOldName);
-  if Result then
-    ANewName := F.Edit.Text;
+  Result := (F.ShowModal = mrOk) and (Trim(F.Edit.Text) <> '') and
+    (F.Edit.Text <> AOldName);
+  if Result then ANewName := F.Edit.Text;
 end;
 
-function TextDialog(const ATitle, APrompt: string; var AValue: string; AMask: Boolean): Boolean;
+function TextDialog(const ATitle, APrompt: String; var AValue: String;
+  AMask: Boolean): Boolean;
 var
   F: TRenameForm;
   FormOwner: specialize TOwned<TRenameForm>;
@@ -845,17 +865,16 @@ begin
   if AMask then F.Edit.PasswordChar := '*';
   F.Edit.SetBounds(Em, Round(Em * 2.6), W - 2 * Em, Round(Em * 1.9));
   F.BaseLen := UTF8Length(AValue);
-  OK := MakeButton(F, 'OK', mrOK);
+  OK := MakeButton(F, 'OK', mrOk);
   OK.Default := True;
   Cancel := MakeButton(F, 'Cancel', mrCancel);
   Cancel.Cancel := True;
   F.ClientWidth := W;
-  F.ClientHeight := Round(Em * 5.2) +
-    PlaceButtonsRight([OK, Cancel], W - Em, Round(Em * 5.2), 7 * Em, Em) + Em;
+  F.ClientHeight := Round(Em * 5.2) + PlaceButtonsRight(
+    [OK, Cancel], W - Em, Round(Em * 5.2), 7 * Em, Em) + Em;
   F.OnShow := @F.FormShowEvent;
-  Result := F.ShowModal = mrOK;
-  if Result then
-    AValue := F.Edit.Text;
+  Result := F.ShowModal = mrOk;
+  if Result then AValue := F.Edit.Text;
 end;
 
 { ---------- copy / move ---------- }
@@ -883,7 +902,8 @@ begin
     Dev := StatDev(Edit.Text);
     Copies := False;
     for I := 0 to Sources.Count - 1 do
-      if StatDev(ExtractFileDir(ExcludeTrailingPathDelimiter(Sources[I]))) <> Dev then
+      if StatDev(ExtractFileDir(ExcludeTrailingPathDelimiter(Sources[I]))) <>
+        Dev then
       begin
         Copies := True;
         Break;
@@ -892,9 +912,9 @@ begin
   VerifyBox.Enabled := Copies;
 end;
 
-function CopyDialog(const ATitle, APrompt: string; ASources: TStrings; AMove: Boolean;
-  var ADest: string; var AVerify: Boolean; out AAsk: Boolean;
-  out AChoice: TConflictChoice): Boolean;
+function CopyDialog(const ATitle, APrompt: String; ASources: TStrings;
+  AMove: Boolean; var ADest: String; var AVerify: Boolean;
+  out AAsk: Boolean; out AChoice: TConflictChoice): Boolean;
 const
   Choices: array[1..3] of TConflictChoice = (ccOverwrite, ccSkip, ccKeepBoth);
 var
@@ -947,20 +967,22 @@ begin
   Exists.Items.Add('Keep both');
   Exists.ItemIndex := 0;
   Exists.SetBounds(Em + LW, Y, 14 * Em, Exists.Height);
-  ExistsLbl.SetBounds(Em, Y + (Exists.Height - Round(Em * 1.4)) div 2, LW, Round(Em * 1.4));
+  ExistsLbl.SetBounds(Em, Y + (Exists.Height - Round(Em * 1.4)) div
+    2, LW, Round(Em * 1.4));
   ExistsLbl.FocusControl := Exists;
   Y := Y + Exists.Height + Em;
 
-  OK := MakeButton(F, 'OK', mrOK);
+  OK := MakeButton(F, 'OK', mrOk);
   OK.Default := True;
   Cancel := MakeButton(F, 'Cancel', mrCancel);
   Cancel.Cancel := True;
   F.ClientWidth := W;
-  F.ClientHeight := Y + PlaceButtonsRight([OK, Cancel], W - Em, Y, 7 * Em, Em) + Em;
+  F.ClientHeight := Y + PlaceButtonsRight([OK, Cancel], W - Em,
+    Y, 7 * Em, Em) + Em;
   F.Edit.OnChange := @F.DestChange;
   F.DestChange(nil);
   F.OnShow := @F.FormShowEvent;
-  Result := F.ShowModal = mrOK;
+  Result := F.ShowModal = mrOk;
   if Result then
   begin
     ADest := F.Edit.Text;
@@ -971,8 +993,8 @@ begin
   end;
 end;
 
-procedure VerifyResultsDialog(const ATitle, ASummary: string; AItems: TStrings;
-  const AStatus: array of string);
+procedure VerifyResultsDialog(const ATitle, ASummary: String;
+  AItems: TStrings; const AStatus: array of String);
 var
   F: TForm;
   Em, W, H, BH, I, Bad, Rows, HeadH: Integer;
@@ -993,8 +1015,8 @@ begin
     SetLength(D.Status, Length(AStatus));
     for I := 0 to High(AStatus) do D.Status[I] := AStatus[I];
     Bad := 0;
-    for I := 0 to AItems.Count - 1 do
-      if PtrInt(AItems.Objects[I]) <> 0 then Inc(Bad);
+    for I := 0 to AItems.Count - 1 do if PtrInt(AItems.Objects[I]) <> 0 then
+        Inc(Bad);
     W := 48 * Em;
     HeadH := 3 * Em;
     // The whole check's outcome: one big mark and the summary beside it.

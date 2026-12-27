@@ -16,10 +16,10 @@ type
 
   TCustomAction = class
   public
-    Caption: string;
-    Command: string;
-    Extensions: string;     // optional comma list; empty = any
-    Shortcut: string;
+    Caption: String;
+    Command: String;
+    Extensions: String;     // optional comma list; empty = any
+    Shortcut: String;
     Targets: TActionTargets;
   end;
 
@@ -35,10 +35,10 @@ type
 
   TMyfiSettings = class
   private
-    FConfigDir: string;
+    FConfigDir: String;
     procedure LoadSettingsIni;
-    procedure WriteDefaultActions(const AFileName: string);
-    procedure WriteDefaultKinds(const AFileName: string);
+    procedure WriteDefaultActions(const AFileName: String);
+    procedure WriteDefaultKinds(const AFileName: String);
 
   public
     Actions: TList;                    // of TCustomAction
@@ -47,7 +47,7 @@ type
     ConfirmExtChange: Boolean;
     DimDotfiles: Boolean;
     DualPane: Boolean;
-    FontName: string;                  // '' = the system's font
+    FontName: String;                  // '' = the system's font
     FontSize: Integer;                 // points; 0 = the system's size
     HasWinPos: Boolean;                // False until a position was saved
     JunkCountsAsEmpty: Boolean;
@@ -60,42 +60,41 @@ type
     ProtectedFolders: TStringList;
     Recent: TStringList;
     ShowSidebar: Boolean;
-    SidebarWidth: Double;              // in em; 0 = as wide as its widest item
-    SplitRatio: Double;
-    TerminalCommand: string;
-    TimestampFormat: string;           // Ctrl+; in text fields; FormatDateTime
+    SidebarWidth: double;              // in em; 0 = as wide as its widest item
+    SplitRatio: double;
+    TerminalCommand: String;
+    TimestampFormat: String;           // Ctrl+; in text fields; FormatDateTime
     VerifyCopies: Boolean;
     WinLeft, WinTop: Integer;
     WinWidth, WinHeight: Integer;
     ZoomStep: Integer;
     constructor Create;
-    procedure AddRecent(const ADir: string);
-    function ConfigFile(const AName: string): string;
-    function KindForExt(const AExt: string): string;
+    procedure AddRecent(const ADir: String);
+    function ConfigFile(const AName: String): String;
+    function KindForExt(const AExt: String): String;
     procedure Load;                  // settings.ini + kinds.ini + actions.ini
     procedure LoadKindsAndActions;   // kinds.ini + actions.ini only
     procedure Save;
-    function Zoom: Double;
+    function Zoom: double;
     destructor Destroy; override;
-    property ConfigDir: string read FConfigDir;
+    property ConfigDir: String read FConfigDir;
   end;
 
 var
   Settings: TMyfiSettings;
 
-function DetectTerminalCommand: string;
+function DetectTerminalCommand: String;
 
 implementation
 
 const
-  SortNames: array[TSortColumn] of string = ('name', 'type', 'size', 'date');
+  SortNames: array[TSortColumn] of String = ('name', 'type', 'size', 'date');
 
-function DetectTerminalCommand: string;
+function DetectTerminalCommand: String;
 begin
   {$IFDEF WINDOWS}
   // Runs through cmd.exe; %d is replaced by the quoted folder.
-  if FindExe('wt') <> '' then
-    Result := 'wt -d %d'
+  if FindExe('wt') <> '' then Result := 'wt -d %d'
   else
     Result := 'start "" /D %d cmd.exe';
   Exit;
@@ -104,25 +103,21 @@ begin
     Result := 'ptyxis --new-window --working-directory=%d'
   else if FindExe('gnome-terminal') <> '' then
     Result := 'gnome-terminal --working-directory=%d'
-  else if FindExe('kgx') <> '' then
-    Result := 'kgx --working-directory=%d'
-  else if FindExe('konsole') <> '' then
-    Result := 'konsole --workdir %d'
+  else if FindExe('kgx') <> '' then Result := 'kgx --working-directory=%d'
+  else if FindExe('konsole') <> '' then Result := 'konsole --workdir %d'
   else if FindExe('xfce4-terminal') <> '' then
     Result := 'xfce4-terminal --working-directory=%d'
-  else if FindExe('kitty') <> '' then
-    Result := 'kitty -d %d'
+  else if FindExe('kitty') <> '' then Result := 'kitty -d %d'
   else
     Result := 'x-terminal-emulator';
 end;
 
-function ParseSort(const S: string): TSortColumn;
+function ParseSort(const S: String): TSortColumn;
 var
   C: TSortColumn;
 begin
   for C := Low(TSortColumn) to High(TSortColumn) do
-    if SameText(S, SortNames[C]) then
-      Exit(C);
+    if SameText(S, SortNames[C]) then Exit(C);
   Result := scName;
 end;
 
@@ -143,28 +138,25 @@ begin
   KindOfExt.Sorted := True;
   KindOfExt.Duplicates := dupIgnore;
   Actions := TList.Create;
-  for I := 0 to 1 do
-    Panes[I].Tabs := TStringList.Create;
+  for I := 0 to 1 do Panes[I].Tabs := TStringList.Create;
 end;
 
-procedure TMyfiSettings.AddRecent(const ADir: string);
+procedure TMyfiSettings.AddRecent(const ADir: String);
 var
   I: Integer;
 begin
   I := Recent.IndexOf(ADir);
-  if I >= 0 then
-    Recent.Delete(I);
+  if I >= 0 then Recent.Delete(I);
   Recent.Insert(0, ADir);
-  while Recent.Count > 15 do
-    Recent.Delete(Recent.Count - 1);
+  while Recent.Count > 15 do Recent.Delete(Recent.Count - 1);
 end;
 
-function TMyfiSettings.ConfigFile(const AName: string): string;
+function TMyfiSettings.ConfigFile(const AName: String): String;
 begin
   Result := CombinePath(FConfigDir, AName);
 end;
 
-function TMyfiSettings.KindForExt(const AExt: string): string;
+function TMyfiSettings.KindForExt(const AExt: String): String;
 begin
   Result := KindOfExt.Values[AExt];
 end;
@@ -182,7 +174,7 @@ var
   SL: TStringList;
   SLOwner: specialize TOwned<TStringList>;
   P, J: Integer;
-  Sec: string;
+  Sec: String;
 begin
   Ini := IniOwner.Own(TMemIniFile.Create(''));
   SL := SLOwner.Own(TStringList.Create);
@@ -195,12 +187,12 @@ begin
   Ini.WriteInteger('Window', 'Width', WinWidth);
   Ini.WriteInteger('Window', 'Height', WinHeight);
   Ini.WriteBool('Window', 'Maximized', Maximized);
-  Ini.WriteString('Window', 'SplitRatio', FloatToStrF(SplitRatio, ffFixed, 6, 4,
-    DefaultFormatSettings));
+  Ini.WriteString('Window', 'SplitRatio', FloatToStrF(SplitRatio,
+    ffFixed, 6, 4, DefaultFormatSettings));
   Ini.WriteBool('Window', 'DualPane', DualPane);
   Ini.WriteBool('Window', 'ShowSidebar', ShowSidebar);
-  Ini.WriteString('Window', 'SidebarWidth', FloatToStrF(SidebarWidth, ffFixed, 6, 2,
-    DefaultFormatSettings));
+  Ini.WriteString('Window', 'SidebarWidth',
+    FloatToStrF(SidebarWidth, ffFixed, 6, 2, DefaultFormatSettings));
   Ini.WriteString('Window', 'FontName', FontName);
   Ini.WriteInteger('Window', 'FontSize', FontSize);
   Ini.WriteInteger('Window', 'ActivePane', ActivePane);
@@ -231,12 +223,13 @@ begin
   Ini.WriteString('Behaviour', 'JunkFiles', JunkFiles.DelimitedText);
   ProtectedFolders.Delimiter := ',';
   ProtectedFolders.StrictDelimiter := True;
-  Ini.WriteString('Behaviour', 'ProtectedFolders', ProtectedFolders.DelimitedText);
+  Ini.WriteString('Behaviour', 'ProtectedFolders',
+    ProtectedFolders.DelimitedText);
   Ini.GetStrings(SL);
   AtomicWriteText(ConfigFile('settings.ini'), SL.Text);
 end;
 
-procedure TMyfiSettings.WriteDefaultActions(const AFileName: string);
+procedure TMyfiSettings.WriteDefaultActions(const AFileName: String);
 var
   SB: TStringBuilder;
   SBOwner: specialize TOwned<TStringBuilder>;
@@ -270,7 +263,7 @@ begin
   AtomicWriteText(AFileName, SB.ToString);
 end;
 
-procedure TMyfiSettings.WriteDefaultKinds(const AFileName: string);
+procedure TMyfiSettings.WriteDefaultKinds(const AFileName: String);
 var
   SB: TStringBuilder;
   SBOwner: specialize TOwned<TStringBuilder>;
@@ -290,14 +283,13 @@ begin
   AtomicWriteText(AFileName, SB.ToString);
 end;
 
-function TMyfiSettings.Zoom: Double;
+function TMyfiSettings.Zoom: double;
 var
   I: Integer;
 begin
   // Computed from the base every time: zoom in N steps and out N steps is exact.
   Result := 1.0;
-  if ZoomStep > 0 then
-    for I := 1 to ZoomStep do Result := Result * 1.1
+  if ZoomStep > 0 then for I := 1 to ZoomStep do Result := Result * 1.1
   else
     for I := 1 to -ZoomStep do Result := Result / 1.1;
 end;
@@ -306,11 +298,9 @@ destructor TMyfiSettings.Destroy;
 var
   I: Integer;
 begin
-  for I := 0 to Actions.Count - 1 do
-    TCustomAction(Actions[I]).Free;
+  for I := 0 to Actions.Count - 1 do TCustomAction(Actions[I]).Free;
   Actions.Free;
-  for I := 0 to 1 do
-    Panes[I].Tabs.Free;
+  for I := 0 to 1 do Panes[I].Tabs.Free;
   Recent.Free;
   JunkFiles.Free;
   ProtectedFolders.Free;
@@ -319,7 +309,7 @@ begin
   inherited Destroy;
 end;
 
-procedure SplitList(const S: string; AList: TStrings);
+procedure SplitList(const S: String; AList: TStrings);
 var
   Parts: TStringList;
   PartsOwner: specialize TOwned<TStringList>;
@@ -330,8 +320,7 @@ begin
   Parts.Delimiter := ',';
   Parts.StrictDelimiter := True;
   Parts.DelimitedText := S;
-  for I := 0 to Parts.Count - 1 do
-    if Trim(Parts[I]) <> '' then
+  for I := 0 to Parts.Count - 1 do if Trim(Parts[I]) <> '' then
       AList.Add(Trim(Parts[I]));
 end;
 
@@ -340,15 +329,15 @@ var
   Ini: TMemIniFile;
   IniOwner: specialize TOwned<TMemIniFile>;
   Sections, Keys, Exts, Targets: TStringList;
-  SectionsOwner, KeysOwner, ExtsOwner, TargetsOwner: specialize TOwned<TStringList>;
+  SectionsOwner, KeysOwner, ExtsOwner, TargetsOwner:
+  specialize TOwned<TStringList>;
   I, J: Integer;
   A: TCustomAction;
-  KindsFile, ActionsFile: string;
+  KindsFile, ActionsFile: String;
 begin
   // Kinds
   KindsFile := ConfigFile('kinds.ini');
-  if not FileExists(KindsFile) then
-    WriteDefaultKinds(KindsFile);
+  if not FileExists(KindsFile) then WriteDefaultKinds(KindsFile);
   KindNames.Clear;
   KindOfExt.Clear;
   Ini := IniOwner.Own(TMemIniFile.Create(KindsFile));
@@ -365,10 +354,8 @@ begin
 
   // Custom actions
   ActionsFile := ConfigFile('actions.ini');
-  if not FileExists(ActionsFile) then
-    WriteDefaultActions(ActionsFile);
-  for I := 0 to Actions.Count - 1 do
-    TCustomAction(Actions[I]).Free;
+  if not FileExists(ActionsFile) then WriteDefaultActions(ActionsFile);
+  for I := 0 to Actions.Count - 1 do TCustomAction(Actions[I]).Free;
   Actions.Clear;
   Ini := IniOwner.Own(TMemIniFile.Create(ActionsFile));
   Sections := SectionsOwner.Own(TStringList.Create);
@@ -381,14 +368,15 @@ begin
     A.Command := Ini.ReadString(Sections[I], 'Command', '');
     A.Shortcut := Ini.ReadString(Sections[I], 'Shortcut', '');
     A.Extensions := LowerCase(Ini.ReadString(Sections[I], 'Extensions', ''));
-    SplitList(LowerCase(Ini.ReadString(Sections[I], 'AppliesTo', 'file')), Targets);
+    SplitList(LowerCase(Ini.ReadString(Sections[I], 'AppliesTo', 'file')),
+      Targets);
     A.Targets := [];
     if Targets.IndexOf('file') >= 0 then Include(A.Targets, atFile);
     if Targets.IndexOf('folder') >= 0 then Include(A.Targets, atFolder);
-    if Targets.IndexOf('background') >= 0 then Include(A.Targets, atBackground);
+    if Targets.IndexOf('background') >= 0 then
+      Include(A.Targets, atBackground);
     if Targets.IndexOf('multi') >= 0 then Include(A.Targets, atMulti);
-    if A.Command <> '' then
-      Actions.Add(A)
+    if A.Command <> '' then Actions.Add(A)
     else
       A.Free;
   end;
@@ -406,17 +394,18 @@ begin
   ZoomStep := Ini.ReadInteger('Window', 'ZoomStep', 0);
   WinWidth := Ini.ReadInteger('Window', 'Width', 1200);
   WinHeight := Ini.ReadInteger('Window', 'Height', 760);
-  HasWinPos := Ini.ValueExists('Window', 'Left') and Ini.ValueExists('Window', 'Top');
+  HasWinPos := Ini.ValueExists('Window', 'Left') and
+    Ini.ValueExists('Window', 'Top');
   WinLeft := Ini.ReadInteger('Window', 'Left', 0);
   WinTop := Ini.ReadInteger('Window', 'Top', 0);
   Maximized := Ini.ReadBool('Window', 'Maximized', False);
-  SplitRatio := StrToFloatDef(Ini.ReadString('Window', 'SplitRatio', '0.5'), 0.5,
-    DefaultFormatSettings);
+  SplitRatio := StrToFloatDef(Ini.ReadString('Window', 'SplitRatio', '0.5'),
+    0.5, DefaultFormatSettings);
   if (SplitRatio < 0.15) or (SplitRatio > 0.85) then SplitRatio := 0.5;
   DualPane := Ini.ReadBool('Window', 'DualPane', True);
   ShowSidebar := Ini.ReadBool('Window', 'ShowSidebar', True);
-  SidebarWidth := StrToFloatDef(Ini.ReadString('Window', 'SidebarWidth', '0'), 0,
-    DefaultFormatSettings);
+  SidebarWidth := StrToFloatDef(Ini.ReadString('Window', 'SidebarWidth', '0'),
+    0, DefaultFormatSettings);
   if (SidebarWidth < 0) or (SidebarWidth > 200) then SidebarWidth := 0;
   FontName := Trim(Ini.ReadString('Window', 'FontName', ''));
   FontSize := Ini.ReadInteger('Window', 'FontSize', 0);
@@ -427,35 +416,41 @@ begin
     Panes[P].Tabs.Clear;
     N := Ini.ReadInteger('Pane' + IntToStr(P), 'TabCount', 0);
     for J := 0 to N - 1 do
-      Panes[P].Tabs.Add(Ini.ReadString('Pane' + IntToStr(P), 'Tab' + IntToStr(J), ''));
-    if Panes[P].Tabs.Count = 0 then
-      Panes[P].Tabs.Add(HomeDir);
-    Panes[P].ActiveTab := Ini.ReadInteger('Pane' + IntToStr(P), 'ActiveTab', 0);
-    if (Panes[P].ActiveTab < 0) or (Panes[P].ActiveTab >= Panes[P].Tabs.Count) then
-      Panes[P].ActiveTab := 0;
-    Panes[P].SortCol := ParseSort(Ini.ReadString('Pane' + IntToStr(P), 'SortBy', 'name'));
+      Panes[P].Tabs.Add(Ini.ReadString('Pane' + IntToStr(P), 'Tab' +
+        IntToStr(J), ''));
+    if Panes[P].Tabs.Count = 0 then Panes[P].Tabs.Add(HomeDir);
+    Panes[P].ActiveTab := Ini.ReadInteger('Pane' + IntToStr(P),
+      'ActiveTab', 0);
+    if (Panes[P].ActiveTab < 0) or (Panes[P].ActiveTab >= Panes[P].Tabs.Count)
+    then Panes[P].ActiveTab := 0;
+    Panes[P].SortCol := ParseSort(Ini.ReadString('Pane' +
+      IntToStr(P), 'SortBy', 'name'));
     Panes[P].SortDesc := Ini.ReadBool('Pane' + IntToStr(P), 'SortDesc', False);
-    Panes[P].SortByKind := Ini.ReadBool('Pane' + IntToStr(P), 'SortByKind', False);
+    Panes[P].SortByKind := Ini.ReadBool('Pane' + IntToStr(P),
+      'SortByKind', False);
   end;
   Recent.Clear;
   N := Ini.ReadInteger('Recent', 'Count', 0);
   for J := 0 to N - 1 do
     Recent.Add(Ini.ReadString('Recent', 'Item' + IntToStr(J), ''));
   TerminalCommand := Ini.ReadString('Behaviour', 'TerminalCommand', '');
-  if TerminalCommand = '' then
-    TerminalCommand := DetectTerminalCommand;
+  if TerminalCommand = '' then TerminalCommand := DetectTerminalCommand;
   // FormatDateTime: mm is month, nn is minutes (mm right after hh also means minutes).
-  TimestampFormat := Ini.ReadString('Behaviour', 'TimestampFormat', 'yyyy-mm-dd_hhnn-');
+  TimestampFormat := Ini.ReadString('Behaviour', 'TimestampFormat',
+    'yyyy-mm-dd_hhnn-');
   if Trim(TimestampFormat) = '' then TimestampFormat := 'yyyy-mm-dd_hhnn-';
   VerifyCopies := Ini.ReadBool('Behaviour', 'VerifyCopies', True);
-  ConfirmExtChange := Ini.ReadBool('Behaviour', 'ConfirmExtensionChange', True);
+  ConfirmExtChange := Ini.ReadBool('Behaviour',
+    'ConfirmExtensionChange', True);
   JunkCountsAsEmpty := Ini.ReadBool('Behaviour', 'JunkCountsAsEmpty', True);
-  AutoRemoveEmptySource := Ini.ReadBool('Behaviour', 'AutoRemoveEmptySource', False);
+  AutoRemoveEmptySource :=
+    Ini.ReadBool('Behaviour', 'AutoRemoveEmptySource', False);
   DimDotfiles := Ini.ReadBool('Behaviour', 'DimDotfiles', False);
   OfferShortcut := Ini.ReadBool('Behaviour', 'OfferDesktopShortcut', True);
   SplitList(Ini.ReadString('Behaviour', 'JunkFiles',
     'Thumbs.db,desktop.ini,.DS_Store,ehthumbs.db,.localized'), JunkFiles);
-  SplitList(Ini.ReadString('Behaviour', 'ProtectedFolders', ''), ProtectedFolders);
+  SplitList(Ini.ReadString('Behaviour', 'ProtectedFolders', ''),
+    ProtectedFolders);
 end;
 
 end.

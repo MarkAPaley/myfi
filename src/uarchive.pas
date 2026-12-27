@@ -13,39 +13,42 @@ uses
 
 type
   TCompressOptions = record
-    ArchiveName: string;
-    Format: string;        // 'zip' or '7z'
+    ArchiveName: String;
+    Format: String;        // 'zip' or '7z'
     Level: Integer;        // 0..9
-    Password: string;
-    SplitSize: string;     // '' or e.g. 100m, 4g
+    Password: String;
+    SplitSize: String;     // '' or e.g. 100m, 4g
   end;
 
-function IsArchiveName(const AName: string): Boolean;
-function IsTarFamily(const AName: string): Boolean;
-function ArchiveBaseName(const AName: string): string;
-function SevenZipError(const AOutput: string): string;
+function IsArchiveName(const AName: String): Boolean;
+function IsTarFamily(const AName: String): Boolean;
+function ArchiveBaseName(const AName: String): String;
+function SevenZipError(const AOutput: String): String;
 
 { Lists the archive's top-level entries. ANeedPassword is set when the
   archive (or its file list) is encrypted and no or a wrong password was
   given. AUnsafe is set when any entry is absolute or climbs out with "..". }
-function ListArchiveTop(const AArchive, APassword: string; ATop: TStrings;
-  out AEncrypted, ANeedPassword, AUnsafe: Boolean; out AError: string): Boolean;
+function ListArchiveTop(const AArchive, APassword: String;
+  ATop: TStrings; out AEncrypted, ANeedPassword, AUnsafe: Boolean;
+  out AError: String): Boolean;
 
-function MakeExtractJob(const AArchive, ADestDir, APassword: string): TProcessJob;
-function MakeTestJob(const AArchive, APassword: string): TProcessJob;
-function MakeCompressJob(const ADir: string; ANames: TStrings;
+function MakeExtractJob(const AArchive, ADestDir, APassword: String):
+  TProcessJob;
+function MakeTestJob(const AArchive, APassword: String): TProcessJob;
+function MakeCompressJob(const ADir: String; ANames: TStrings;
   const AOpts: TCompressOptions): TProcessJob;
 
 implementation
 
 const
-  ArchiveExts: array[0..17] of string = ('zip', '7z', 'rar', 'tar', 'tgz', 'tar.gz',
-    'tar.xz', 'txz', 'tar.bz2', 'tbz2', 'tar.zst', 'tar.lz', 'gz', 'xz', 'bz2',
-    'cab', 'iso', 'jar');
+  ArchiveExts: array[0..17] of String =
+    ('zip', '7z', 'rar', 'tar', 'tgz', 'tar.gz', 'tar.xz',
+    'txz', 'tar.bz2', 'tbz2', 'tar.zst', 'tar.lz', 'gz', 'xz',
+    'bz2', 'cab', 'iso', 'jar');
 
-function ArchiveBaseName(const AName: string): string;
+function ArchiveBaseName(const AName: String): String;
 var
-  E: string;
+  E: String;
 begin
   SplitExt(AName, Result, E);
   if AnsiEndsText('.7z', Result) or AnsiEndsText('.zip', Result) then
@@ -53,9 +56,9 @@ begin
   if Result = '' then Result := AName + '-extracted';
 end;
 
-function IsArchiveName(const AName: string): Boolean;
+function IsArchiveName(const AName: String): Boolean;
 var
-  E: string;
+  E: String;
   I: Integer;
 begin
   E := ExtOf(AName);
@@ -65,16 +68,16 @@ begin
   Result := AnsiEndsText('.7z.001', AName) or AnsiEndsText('.zip.001', AName);
 end;
 
-function IsTarFamily(const AName: string): Boolean;
+function IsTarFamily(const AName: String): Boolean;
 var
-  E: string;
+  E: String;
 begin
   E := ExtOf(AName);
-  Result := (E = 'tar') or (E = 'tgz') or (E = 'txz') or (E = 'tbz2') or
-    (Copy(E, 1, 4) = 'tar.');
+  Result := (E = 'tar') or (E = 'tgz') or (E = 'txz') or
+    (E = 'tbz2') or (Copy(E, 1, 4) = 'tar.');
 end;
 
-function MakeCompressJob(const ADir: string; ANames: TStrings;
+function MakeCompressJob(const ADir: String; ANames: TStrings;
   const AOpts: TCompressOptions): TProcessJob;
 var
   I: Integer;
@@ -83,7 +86,8 @@ begin
   Result.Title := 'Compress to ' + AOpts.ArchiveName;
   Result.DevKey := StatDev(ADir);
   Result.Exe := Find7z;
-  Result.WorkDir := ADir;      // names are relative, so paths inside stay relative
+  Result.WorkDir := ADir;
+  // names are relative, so paths inside stay relative
   Result.Args.Add('a');
   Result.Args.Add('-t' + AOpts.Format);
   Result.Args.Add('-mx=' + IntToStr(AOpts.Level));
@@ -95,8 +99,7 @@ begin
     else
       Result.Args.Add('-mem=AES256');
   end;
-  if AOpts.SplitSize <> '' then
-    Result.Args.Add('-v' + AOpts.SplitSize);
+  if AOpts.SplitSize <> '' then Result.Args.Add('-v' + AOpts.SplitSize);
   {$IFDEF WINDOWS}
   Result.Args.Add('-sccUTF-8');   // UTF-8 output, not the OEM code page
   {$ENDIF}
@@ -104,11 +107,11 @@ begin
   Result.Args.Add('-bso0');
   Result.Args.Add('--');
   Result.Args.Add(CombinePath(ADir, AOpts.ArchiveName));
-  for I := 0 to ANames.Count - 1 do
-    Result.Args.Add(ANames[I]);
+  for I := 0 to ANames.Count - 1 do Result.Args.Add(ANames[I]);
 end;
 
-function MakeExtractJob(const AArchive, ADestDir, APassword: string): TProcessJob;
+function MakeExtractJob(const AArchive, ADestDir, APassword:
+  String): TProcessJob;
 begin
   Result := TProcessJob.Create;
   Result.Title := 'Extract ' + ExtractFileName(AArchive);
@@ -133,14 +136,13 @@ begin
     Result.Args.Add('-bso0');
     Result.Args.Add('-aos');          // never overwrite silently
     Result.Args.Add('-o' + ADestDir);
-    if APassword <> '' then
-      Result.Args.Add('-p' + APassword);
+    if APassword <> '' then Result.Args.Add('-p' + APassword);
     Result.Args.Add('--');
     Result.Args.Add(AArchive);
   end;
 end;
 
-function MakeTestJob(const AArchive, APassword: string): TProcessJob;
+function MakeTestJob(const AArchive, APassword: String): TProcessJob;
 begin
   Result := TProcessJob.Create;
   Result.Title := 'Test ' + ExtractFileName(AArchive);
@@ -161,20 +163,19 @@ begin
     {$ENDIF}
     Result.Args.Add('-bsp1');
     Result.Args.Add('-bso0');
-    if APassword <> '' then
-      Result.Args.Add('-p' + APassword);
+    if APassword <> '' then Result.Args.Add('-p' + APassword);
     Result.Args.Add('--');
     Result.Args.Add(AArchive);
   end;
 end;
 
 { Keeps 7-Zip's error lines and drops its banner and progress noise. }
-function SevenZipError(const AOutput: string): string;
+function SevenZipError(const AOutput: String): String;
 var
   SL: TStringList;
   SLOwner: specialize TOwned<TStringList>;
   I: Integer;
-  L: string;
+  L: String;
 begin
   Result := '';
   SL := SLOwner.Own(TStringList.Create);
@@ -183,16 +184,16 @@ begin
   begin
     L := Trim(SL[I]);
     if AnsiStartsText('ERROR', L) or AnsiContainsText(L, 'Can not open') or
-       AnsiContainsText(L, 'is not archive') or AnsiContainsText(L, 'Unexpected end') or
-       AnsiContainsText(L, 'Data Error') or AnsiContainsText(L, 'CRC Failed') or
-       AnsiContainsText(L, 'Wrong password') then
+      AnsiContainsText(L, 'is not archive') or
+      AnsiContainsText(L, 'Unexpected end') or
+      AnsiContainsText(L, 'Data Error') or AnsiContainsText(L,
+      'CRC Failed') or AnsiContainsText(L, 'Wrong password') then
     begin
       if Result <> '' then Result := Result + LineEnding;
       Result := Result + L;
     end;
   end;
-  if Result = '' then
-    for I := SL.Count - 1 downto 0 do
+  if Result = '' then for I := SL.Count - 1 downto 0 do
       if Trim(SL[I]) <> '' then
       begin
         Result := Trim(SL[I]);
@@ -200,9 +201,9 @@ begin
       end;
 end;
 
-function TopComponent(const APath: string; out AUnsafe: Boolean): string;
+function TopComponent(const APath: String; out AUnsafe: Boolean): String;
 var
-  P: string;
+  P: String;
   I: Integer;
 begin
   P := APath;
@@ -216,24 +217,22 @@ begin
   {$ENDIF}
   if Pos('../', P + '/') > 0 then
   begin
-    if (P = '..') or AnsiStartsStr('../', P) or (Pos('/../', '/' + P + '/') > 0) then
-      AUnsafe := True;
+    if (P = '..') or AnsiStartsStr('../', P) or
+      (Pos('/../', '/' + P + '/') > 0) then AUnsafe := True;
   end;
-  while AnsiStartsStr('./', P) do
-    Delete(P, 1, 2);
-  while (P <> '') and (P[1] = '/') do
-    Delete(P, 1, 1);
+  while AnsiStartsStr('./', P) do Delete(P, 1, 2);
+  while (P <> '') and (P[1] = '/') do Delete(P, 1, 1);
   I := Pos('/', P);
-  if I > 0 then
-    Result := Copy(P, 1, I - 1)
+  if I > 0 then Result := Copy(P, 1, I - 1)
   else
     Result := P;
 end;
 
-function ListArchiveTop(const AArchive, APassword: string; ATop: TStrings;
-  out AEncrypted, ANeedPassword, AUnsafe: Boolean; out AError: string): Boolean;
+function ListArchiveTop(const AArchive, APassword: String;
+  ATop: TStrings; out AEncrypted, ANeedPassword, AUnsafe: Boolean;
+  out AError: String): Boolean;
 var
-  Exe, Output, Line, T: string;
+  Exe, Output, Line, T: String;
   Lines: TStringList;
   LinesOwner: specialize TOwned<TStringList>;
   Code, I: Integer;
@@ -275,10 +274,12 @@ begin
     {$ENDIF}
     Exit;
   end;
-  if APassword <> '' then
-    Code := RunCapture(Exe, ['l', '-slt', {$IFDEF WINDOWS}'-sccUTF-8', {$ENDIF}'-p' + APassword, '--', AArchive], Output)
+  if APassword <> '' then Code :=
+      RunCapture(Exe, ['l', '-slt', {$IFDEF WINDOWS}'-sccUTF-8',
+      {$ENDIF}'-p' + APassword, '--', AArchive], Output)
   else
-    Code := RunCapture(Exe, ['l', '-slt', {$IFDEF WINDOWS}'-sccUTF-8', {$ENDIF}'--', AArchive], Output);
+    Code := RunCapture(Exe, ['l', '-slt', {$IFDEF WINDOWS}'-sccUTF-8',
+      {$ENDIF}'--', AArchive], Output);
   if (Code <> 0) and (Pos('password', LowerCase(Output)) > 0) then
   begin
     AEncrypted := True;
@@ -307,11 +308,9 @@ begin
       if Bad then AUnsafe := True;
       if (T <> '') and (ATop.IndexOf(T) < 0) then ATop.Add(T);
     end
-    else if Line = 'Encrypted = +' then
-      AEncrypted := True;
+    else if Line = 'Encrypted = +' then AEncrypted := True;
   end;
-  if AEncrypted and (APassword = '') then
-    ANeedPassword := True;
+  if AEncrypted and (APassword = '') then ANeedPassword := True;
   Result := True;
 end;
 

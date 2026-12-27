@@ -18,26 +18,27 @@ type
     Failed: Integer;
   end;
 
-function IsProtectedFolder(const APath: string): Boolean;
-function IsMountPoint(const APath: string): Boolean;
+function IsProtectedFolder(const APath: String): Boolean;
+function IsMountPoint(const APath: String): Boolean;
 
 { Collects the removable empty folders at or beneath ARoot, deepest first,
   into ADirs, and the junk files inside them into AJunk. When AIncludeRoot is
   False, ARoot itself is kept even if it ends up empty. }
-procedure CollectEmptyTrees(const ARoot: string; AIncludeRoot: Boolean;
+procedure CollectEmptyTrees(const ARoot: String; AIncludeRoot: Boolean;
   ADirs, AJunk: TStrings);
 
 { Junk goes to Trash (undoable), then folders go via rmdir, deepest first.
   rmdir refuses anything not empty, so a file appearing mid-run is safe.
   AKept, when given, receives "folder<Tab>reason" for each folder kept. }
-function RemoveEmptyTrees(ADirs, AJunk: TStrings; AKept: TStrings = nil): TPruneResult;
+function RemoveEmptyTrees(ADirs, AJunk: TStrings;
+  AKept: TStrings = nil): TPruneResult;
 
 { True when this user may remove the folder: its parent can be written to
   (and, if the parent is sticky like /tmp, one of the two is ours), and a
   folder holding junk can itself be written to, so the junk can go. }
-function CanRemoveDir(const ADir: string; AHasJunk: Boolean): Boolean;
+function CanRemoveDir(const ADir: String; AHasJunk: Boolean): Boolean;
 
-function TrashPaths(APaths: TStrings; out AError: string): Boolean;
+function TrashPaths(APaths: TStrings; out AError: String): Boolean;
 
 type
   { Lets a background count be called off: shared, reference-counted, so
@@ -59,19 +60,19 @@ type
 
 { True when nothing at or below APath can ever be removed (system folders,
   .git, application settings): searching there is wasted. }
-function NothingRemovableBelow(const APath: string): Boolean;
+function NothingRemovableBelow(const APath: String): Boolean;
 
 implementation
 
 uses
   SyncObjs{$IFDEF UNIX}, BaseUnix{$ENDIF};
 
-function CanRemoveDir(const ADir: string; AHasJunk: Boolean): Boolean;
+function CanRemoveDir(const ADir: String; AHasJunk: Boolean): Boolean;
 {$IFDEF UNIX}
 const
   S_ISVTX = $200;   // sticky: only owners may remove entries
 var
-  Parent: string;
+  Parent: String;
   PS, DS: Stat;
   Me: TUid;
 begin
@@ -82,7 +83,8 @@ begin
   if (FpStat(Parent, PS) = 0) and (PS.st_mode and S_ISVTX <> 0) then
   begin
     Me := FpGetuid;
-    Result := (PS.st_uid = Me) or ((FpStat(ADir, DS) = 0) and (DS.st_uid = Me)) or (Me = 0);
+    Result := (PS.st_uid = Me) or ((FpStat(ADir, DS) = 0) and
+      (DS.st_uid = Me)) or (Me = 0);
   end;
 end;
 {$ELSE}
@@ -98,7 +100,7 @@ var
 
 { True when P is one of the user's standard folders. The list is cached for
   a few seconds; the lock lets background counts use it too. }
-function IsXdgDir(const P: string): Boolean;
+function IsXdgDir(const P: String): Boolean;
 var
   I: Integer;
   Lock: TLockGuard;
@@ -127,7 +129,7 @@ end;
 
 { Program data that keeps empty folders on purpose: a Steam library (holds
   steamapps) or a Wine or Proton prefix (holds drive_c). }
-function IsAppDataRoot(const ADir: string): Boolean;
+function IsAppDataRoot(const ADir: String): Boolean;
 begin
   Result := DirectoryExists(CombinePath(ADir, 'steamapps')) or
     DirectoryExists(CombinePath(ADir, 'drive_c'));
@@ -135,9 +137,9 @@ end;
 
 { A hidden folder directly in home (~/.steam, ~/.wine …), or anything in one:
   program data, never the user's own folders. }
-function IsHiddenInHome(const P, H: string): Boolean;
+function IsHiddenInHome(const P, H: String): Boolean;
 var
-  Rest: string;
+  Rest: String;
 begin
   Result := False;
   if not PathIsUnder(P, H) then Exit;
@@ -145,14 +147,14 @@ begin
   Result := (Rest <> '') and (Rest[1] = '.');
 end;
 
-function IsMountPoint(const APath: string): Boolean;
+function IsMountPoint(const APath: String): Boolean;
 begin
   Result := IsVolumeRoot(NormalizeDir(APath));
 end;
 
-function IsProtectedFolder(const APath: string): Boolean;
+function IsProtectedFolder(const APath: String): Boolean;
 var
-  P, H: string;
+  P, H: String;
   I: Integer;
 begin
   P := NormalizeDir(APath);
@@ -164,8 +166,8 @@ begin
     // folders are left alone entirely.
     {$IFDEF WINDOWS}
     // Other drives (data disks, USB sticks) are; the Windows drive is not.
-    if PathIsUnder(P, NormalizeDir(ExtractFileDrive(GetEnvironmentVariable('SystemRoot')) + '\')) then
-      Exit(True);
+    if PathIsUnder(P, NormalizeDir(ExtractFileDrive(
+      GetEnvironmentVariable('SystemRoot')) + '\')) then Exit(True);
     {$ELSE}
     if not (PathIsUnder(P, '/media') or PathIsUnder(P, '/mnt') or
             PathIsUnder(P, '/run/media')) then
@@ -174,10 +176,12 @@ begin
   end;
   if IsMountPoint(P) then Exit(True);
   if NothingRemovableBelow(P) then Exit(True);
-  if PathIsUnder(P, CombinePath(H, '.config')) or PathIsUnder(P, CombinePath(H, '.local')) or
-     PathIsUnder(P, CombinePath(H, '.cache')) or PathIsUnder(P, CombinePath(H, '.var')) or
-     PathIsUnder(P, CombinePath(H, 'snap')) or PathIsUnder(P, CombinePath(H, '.mozilla')) then
-    Exit(True);
+  if PathIsUnder(P, CombinePath(H, '.config')) or
+    PathIsUnder(P, CombinePath(H, '.local')) or
+    PathIsUnder(P, CombinePath(H, '.cache')) or
+    PathIsUnder(P, CombinePath(H, '.var')) or
+    PathIsUnder(P, CombinePath(H, 'snap')) or
+    PathIsUnder(P, CombinePath(H, '.mozilla')) then Exit(True);
   {$IFDEF WINDOWS}
   if PathIsUnder(P, CombinePath(H, 'AppData')) then Exit(True);
   {$ENDIF}
@@ -187,11 +191,12 @@ begin
   Result := False;
 end;
 
-function RemoveEmptyTrees(ADirs, AJunk: TStrings; AKept: TStrings): TPruneResult;
+function RemoveEmptyTrees(ADirs, AJunk: TStrings;
+  AKept: TStrings): TPruneResult;
 var
   I: Integer;
   Log: TStringList;
-  LogName, Err: string;
+  LogName, Err: String;
 begin
   Result.Removed := 0;
   Result.JunkTrashed := 0;
@@ -204,40 +209,41 @@ begin
       begin
         Result.JunkTrashed := AJunk.Count;
         for I := 0 to AJunk.Count - 1 do
-          Log.Add(FormatDateTime('yyyy-mm-dd hh:nn:ss', Now) + #9'TRASHED'#9 + AJunk[I]);
+          Log.Add(FormatDateTime('yyyy-mm-dd hh:nn:ss', Now) +
+            #9'TRASHED'#9 + AJunk[I]);
       end
       else
       begin
-        Log.Add(FormatDateTime('yyyy-mm-dd hh:nn:ss', Now) + #9'TRASH FAILED'#9 + Err);
+        Log.Add(FormatDateTime('yyyy-mm-dd hh:nn:ss', Now) +
+          #9'TRASH FAILED'#9 + Err);
         Result.Failed := ADirs.Count;
         if AKept <> nil then
-          AKept.Add('(nothing removed)'#9'the junk files could not go to the ' + TrashName + ': ' + Err);
+          AKept.Add('(nothing removed)'#9'the junk files could not go to the ' +
+            TrashName + ': ' + Err);
         Exit;
       end;
     end;
-    for I := 0 to ADirs.Count - 1 do
-      if RemoveEmptyDir(ADirs[I]) then
+    for I := 0 to ADirs.Count - 1 do if RemoveEmptyDir(ADirs[I]) then
       begin
         Inc(Result.Removed);
-        Log.Add(FormatDateTime('yyyy-mm-dd hh:nn:ss', Now) + #9'REMOVED'#9 + ADirs[I]);
+        Log.Add(FormatDateTime('yyyy-mm-dd hh:nn:ss', Now) +
+          #9'REMOVED'#9 + ADirs[I]);
       end
       else
       begin
         Inc(Result.Failed);
         Err := LastErrorText;
-        Log.Add(FormatDateTime('yyyy-mm-dd hh:nn:ss', Now) + #9'KEPT'#9 + ADirs[I] +
-          ' (' + Err + ')');
+        Log.Add(FormatDateTime('yyyy-mm-dd hh:nn:ss', Now) +
+          #9'KEPT'#9 + ADirs[I] + ' (' + Err + ')');
         if AKept <> nil then AKept.Add(ADirs[I] + #9 + Err);
       end;
   finally
     LogName := Settings.ConfigFile('empty-folders.log');
     try
       with TFileStream.Create(LogName, IfThen(FileExists(LogName),
-        fmOpenReadWrite, fmCreate) or fmShareDenyWrite) do
-      try
+          fmOpenReadWrite, fmCreate) or fmShareDenyWrite) do try
         Seek(0, soEnd);
-        if Log.Count > 0 then
-          WriteBuffer(Log.Text[1], Length(Log.Text));
+        if Log.Count > 0 then WriteBuffer(Log.Text[1], Length(Log.Text));
       finally
         Free;
       end;
@@ -250,11 +256,11 @@ end;
 
 { The rules that need no look at the disk, plus a look at ADir itself; its
   parents are taken as already checked. Used while walking down a tree. }
-function SkipWhileWalking(const P, H: string): Boolean; forward;
+function SkipWhileWalking(const P, H: String): Boolean; forward;
 
-function NothingRemovableBelow(const APath: string): Boolean;
+function NothingRemovableBelow(const APath: String): Boolean;
 var
-  P, H, A: string;
+  P, H, A: String;
 begin
   P := NormalizeDir(APath);
   H := HomeDir;
@@ -270,18 +276,24 @@ begin
   end;
 end;
 
-function SkipWhileWalking(const P, H: string): Boolean;
+function SkipWhileWalking(const P, H: String): Boolean;
 begin
   Result := IsHiddenInHome(P, H) or IsAppDataRoot(P) or
     (Pos(PathDelim + '.git' + PathDelim, P + PathDelim) > 0) or
-    PathIsUnder(P, CombinePath(H, '.config')) or SamePath(P, CombinePath(H, '.config')) or
-    PathIsUnder(P, CombinePath(H, '.local')) or SamePath(P, CombinePath(H, '.local')) or
-    PathIsUnder(P, CombinePath(H, '.cache')) or SamePath(P, CombinePath(H, '.cache')) or
-    PathIsUnder(P, CombinePath(H, '.var')) or SamePath(P, CombinePath(H, '.var')) or
-    PathIsUnder(P, CombinePath(H, 'snap')) or SamePath(P, CombinePath(H, 'snap')) or
-    PathIsUnder(P, CombinePath(H, '.mozilla')) or SamePath(P, CombinePath(H, '.mozilla'));
+    PathIsUnder(P, CombinePath(H, '.config')) or
+    SamePath(P, CombinePath(H, '.config')) or
+    PathIsUnder(P, CombinePath(H, '.local')) or
+    SamePath(P, CombinePath(H, '.local')) or
+    PathIsUnder(P, CombinePath(H, '.cache')) or
+    SamePath(P, CombinePath(H, '.cache')) or
+    PathIsUnder(P, CombinePath(H, '.var')) or
+    SamePath(P, CombinePath(H, '.var')) or
+    PathIsUnder(P, CombinePath(H, 'snap')) or
+    SamePath(P, CombinePath(H, 'snap')) or PathIsUnder(P,
+    CombinePath(H, '.mozilla')) or SamePath(P, CombinePath(H, '.mozilla'));
   {$IFDEF WINDOWS}
-  Result := Result or PathIsUnder(P, CombinePath(H, 'AppData')) or SamePath(P, CombinePath(H, 'AppData'));
+  Result := Result or PathIsUnder(P, CombinePath(H, 'AppData')) or
+    SamePath(P, CombinePath(H, 'AppData'));
   {$ELSE}
   // Outside home, only the drive areas hold anything removable.
   if not Result and not SamePath(P, H) and not PathIsUnder(P, H) then
@@ -291,7 +303,7 @@ begin
   {$ENDIF}
 end;
 
-function TrashPaths(APaths: TStrings; out AError: string): Boolean;
+function TrashPaths(APaths: TStrings; out AError: String): Boolean;
 begin
   Result := uPlatform.TrashPaths(APaths, AError);
 end;
@@ -309,11 +321,11 @@ type
 { Returns True if ADir is (or would become) empty; appends removable folders
   in post-order (deepest first). A walk that stops early reports False for
   every folder it did not finish, so it never claims too much. }
-function Walk(const ADir: string; ADirs, AJunk: TStrings;
+function Walk(const ADir: String; ADirs, AJunk: TStrings;
   ALimits: PWalkLimits = nil): Boolean;
 var
   Entries: TDirEntries;
-  Err, N, Full: string;
+  Err, N, Full: String;
   I: Integer;
   LocalJunk: TStringList;
   LocalJunkOwner: specialize TOwned<TStringList>;
@@ -343,17 +355,14 @@ begin
   begin
     N := Entries[I].Name;
     Full := CombinePath(ADir, N);
-    if Entries[I].Failed then
-      AllEmpty := False
+    if Entries[I].Failed then AllEmpty := False
     else if Entries[I].Info.IsDir then
     begin
-      if N = '.git' then
-        AllEmpty := False
-      else if not Walk(Full, ADirs, AJunk, ALimits) then
-        AllEmpty := False;
+      if N = '.git' then AllEmpty := False
+      else if not Walk(Full, ADirs, AJunk, ALimits) then AllEmpty := False;
     end
-    else if Settings.JunkCountsAsEmpty and Entries[I].Info.IsFile and IsJunkName(N) then
-      LocalJunk.Add(Full)
+    else if Settings.JunkCountsAsEmpty and Entries[I].Info.IsFile and
+      IsJunkName(N) then LocalJunk.Add(Full)
     else
       AllEmpty := False;
   end;
@@ -368,12 +377,12 @@ begin
   end;
 end;
 
-procedure CollectEmptyTrees(const ARoot: string; AIncludeRoot: Boolean;
+procedure CollectEmptyTrees(const ARoot: String; AIncludeRoot: Boolean;
   ADirs, AJunk: TStrings);
 var
   RootEmpty: Boolean;
   I: Integer;
-  Prefix: string;
+  Prefix: String;
 begin
   ADirs.Clear;
   AJunk.Clear;
@@ -387,7 +396,7 @@ begin
     Prefix := NormalizeDir(ARoot) + PathDelim;
     for I := AJunk.Count - 1 downto 0 do
       if (Copy(AJunk[I], 1, Length(Prefix)) = Prefix) and
-         (Pos(PathDelim, Copy(AJunk[I], Length(Prefix) + 1, MaxInt)) = 0) then
+        (Pos(PathDelim, Copy(AJunk[I], Length(Prefix) + 1, MaxInt)) = 0) then
         AJunk.Delete(I);
   end;
 end;

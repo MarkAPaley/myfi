@@ -23,7 +23,7 @@ function NativeDragSupported: Boolean;
 function StartNativeDrag(AForm: TCustomForm; APaths: TStrings): Boolean;
 
 type
-  TDragOutReport = procedure(const AMsg: string) of object;
+  TDragOutReport = procedure(const AMsg: String) of object;
 var
   { Told how a native drag ended when it did not deliver the files, so the
     status bar can say why (GTK2 only). }
@@ -176,39 +176,39 @@ var
   FolderPidl: PItemIDList;
   Children: array of PItemIDList;
   DataObj: IDataObject;
-  Dir, Name: UnicodeString;
+  Dir, Name: unicodestring;
   Eaten, Attrs: ULONG;
   Effect: DWORD;
   I, N: Integer;
 begin
   Result := False;
-  if (APaths = nil) or (APaths.Count = 0) or not AForm.HandleAllocated then Exit;
+  if (APaths = nil) or (APaths.Count = 0) or not AForm.HandleAllocated then
+    Exit;
   // One pane's selection: every item shares this folder.
-  Dir := UnicodeString(ExtractFileDir(APaths[0]));
+  Dir := unicodestring(ExtractFileDir(APaths[0]));
   for I := 1 to APaths.Count - 1 do
-    if not SameText(ExtractFileDir(APaths[I]), ExtractFileDir(APaths[0])) then Exit;
+    if not SameText(ExtractFileDir(APaths[I]), ExtractFileDir(APaths[0])) then
+      Exit;
   if Failed(SHGetDesktopFolder(Desktop)) then Exit;
   FolderPidl := nil;
-  if Failed(SHParseDisplayName(PWideChar(Dir), nil, FolderPidl, 0, nil)) then Exit;
+  if Failed(SHParseDisplayName(pwidechar(Dir), nil, FolderPidl, 0, nil)) then
+    Exit;
   N := 0;
   SetLength(Children, APaths.Count);
   try
-    if FolderPidl^.mkid.cb = 0 then
-      Folder := Desktop
-    else if Failed(Desktop.BindToObject(FolderPidl, nil, IID_IShellFolder, Folder)) then
-      Exit;
+    if FolderPidl^.mkid.cb = 0 then Folder := Desktop
+    else if Failed(Desktop.BindToObject(FolderPidl, nil,
+      IID_IShellFolder, Folder)) then Exit;
     for I := 0 to APaths.Count - 1 do
     begin
-      Name := UnicodeString(ExtractFileName(APaths[I]));
+      Name := unicodestring(ExtractFileName(APaths[I]));
       Attrs := 0;
-      if Failed(Folder.ParseDisplayName(AForm.Handle, nil, PWideChar(Name), Eaten,
-        Children[N], Attrs)) then
-        Exit;
+      if Failed(Folder.ParseDisplayName(AForm.Handle, nil,
+        pwidechar(Name), Eaten, Children[N], Attrs)) then Exit;
       Inc(N);
     end;
-    if Failed(Folder.GetUIObjectOf(AForm.Handle, N, Children[0], IID_IDataObject,
-      nil, DataObj)) then
-      Exit;
+    if Failed(Folder.GetUIObjectOf(AForm.Handle, N, Children[0],
+      IID_IDataObject, nil, DataObj)) then Exit;
     // No drop source of our own: the shell supplies one, with drag images.
     // Modal until the drop; the target performs the copy or move.
     Effect := DROPEFFECT_NONE;
@@ -216,8 +216,7 @@ begin
       DROPEFFECT_COPY or DROPEFFECT_MOVE or DROPEFFECT_LINK, @Effect);
     Result := True;
   finally
-    for I := 0 to N - 1 do
-      CoTaskMemFree(Children[I]);
+    for I := 0 to N - 1 do CoTaskMemFree(Children[I]);
     CoTaskMemFree(FolderPidl);
   end;
 end;

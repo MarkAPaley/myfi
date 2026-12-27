@@ -14,10 +14,10 @@ uses
 type
   TBookmark = class
   public
-    Caption: string;      // label from the file, may be empty
-    URI: string;
-    function DisplayName: string;
-    function LocalPath: string;   // '' for non-local URIs
+    Caption: String;      // label from the file, may be empty
+    URI: String;
+    function DisplayName: String;
+    function LocalPath: String;   // '' for non-local URIs
   end;
 
   TBookmarkList = class
@@ -26,12 +26,12 @@ type
     function GetItem(I: Integer): TBookmark;
 
   public
-    class function FileName: string;
+    class function FileName: String;
     constructor Create;
-    procedure AddPath(const APath: string);
+    procedure AddPath(const APath: String);
     function Count: Integer;
     procedure Delete(I: Integer);
-    function IndexOfPath(const APath: string): Integer;
+    function IndexOfPath(const APath: String): Integer;
     procedure Load;
     procedure Move(I, ADelta: Integer);
     procedure Save;
@@ -41,9 +41,9 @@ type
 
 implementation
 
-function TBookmark.DisplayName: string;
+function TBookmark.DisplayName: String;
 var
-  P: string;
+  P: String;
 begin
   if Caption <> '' then Exit(Caption);
   P := LocalPath;
@@ -56,10 +56,9 @@ begin
     Result := URIDecode(URI);
 end;
 
-function TBookmark.LocalPath: string;
+function TBookmark.LocalPath: String;
 begin
-  if Copy(URI, 1, 7) = 'file://' then
-    Result := NormalizeDir(URIToPath(URI))
+  if Copy(URI, 1, 7) = 'file://' then Result := NormalizeDir(URIToPath(URI))
   else
     Result := '';
 end;
@@ -70,7 +69,7 @@ begin
   FItems := TList.Create;
 end;
 
-procedure TBookmarkList.AddPath(const APath: string);
+procedure TBookmarkList.AddPath(const APath: String);
 var
   B: TBookmark;
 begin
@@ -91,7 +90,7 @@ begin
   FItems.Delete(I);
 end;
 
-class function TBookmarkList.FileName: string;
+class function TBookmarkList.FileName: String;
 begin
   {$IFDEF WINDOWS}
   // No GTK to share with: kept beside myfi's own settings.
@@ -106,7 +105,7 @@ begin
   Result := TBookmark(FItems[I]);
 end;
 
-function TBookmarkList.IndexOfPath(const APath: string): Integer;
+function TBookmarkList.IndexOfPath(const APath: String): Integer;
 begin
   for Result := 0 to FItems.Count - 1 do
     if SamePath(Items[Result].LocalPath, APath) then Exit;
@@ -119,10 +118,9 @@ var
   SLOwner: specialize TOwned<TStringList>;
   I, Sp: Integer;
   B: TBookmark;
-  Line: string;
+  Line: String;
 begin
-  for I := 0 to FItems.Count - 1 do
-    TBookmark(FItems[I]).Free;
+  for I := 0 to FItems.Count - 1 do TBookmark(FItems[I]).Free;
   FItems.Clear;
   if not FileExists(FileName) then Exit;
   SL := SLOwner.Own(TStringList.Create);
@@ -163,8 +161,7 @@ begin
   for I := 0 to FItems.Count - 1 do
   begin
     SB.Append(Items[I].URI);
-    if Items[I].Caption <> '' then
-      SB.Append(' ').Append(Items[I].Caption);
+    if Items[I].Caption <> '' then SB.Append(' ').Append(Items[I].Caption);
     SB.Append(#10);
   end;
   AtomicWriteText(FileName, SB.ToString);
@@ -174,8 +171,7 @@ destructor TBookmarkList.Destroy;
 var
   I: Integer;
 begin
-  for I := 0 to FItems.Count - 1 do
-    TBookmark(FItems[I]).Free;
+  for I := 0 to FItems.Count - 1 do TBookmark(FItems[I]).Free;
   FItems.Free;
   inherited Destroy;
 end;

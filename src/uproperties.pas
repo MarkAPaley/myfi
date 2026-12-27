@@ -14,38 +14,45 @@ unit uProperties;
 interface
 
 uses
-  LCLType, Classes, SysUtils, Math, Forms, Controls, StdCtrls, ExtCtrls, ComCtrls, Graphics,
-  Clipbrd, Dialogs, Buttons, LazUTF8, {$IFDEF UNIX}BaseUnix, users,{$ENDIF} uOwned, uUtils, uPlatform, uHash, uFileItems, uDialogs;
+  LCLType, Classes, SysUtils, Math, Forms, Controls, StdCtrls,
+  ExtCtrls, ComCtrls, Graphics,
+  Clipbrd, Dialogs, Buttons, LazUTF8, {$IFDEF UNIX}BaseUnix,
+  users,{$ENDIF} uOwned, uUtils, uPlatform, uHash, uFileItems, uDialogs;
 
 type
   TPropTab = class
   protected
     FEm: Integer;
     FIsDir: Boolean;
-    FPath: string;
+    FPath: String;
     FSheet: TTabSheet;
-    function AddLabel(const S: string; X, Y, W: Integer; ABold: Boolean = False): TLabel;
-    function AddValue(const S: string; X, Y, W: Integer): TEdit;
+    function AddLabel(const S: String; X, Y, W: Integer;
+      ABold: Boolean = False): TLabel;
+    function AddValue(const S: String; X, Y, W: Integer): TEdit;
 
   public
-    class function Applies(const APath: string; AIsDir: Boolean): Boolean; virtual;
-    class function Title: string; virtual; abstract;
-    constructor Create(const APath: string; AIsDir: Boolean; ASheet: TTabSheet; AEm: Integer); virtual;
+    class function Applies(const APath: String; AIsDir: Boolean): Boolean;
+      virtual;
+    class function Title: String; virtual; abstract;
+    constructor Create(const APath: String; AIsDir: Boolean;
+      ASheet: TTabSheet; AEm: Integer); virtual;
     procedure Activated; virtual;     // tab became visible
     procedure Build; virtual; abstract;
     procedure Shutdown; virtual;      // dialog closing: stop any work
   end;
+
   TPropTabClass = class of TPropTab;
 
 procedure RegisterPropTab(AClass: TPropTabClass);
 { ATab, if given, is the title of the tab to open on (e.g. 'Open With'). }
-procedure ShowProperties(const APath: string; const ATab: string = '');
+procedure ShowProperties(const APath: String; const ATab: String = '');
 
 implementation
 
 {$IFDEF UNIX}
 uses
   uOpenWith;    // Open With and Allow launching
+
 {$ENDIF}
 
 var
@@ -59,7 +66,8 @@ end;
 
 { ---------- TPropTab ---------- }
 
-constructor TPropTab.Create(const APath: string; AIsDir: Boolean; ASheet: TTabSheet; AEm: Integer);
+constructor TPropTab.Create(const APath: String; AIsDir: Boolean;
+  ASheet: TTabSheet; AEm: Integer);
 begin
   inherited Create;
   FPath := APath;
@@ -72,7 +80,8 @@ procedure TPropTab.Activated;
 begin
 end;
 
-function TPropTab.AddLabel(const S: string; X, Y, W: Integer; ABold: Boolean): TLabel;
+function TPropTab.AddLabel(const S: String; X, Y, W: Integer;
+  ABold: Boolean): TLabel;
 begin
   Result := TLabel.Create(FSheet);
   Result.Parent := FSheet;
@@ -83,7 +92,7 @@ begin
   Result.SetBounds(X, Y, W, Round(FEm * 1.8));
 end;
 
-function TPropTab.AddValue(const S: string; X, Y, W: Integer): TEdit;
+function TPropTab.AddValue(const S: String; X, Y, W: Integer): TEdit;
 begin
   // Read-only edits: values can be selected and copied.
   Result := TEdit.Create(FSheet);
@@ -95,7 +104,7 @@ begin
   Result.SetBounds(X, Y + FEm div 6, W, Round(FEm * 1.6));
 end;
 
-class function TPropTab.Applies(const APath: string; AIsDir: Boolean): Boolean;
+class function TPropTab.Applies(const APath: String; AIsDir: Boolean): Boolean;
 begin
   Result := True;
 end;
@@ -112,10 +121,10 @@ type
     procedure Execute; override;
 
   public
-    Bytes: Int64;
-    Files, Dirs: Int64;
-    Path: string;
-    procedure Walk(const P: string);
+    Bytes: int64;
+    Files, Dirs: int64;
+    Path: String;
+    procedure Walk(const P: String);
   end;
 
   TGeneralTab = class(TPropTab)
@@ -125,7 +134,7 @@ type
     FTimer: TTimer;
     procedure Tick(Sender: TObject);
   public
-    class function Title: string; override;
+    class function Title: String; override;
     procedure Build; override;
     procedure Shutdown; override;
   end;
@@ -135,10 +144,10 @@ begin
   Walk(Path);
 end;
 
-procedure TStatThread.Walk(const P: string);
+procedure TStatThread.Walk(const P: String);
 var
   Entries: TDirEntries;
-  Err: string;
+  Err: String;
   I: Integer;
 begin
   if not ReadDirEntries(P, Entries, Err) then Exit;
@@ -159,28 +168,28 @@ begin
   end;
 end;
 
-function ModeString(M: LongWord): string;
+function ModeString(M: longword): String;
 const
-  Flags: array[0..8] of Char = ('r', 'w', 'x', 'r', 'w', 'x', 'r', 'w', 'x');
+  Flags: array[0..8] of char = ('r', 'w', 'x', 'r', 'w', 'x', 'r', 'w', 'x');
 var
   I: Integer;
 begin
   Result := '';
-  for I := 0 to 8 do
-    if (M and (1 shl (8 - I))) <> 0 then Result := Result + Flags[I] else Result := Result + '-';
+  for I := 0 to 8 do if (M and (1 shl (8 - I))) <> 0 then
+      Result := Result + Flags[I] else Result := Result + '-';
 end;
 
 { The attributes Windows shows, in words. }
-function AttrString(A: LongWord): string;
+function AttrString(A: longword): String;
 const
-  Names: array[0..4] of string = ('Read-only', 'Hidden', 'System', 'Archive', 'Compressed');
-  Bits: array[0..4] of LongWord = ($1, $2, $4, $20, $800);
+  Names: array[0..4] of String =
+    ('Read-only', 'Hidden', 'System', 'Archive', 'Compressed');
+  Bits: array[0..4] of longword = ($1, $2, $4, $20, $800);
 var
   I: Integer;
 begin
   Result := '';
-  for I := Low(Bits) to High(Bits) do
-    if A and Bits[I] <> 0 then
+  for I := Low(Bits) to High(Bits) do if A and Bits[I] <> 0 then
     begin
       if Result <> '' then Result := Result + ', ';
       Result := Result + Names[I];
@@ -193,12 +202,12 @@ var
   St, LSt: TFileInfo;
   Born: TDateTime;
   Y, LW, VW: Integer;
-  FreeB, TotalB: Int64;
-  Mime, Kind, S: string;
+  FreeB, TotalB: int64;
+  Mime, Kind, S: String;
   Item: TFileItem;
   ItemOwner: specialize TOwned<TFileItem>;
 
-  procedure Row(const ALabel, AValue: string);
+  procedure Row(const ALabel, AValue: String);
   begin
     AddLabel(ALabel, FEm, Y, LW, True);
     AddValue(AValue, FEm + LW, Y, VW);
@@ -220,8 +229,7 @@ begin
   Kind := Item.Kind;
   Row('Name', PathDisplayName(FPath));
   Row('Location', ExtractFileDir(FPath));
-  if LSt.IsLink then
-    Row('Link to', ReadLinkTarget(FPath));
+  if LSt.IsLink then Row('Link to', ReadLinkTarget(FPath));
   if FIsDir then
   begin
     Row('Kind', 'Folder');
@@ -242,7 +250,8 @@ begin
     S := Kind;
     if Mime <> '' then S := S + '  (' + Mime + ')';
     Row('Kind', S);
-    Row('Size', FormatSize(St.Size) + '  (' + FormatCount(St.Size) + ' bytes)');
+    Row('Size', FormatSize(St.Size) + '  (' + FormatCount(St.Size) +
+      ' bytes)');
   end;
   if CreatedTime(FPath, Born) then
     Row('Created', FormatDateTime('yyyy-mm-dd hh:nn:ss', Born))
@@ -252,7 +261,8 @@ begin
   Row('Accessed', FormatDateTime('yyyy-mm-dd hh:nn:ss', St.ATime));
   {$IFDEF UNIX}
   Row('Owner', GetUserName(St.Uid) + ' : ' + GetGroupName(St.Gid));
-  Row('Permissions', ModeString(St.Mode) + Format('  (%s)', [OctStr(St.Mode and &777, 3)]));
+  Row('Permissions', ModeString(St.Mode) + Format('  (%s)',
+    [OctStr(St.Mode and &777, 3)]));
   {$ELSE}
   Row('Attributes', AttrString(St.Attr));
   {$ENDIF}
@@ -275,14 +285,14 @@ procedure TGeneralTab.Tick(Sender: TObject);
 begin
   if FThread = nil then Exit;
   FSizeValue.Text := Format('%s  —  %s files, %s folders',
-    [FormatSize(FThread.Bytes), FormatCount(FThread.Files), FormatCount(FThread.Dirs)]);
-  if FThread.Finished then
-    FTimer.Enabled := False
+    [FormatSize(FThread.Bytes), FormatCount(FThread.Files),
+    FormatCount(FThread.Dirs)]);
+  if FThread.Finished then FTimer.Enabled := False
   else
     FSizeValue.Text := FSizeValue.Text + '  (counting…)';
 end;
 
-class function TGeneralTab.Title: string;
+class function TGeneralTab.Title: String;
 begin
   Result := 'General';
 end;
@@ -293,17 +303,19 @@ type
   { For the root of a drive or mounted volume: what it is and how full. }
   TDriveTab = class(TPropTab)
   public
-    class function Applies(const APath: string; AIsDir: Boolean): Boolean; override;
-    class function Title: string; override;
+    class function Applies(const APath: String; AIsDir: Boolean): Boolean;
+      override;
+    class function Title: String; override;
     procedure Build; override;
   end;
 
-class function TDriveTab.Applies(const APath: string; AIsDir: Boolean): Boolean;
+class function TDriveTab.Applies(const APath: String;
+  AIsDir: Boolean): Boolean;
 begin
   Result := AIsDir and IsVolumeRoot(APath);
 end;
 
-class function TDriveTab.Title: string;
+class function TDriveTab.Title: String;
 begin
   Result := 'Drive';
 end;
@@ -311,18 +323,18 @@ end;
 procedure TDriveTab.Build;
 var
   Y, LW, VW: Integer;
-  FreeB, TotalB, UsedB: Int64;
-  Device, FsType, VolLabel: string;
+  FreeB, TotalB, UsedB: int64;
+  Device, FsType, VolLabel: String;
   Bar: TProgressBar;
 
-  procedure Row(const ALabel, AValue: string);
+  procedure Row(const ALabel, AValue: String);
   begin
     AddLabel(ALabel, FEm, Y, LW, True);
     AddValue(AValue, FEm + LW, Y, VW);
     Inc(Y, Round(FEm * 1.9));
   end;
 
-  function Bytes(N: Int64): string;
+  function Bytes(N: int64): String;
   begin
     Result := FormatSize(N) + '  (' + FormatCount(N) + ' bytes)';
   end;
@@ -350,7 +362,8 @@ begin
   UsedB := Max(0, TotalB - FreeB);
   Inc(Y, FEm div 2);
   Row('Capacity', Bytes(TotalB));
-  Row('Used', Bytes(UsedB) + Format('  — %d%%', [Round(UsedB * 100 / TotalB)]));
+  Row('Used', Bytes(UsedB) + Format('  — %d%%',
+    [Round(UsedB * 100 / TotalB)]));
   Row('Free', Bytes(FreeB));
   Inc(Y, FEm div 2);
   Bar := TProgressBar.Create(FSheet);
@@ -369,11 +382,11 @@ type
     procedure Execute; override;
 
   public
-    DoneBytes: Int64;
+    DoneBytes: int64;
     Hasher: TMultiHasher;
     OK: Boolean;
-    Path: string;
-    procedure Progress(ADone: Int64; var ACancel: Boolean);
+    Path: String;
+    procedure Progress(ADone: int64; var ACancel: Boolean);
     destructor Destroy; override;
   end;
 
@@ -387,7 +400,7 @@ type
     FStatus: TLabel;
     FThread: THashThread;
     FTimer: TTimer;
-    FTotal: Int64;
+    FTotal: int64;
     procedure CancelClick(Sender: TObject);
     procedure CompareClick(Sender: TObject);
     procedure InputChange(Sender: TObject);
@@ -396,8 +409,9 @@ type
     procedure Tick(Sender: TObject);
 
   public
-    class function Applies(const APath: string; AIsDir: Boolean): Boolean; override;
-    class function Title: string; override;
+    class function Applies(const APath: String; AIsDir: Boolean): Boolean;
+      override;
+    class function Title: String; override;
     procedure Activated; override;
     procedure Build; override;
     procedure Shutdown; override;
@@ -405,10 +419,11 @@ type
 
 procedure THashThread.Execute;
 begin
-  OK := HashFile(Path, [haMD5, haSHA1, haSHA256, haSHA512, haCRC32], Hasher, @Progress);
+  OK := HashFile(Path, [haMD5, haSHA1, haSHA256, haSHA512, haCRC32],
+    Hasher, @Progress);
 end;
 
-procedure THashThread.Progress(ADone: Int64; var ACancel: Boolean);
+procedure THashThread.Progress(ADone: int64; var ACancel: Boolean);
 begin
   DoneBytes := ADone;
   ACancel := Terminated;
@@ -425,7 +440,7 @@ begin
   if not FStarted then Start;
 end;
 
-class function THashTab.Applies(const APath: string; AIsDir: Boolean): Boolean;
+class function THashTab.Applies(const APath: String; AIsDir: Boolean): Boolean;
 begin
   Result := not AIsDir;
 end;
@@ -507,7 +522,7 @@ procedure THashTab.RunCompare;
 const
   Seps = [' ', #9, #10, #13, '=', '(', ')', '*', ',', ';', ':'];
 var
-  Text, Tok: string;
+  Text, Tok: String;
   A, Hit: THashAlgo;
   Found: Boolean;
   I, J: Integer;
@@ -525,28 +540,28 @@ begin
     Tok := Copy(Text, I, J - I);
     I := J;
     if Tok = '' then Continue;
-    for A := Low(THashAlgo) to High(THashAlgo) do
-      if Tok = FEdits[A].Text then
+    for A := Low(THashAlgo) to High(THashAlgo) do if Tok = FEdits[A].Text then
       begin
         Hit := A;
         Found := True;
         Break;
       end;
   end;
-  for A := Low(THashAlgo) to High(THashAlgo) do
-    if Found and (A = Hit) then
+  for A := Low(THashAlgo) to High(THashAlgo) do if Found and (A = Hit) then
       FEdits[A].Color := TColor($B0F0B0)
     else
       FEdits[A].Color := clDefault;
   if Trim(Text) = '' then
   begin
     FInput.Color := clDefault;
-    FStatus.Caption := 'Done. Paste a published checksum into Check, or use Compare with clipboard.';
+    FStatus.Caption :=
+      'Done. Paste a published checksum into Check, or use Compare with clipboard.';
   end
   else if Found then
   begin
     FInput.Color := TColor($B0F0B0);
-    FStatus.Caption := 'Match: this is the file''s ' + HashAlgoNames[Hit] + '.';
+    FStatus.Caption := 'Match: this is the file''s ' +
+      HashAlgoNames[Hit] + '.';
   end
   else
   begin
@@ -583,8 +598,7 @@ var
   A: THashAlgo;
 begin
   if FThread = nil then Exit;
-  if FTotal > 0 then
-    FBar.Position := Round(FThread.DoneBytes * 1000 / FTotal);
+  if FTotal > 0 then FBar.Position := Round(FThread.DoneBytes * 1000 / FTotal);
   if not FThread.Finished then Exit;
   FTimer.Enabled := False;
   FCancel.Enabled := False;
@@ -597,13 +611,12 @@ begin
     FReady := True;
     RunCompare;  // sets the status, and checks anything pasted while hashing
   end
-  else if FThread.Terminated then
-    FStatus.Caption := 'Cancelled.'
+  else if FThread.Terminated then FStatus.Caption := 'Cancelled.'
   else
     FStatus.Caption := 'Could not read the file.';
 end;
 
-class function THashTab.Title: string;
+class function THashTab.Title: String;
 begin
   Result := 'Hashes';
 end;
@@ -625,7 +638,7 @@ type
     procedure LaunchChange(Sender: TObject);
 
   public
-    class function Title: string; override;
+    class function Title: String; override;
     procedure Build; override;
   end;
 
@@ -637,13 +650,14 @@ begin
     MessageDlg('Permissions changed.', mtInformation, [mbOK], 0);
   end
   else
-    MessageDlg('Could not change permissions: ' + SysErrorMessage(fpgeterrno), mtError, [mbOK], 0);
+    MessageDlg('Could not change permissions: ' +
+      SysErrorMessage(fpgeterrno), mtError, [mbOK], 0);
 end;
 
 procedure TPermTab.Build;
 const
-  Who: array[0..2] of string = ('Owner', 'Group', 'Others');
-  What: array[0..2] of string = ('Read', 'Write', 'Execute');
+  Who: array[0..2] of String = ('Owner', 'Group', 'Others');
+  What: array[0..2] of String = ('Read', 'Write', 'Execute');
 var
   St: Stat;
   R, C, Y, X0, CW: Integer;
@@ -659,13 +673,13 @@ begin
   end;
   FMode := St.st_mode;
   Mine := St.st_uid = FpGetuid;
-  AddLabel('Owner: ' + GetUserName(St.st_uid) + '    Group: ' + GetGroupName(St.st_gid),
+  AddLabel('Owner: ' + GetUserName(St.st_uid) + '    Group: ' +
+    GetGroupName(St.st_gid),
     FEm, FEm, 40 * FEm);
   X0 := FEm + 8 * FEm;
   CW := 8 * FEm;
   Y := FEm * 3;
-  for C := 0 to 2 do
-    AddLabel(What[C], X0 + C * CW, Y, CW, True);
+  for C := 0 to 2 do AddLabel(What[C], X0 + C * CW, Y, CW, True);
   if FIsDir then
   begin
     AddLabel('(list)', X0, Y + Round(FEm * 1.2), CW);
@@ -707,8 +721,8 @@ begin
   Btn.Enabled := Mine;
   Btn.OnClick := @ApplyClick;
   SizeButton(Btn, FEm, Y + FEm * 3, 8 * FEm, FEm);
-  if not Mine then
-    AddLabel('Only the owner can change permissions.', Btn.Left + Btn.Width + FEm,
+  if not Mine then AddLabel('Only the owner can change permissions.',
+      Btn.Left + Btn.Width + FEm,
       Y + FEm * 3, 30 * FEm);
 end;
 
@@ -726,12 +740,13 @@ begin
     if FpChmod(FPath, Bits and &7777) <> 0 then
     begin
       FLaunch.Checked := not FLaunch.Checked;
-      MessageDlg('Could not change permissions: ' + SysErrorMessage(fpgeterrno), mtError, [mbOK], 0);
+      MessageDlg('Could not change permissions: ' +
+        SysErrorMessage(fpgeterrno), mtError, [mbOK], 0);
       Exit;
     end;
     FMode := Bits;
-    for I := 0 to 2 do
-      FChecks[I * 3 + 2].Checked := (Bits and (1 shl (6 - I * 3))) <> 0;
+    for I := 0 to 2 do FChecks[I * 3 + 2].Checked :=
+        (Bits and (1 shl (6 - I * 3))) <> 0;
   finally
     FSyncing := False;
   end;
@@ -749,7 +764,8 @@ begin
       FSyncing := False;
     end;
   end;
-  FOctal.Caption := 'Mode: ' + ModeString(CurrentBits) + '   (' + OctStr(CurrentBits and &777, 3) + ')';
+  FOctal.Caption := 'Mode: ' + ModeString(CurrentBits) + '   (' +
+    OctStr(CurrentBits and &777, 3) + ')';
 end;
 
 function TPermTab.CurrentBits: TMode;
@@ -757,11 +773,11 @@ var
   I: Integer;
 begin
   Result := FMode and not TMode(&777);
-  for I := 0 to 8 do
-    if FChecks[I].Checked then Result := Result or (1 shl (8 - I));
+  for I := 0 to 8 do if FChecks[I].Checked then
+      Result := Result or (1 shl (8 - I));
 end;
 
-class function TPermTab.Title: string;
+class function TPermTab.Title: String;
 begin
   Result := 'Permissions';
 end;
@@ -776,11 +792,11 @@ type
   TOpenWithTab = class(TPropTab)
   private
     FApps: TListBox;
-    FDefault: string;          // desktop id of the default app
+    FDefault: String;          // desktop id of the default app
     FDefaultLabel: TLabel;
     FFilled: Boolean;
     FIds, FFiles: TStringList; // parallel to FApps.Items
-    FMime: string;
+    FMime: String;
     FOpenBtn, FDefaultBtn, FAddBtn, FRemoveBtn: TButton;
     FStatus: TLabel;
     procedure AddClick(Sender: TObject);
@@ -791,19 +807,21 @@ type
     procedure SelChange(Sender: TObject; User: Boolean);
 
   public
-    class function Applies(const APath: string; AIsDir: Boolean): Boolean; override;
-    class function Title: string; override;
+    class function Applies(const APath: String; AIsDir: Boolean): Boolean;
+      override;
+    class function Title: String; override;
     procedure Activated; override;
     procedure Build; override;
     destructor Destroy; override;
   end;
 
-class function TOpenWithTab.Applies(const APath: string; AIsDir: Boolean): Boolean;
+class function TOpenWithTab.Applies(const APath: String;
+  AIsDir: Boolean): Boolean;
 begin
   Result := not AIsDir;
 end;
 
-class function TOpenWithTab.Title: string;
+class function TOpenWithTab.Title: String;
 begin
   Result := 'Open With';
 end;
@@ -844,7 +862,8 @@ begin
   FDefaultBtn.Caption := 'Set as default';
   FDefaultBtn.Enabled := False;
   FDefaultBtn.OnClick := @DefaultClick;
-  SizeButton(FDefaultBtn, FOpenBtn.Left + FOpenBtn.Width + FEm, FOpenBtn.Top, 12 * FEm, FEm);
+  SizeButton(FDefaultBtn, FOpenBtn.Left + FOpenBtn.Width + FEm,
+    FOpenBtn.Top, 12 * FEm, FEm);
   // Add and Remove at the list's right edge, on the same row.
   FAddBtn := TButton.Create(FSheet);
   FAddBtn.Parent := FSheet;
@@ -866,7 +885,7 @@ procedure TOpenWithTab.Fill;
 var
   Names: TStringList;
   NamesOwner: specialize TOwned<TStringList>;
-  Keep: string;
+  Keep: String;
   I: Integer;
 begin
   FFilled := True;
@@ -875,15 +894,14 @@ begin
   FApps.Items.Clear;
   Names := NamesOwner.Own(TStringList.Create);
   ListOpenWithApps(FPath, FMime, FDefault, FIds, FFiles, Names);
-  for I := 0 to Names.Count - 1 do
-    if FIds[I] = FDefault then
+  for I := 0 to Names.Count - 1 do if FIds[I] = FDefault then
       FApps.Items.Add(Names[I] + '   (default)')
     else
       FApps.Items.Add(Names[I]);
-  if FMime = '' then
-    FDefaultLabel.Caption := 'The type of this file is unknown.'
-  else if FDefault <> '' then
-    FDefaultLabel.Caption := 'Type: ' + FMime + '     Default: ' +
+  if FMime = '' then FDefaultLabel.Caption :=
+      'The type of this file is unknown.'
+  else if FDefault <> '' then FDefaultLabel.Caption :=
+      'Type: ' + FMime + '     Default: ' +
       DesktopName(FindDesktopFile(FDefault), FDefault)
   else
     FDefaultLabel.Caption := 'Type: ' + FMime + '     No default application';
@@ -909,10 +927,11 @@ end;
 
 procedure TOpenWithTab.AddClick(Sender: TObject);
 var
-  Id, Name, Err: string;
+  Id, Name, Err: String;
 begin
   if FMime = '' then Exit;
-  if not PickApplication(ExtractFileName(FPath) + ' (' + FMime + ')', Id, Name) then Exit;
+  if not PickApplication(ExtractFileName(FPath) + ' (' + FMime +
+    ')', Id, Name) then Exit;
   if not SetOpenWithListed(FMime, Id, True, Err) then
   begin
     MessageDlg('Could not add ' + Name + ': ' + Err, mtError, [mbOK], 0);
@@ -924,13 +943,14 @@ begin
   if FApps.ItemIndex >= 0 then
     FStatus.Caption := Name + ' is now in the list for ' + FMime + ' files.'
   else
-    FStatus.Caption := Name + ' was added, but the system does not list it: its ' +
+    FStatus.Caption := Name +
+      ' was added, but the system does not list it: its ' +
       'desktop file may be faulty.';
 end;
 
 procedure TOpenWithTab.RemoveClick(Sender: TObject);
 var
-  Id, Name, Err: string;
+  Id, Name, Err: String;
 begin
   if FApps.ItemIndex < 0 then Exit;
   Id := FIds[FApps.ItemIndex];
@@ -954,13 +974,14 @@ end;
 
 procedure TOpenWithTab.DefaultClick(Sender: TObject);
 var
-  Output, Id: string;
+  Output, Id: String;
 begin
   if FApps.ItemIndex < 0 then Exit;
   Id := FIds[FApps.ItemIndex];
   if RunCapture('xdg-mime', ['default', Id, FMime], Output) <> 0 then
   begin
-    MessageDlg('Could not set the default application: ' + Trim(Output), mtError, [mbOK], 0);
+    MessageDlg('Could not set the default application: ' +
+      Trim(Output), mtError, [mbOK], 0);
     Exit;
   end;
   Fill;
@@ -973,23 +994,25 @@ end;
 type
   TShareTab = class(TPropTab)
   private
-    FExisting: string;
+    FExisting: String;
     FName, FComment: TEdit;
     FShareBtn, FUnshareBtn: TButton;
     FStatus: TLabel;
     FWritable, FGuest: TCheckBox;
     procedure LoadExisting;
-    function Prerequisites(out AWhy: string): Boolean;
+    function Prerequisites(out AWhy: String): Boolean;
     procedure ShareClick(Sender: TObject);
     procedure UnshareClick(Sender: TObject);
 
   public
-    class function Applies(const APath: string; AIsDir: Boolean): Boolean; override;
-    class function Title: string; override;
+    class function Applies(const APath: String; AIsDir: Boolean): Boolean;
+      override;
+    class function Title: String; override;
     procedure Build; override;
   end;
 
-class function TShareTab.Applies(const APath: string; AIsDir: Boolean): Boolean;
+class function TShareTab.Applies(const APath: String;
+  AIsDir: Boolean): Boolean;
 begin
   Result := AIsDir;
 end;
@@ -997,7 +1020,7 @@ end;
 procedure TShareTab.Build;
 var
   Y, LW: Integer;
-  Why: string;
+  Why: String;
 begin
   LW := 9 * FEm;
   Y := FEm;
@@ -1031,7 +1054,8 @@ begin
   FUnshareBtn.Parent := FSheet;
   FUnshareBtn.Caption := 'Stop sharing';
   FUnshareBtn.OnClick := @UnshareClick;
-  SizeButton(FUnshareBtn, FShareBtn.Left + FShareBtn.Width + FEm, Y, 10 * FEm, FEm);
+  SizeButton(FUnshareBtn, FShareBtn.Left + FShareBtn.Width +
+    FEm, Y, 10 * FEm, FEm);
   Inc(Y, Max(Round(FEm * 2.8), FShareBtn.Height + FEm div 2));
   FStatus := AddLabel('', FEm, Y, 45 * FEm);
   FStatus.WordWrap := True;
@@ -1055,7 +1079,7 @@ end;
 
 procedure TShareTab.LoadExisting;
 var
-  Output, Line, Section: string;
+  Output, Line, Section: String;
   Lines: TStringList;
   LinesOwner: specialize TOwned<TStringList>;
   I: Integer;
@@ -1093,9 +1117,9 @@ begin
   end;
 end;
 
-function TShareTab.Prerequisites(out AWhy: string): Boolean;
+function TShareTab.Prerequisites(out AWhy: String): Boolean;
 var
-  Groups: string;
+  Groups: String;
 begin
   AWhy := '';
   if FindExe('net') = '' then
@@ -1106,8 +1130,7 @@ begin
   RunCapture('id', ['-nG'], Groups);
   if Pos(' sambashare ', ' ' + Trim(Groups) + ' ') = 0 then
   begin
-    AWhy := 'You are not in the "sambashare" group. Run: sudo usermod -aG sambashare $USER' +
-      ', then log out and back in.';
+    AWhy := 'You are not in the "sambashare" group. Run: sudo usermod -aG sambashare $USER' + ', then log out and back in.';
     Exit(False);
   end;
   Result := True;
@@ -1115,15 +1138,15 @@ end;
 
 procedure TShareTab.ShareClick(Sender: TObject);
 var
-  Output, Acl, Guest: string;
+  Output, Acl, Guest: String;
 begin
   if Trim(FName.Text) = '' then Exit;
   if FWritable.Checked then Acl := 'Everyone:F' else Acl := 'Everyone:R';
   if FGuest.Checked then Guest := 'guest_ok=y' else Guest := 'guest_ok=n';
   if (FExisting <> '') and (FExisting <> Trim(FName.Text)) then
     RunCapture('net', ['usershare', 'delete', FExisting], Output);
-  if RunCapture('net', ['usershare', 'add', Trim(FName.Text), FPath, FComment.Text, Acl, Guest],
-       Output) = 0 then
+  if RunCapture('net', ['usershare', 'add', Trim(FName.Text),
+    FPath, FComment.Text, Acl, Guest], Output) = 0 then
   begin
     FExisting := Trim(FName.Text);
     FStatus.Caption := 'Shared as "' + FExisting + '".';
@@ -1132,14 +1155,14 @@ begin
     FStatus.Caption := 'Sharing failed: ' + Trim(Output);
 end;
 
-class function TShareTab.Title: string;
+class function TShareTab.Title: String;
 begin
   Result := 'Sharing';
 end;
 
 procedure TShareTab.UnshareClick(Sender: TObject);
 var
-  Output: string;
+  Output: String;
 begin
   if FExisting = '' then
   begin
@@ -1242,8 +1265,7 @@ procedure TPropForm.FormClose(Sender: TObject; var CloseAction: TCloseAction);
 var
   I: Integer;
 begin
-  for I := 0 to Tabs.Count - 1 do
-    TPropTab(Tabs[I]).Shutdown;
+  for I := 0 to Tabs.Count - 1 do TPropTab(Tabs[I]).Shutdown;
 end;
 
 procedure TPropForm.PageChange(Sender: TObject);
@@ -1252,7 +1274,7 @@ begin
     TPropTab(Tabs[Pages.ActivePageIndex]).Activated;
 end;
 
-procedure ShowProperties(const APath, ATab: string);
+procedure ShowProperties(const APath, ATab: String);
 var
   F: TPropForm;
   Em, I: Integer;
@@ -1276,7 +1298,8 @@ begin
     F.ClientHeight := 30 * Em;
     F.Pages := TPageControl.Create(F);
     F.Pages.Parent := F;
-    F.Pages.SetBounds(Em div 2, Em div 2, F.ClientWidth - Em, F.ClientHeight - Em * 4);
+    F.Pages.SetBounds(Em div 2, Em div 2, F.ClientWidth - Em,
+      F.ClientHeight - Em * 4);
     for I := 0 to TabClasses.Count - 1 do
     begin
       Cls := TPropTabClass(TabClasses[I]);
@@ -1296,7 +1319,8 @@ begin
     // shorter.
     BH := ButtonHeight([CloseBtn], Em);
     F.ClientHeight := F.ClientHeight + Max(0, BH - Em * 2);
-    PlaceButtonsRight([CloseBtn], F.ClientWidth - Em, F.ClientHeight - BH - Round(Em * 0.9), 8 * Em, Em);
+    PlaceButtonsRight([CloseBtn], F.ClientWidth - Em, F.ClientHeight -
+      BH - Round(Em * 0.9), 8 * Em, Em);
     if F.Tabs.Count > 0 then
     begin
       F.Pages.ActivePageIndex := 0;

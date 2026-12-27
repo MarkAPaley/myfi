@@ -15,9 +15,11 @@ unit uFilePane;
 interface
 
 uses
-  Classes, SysUtils, Types, Math, contnrs, Controls, Graphics, Grids, ExtCtrls, StdCtrls,
+  Classes, SysUtils, Types, Math, contnrs, Controls, Graphics,
+  Grids, ExtCtrls, StdCtrls,
   ComCtrls, LCLType, LCLIntf, Menus, Forms, LazUTF8, Masks,
-  uOwned, uUtils, uPlatform, uSettings, uFileItems, uEmptyDirs, uMenuItems, uWait;
+  uOwned, uUtils, uPlatform, uSettings, uFileItems, uEmptyDirs,
+  uMenuItems, uWait;
 
 type
   TColId = (ciName, ciType, ciSize, ciDate);
@@ -25,9 +27,9 @@ type
   TPaneTab = class
   public
     Back, Forward: TStringList;
-    CursorName: string;
-    Dir: string;
-    constructor Create(const ADir: string);
+    CursorName: String;
+    Dir: String;
+    constructor Create(const ADir: String);
     destructor Destroy; override;
   end;
 
@@ -36,7 +38,8 @@ type
     an ordinary header click. }
   TPaneGrid = class(TDrawGrid)
   protected
-    procedure MouseDown(Button: TMouseButton; Shift: TShiftState; X, Y: Integer); override;
+    procedure MouseDown(Button: TMouseButton; Shift: TShiftState;
+      X, Y: Integer); override;
     procedure MouseMove(Shift: TShiftState; X, Y: Integer); override;
   public
     SizableCol: Integer;
@@ -46,7 +49,8 @@ type
 
   TFilePane = class;
   TPaneOpenEvent = procedure(APane: TFilePane; AItem: TFileItem) of object;
-  TPaneMenuEvent = procedure(APane: TFilePane; const AScreenPt: TPoint; ABackground: Boolean) of object;
+  TPaneMenuEvent = procedure(APane: TFilePane; const AScreenPt: TPoint;
+    ABackground: Boolean) of object;
   TPaneZoomEvent = procedure(APane: TFilePane; ADelta: Integer) of object;
 
   TFilePane = class(TCustomPanel)
@@ -55,28 +59,33 @@ type
     FAnchorRow: Integer;
     FClosedTabs: TList;        // closed tabs, newest last, for ReopenTab
     FCols: array of TColId;
-    FContentW: Integer;       // width the Name and Type columns need, scroll bar included
+    FContentW: Integer;
+    // width the Name and Type columns need, scroll bar included
     FCurTab: Integer;
-    FDeferRow: Integer;       // click on a selected row: narrow to it on release
-    FDir: string;
-    FDirStamp: Int64;
+    FDeferRow: Integer;
+    // click on a selected row: narrow to it on release
+    FDir: String;
+    FDirStamp: int64;
     FDragArmed: Boolean;
     FDragStart: TPoint;
     FEm, FRowH: Integer;
-    FError: string;
-    FFilter: string;          // names shown must contain this (or match it, with * ?)
+    FError: String;
+    FFilter: String;
+    // names shown must contain this (or match it, with * ?)
     FFiltered: Integer;       // items the filter hides
     FFilterEdit: TEdit;
     FGrid: TPaneGrid;
-    FGridH, FGridW: Integer;  // size LayoutColumns last saw: a drag survives until it changes
+    FGridH, FGridW: Integer;
+    // size LayoutColumns last saw: a drag survives until it changes
     FHeaderMenu: TPopupMenu;
     FHoverRow: Integer;
     FIndex: Integer;
     FInTrash: Boolean;        // the folder is a Trash's files folder
     FItems: TFileList;
     FLineColor, FHoverColor, FDimColor, FSelInactive, FFolderColor: TColor;
-    FNameDragDir: string;     // the folder FNameDragW was dragged in
-    FNameDragW: Integer;      // Name width the user dragged; 0: fit the names on screen
+    FNameDragDir: String;     // the folder FNameDragW was dragged in
+    FNameDragW: Integer;
+    // Name width the user dragged; 0: fit the names on screen
     FOnActivate: TNotifyEvent;
     FOnChange: TNotifyEvent;
     FOnMenu: TPaneMenuEvent;
@@ -86,7 +95,7 @@ type
     FSizeGen: Integer;
     FTabs: TList;
     FTabsCtl: TTabControl;
-    FTypeAhead: string;
+    FTypeAhead: String;
     FTypeAheadTick: QWord;
     { The ".." row: shown first, except at the top of a drive. It is not in
       FItems, so no command ever acts on it; FUpItem only draws it. }
@@ -94,38 +103,46 @@ type
     FUpItem: TFileItem;
     procedure ApplySortFromSettings;
     procedure Changed;
-    function ColTitle(ACol: TColId): string;
+    function ColTitle(ACol: TColId): String;
     procedure ComputeColors;
     function CurTab: TPaneTab;
-    procedure DoNavigate(const ADir: string; AAddHistory: Boolean; const ASelectName: string);
+    procedure DoNavigate(const ADir: String; AAddHistory: Boolean;
+      const ASelectName: String);
     procedure DrawGlyph(C: TCanvas; const R: TRect; AItem: TFileItem);
     procedure FilterChange(Sender: TObject);
-    procedure FilterKeyDown(Sender: TObject; var Key: Word; Shift: TShiftState);
-    function FilterMatches(const AName: string): Boolean;
+    procedure FilterKeyDown(Sender: TObject; var Key: word;
+      Shift: TShiftState);
+    function FilterMatches(const AName: String): Boolean;
     function FirstItemRow: Integer;
     procedure GridDblClick(Sender: TObject);
-    procedure GridDrawCell(Sender: TObject; ACol, ARow: Integer; ARect: TRect; AState: TGridDrawState);
+    procedure GridDrawCell(Sender: TObject; ACol, ARow: Integer;
+      ARect: TRect; AState: TGridDrawState);
     procedure GridEnter(Sender: TObject);
-    procedure GridHeaderSized(Sender: TObject; IsColumn: Boolean; Index: Integer);
-    procedure GridKeyDown(Sender: TObject; var Key: Word; Shift: TShiftState);
-    procedure GridMouseDown(Sender: TObject; Button: TMouseButton; Shift: TShiftState; X, Y: Integer);
+    procedure GridHeaderSized(Sender: TObject; IsColumn: Boolean;
+      Index: Integer);
+    procedure GridKeyDown(Sender: TObject; var Key: word; Shift: TShiftState);
+    procedure GridMouseDown(Sender: TObject; Button: TMouseButton;
+      Shift: TShiftState; X, Y: Integer);
     procedure GridMouseLeave(Sender: TObject);
-    procedure GridMouseMove(Sender: TObject; Shift: TShiftState; X, Y: Integer);
-    procedure GridMouseUp(Sender: TObject; Button: TMouseButton; Shift: TShiftState; X, Y: Integer);
-    procedure GridMouseWheel(Sender: TObject; Shift: TShiftState; WheelDelta: Integer;
-      MousePos: TPoint; var Handled: Boolean);
+    procedure GridMouseMove(Sender: TObject; Shift: TShiftState;
+      X, Y: Integer);
+    procedure GridMouseUp(Sender: TObject; Button: TMouseButton;
+      Shift: TShiftState; X, Y: Integer);
+    procedure GridMouseWheel(Sender: TObject; Shift: TShiftState;
+      WheelDelta: Integer; MousePos: TPoint; var Handled: Boolean);
     procedure GridResize(Sender: TObject);
-    procedure GridSelectCell(Sender: TObject; ACol, ARow: Integer; var CanSelect: Boolean);
+    procedure GridSelectCell(Sender: TObject; ACol, ARow: Integer;
+      var CanSelect: Boolean);
     procedure GridShowHint(Sender: TObject; HintInfo: PHintInfo);
     procedure GridUTF8KeyPress(Sender: TObject; var UTF8Key: TUTF8Char);
     procedure HeaderClick(ACol: Integer);
     procedure HeaderKindClick(Sender: TObject);
     function IdxOfRow(ARow: Integer): Integer;
     function IsUpRow(ARow: Integer): Boolean;
-    function OriginText(AItem: TFileItem): string;
+    function OriginText(AItem: TFileItem): String;
     procedure PathEnter(Sender: TObject);
-    procedure PathKeyDown(Sender: TObject; var Key: Word; Shift: TShiftState);
-    function ReadDirStamp: Int64;
+    procedure PathKeyDown(Sender: TObject; var Key: word; Shift: TShiftState);
+    function ReadDirStamp: int64;
     function RowOfIdx(AIdx: Integer): Integer;
     function RowOfY(Y: Integer): Integer;
     procedure SyncTabStrip;
@@ -142,13 +159,14 @@ type
     SortCol: TSortColumn;
     SortDesc: Boolean;
     constructor CreatePane(AOwner: TComponent; AIndex: Integer);
-    procedure ApplyFolderSize(AGen: Integer; const AName: string; ASize: Int64);
+    procedure ApplyFolderSize(AGen: Integer; const AName: String;
+      ASize: int64);
     procedure CalculateFolderSizes(AOnlyCursor: Boolean);
     procedure CheckForChanges;
     procedure ClearFilter;
     procedure CloseTab;
     function CursorItem: TFileItem;
-    function DropDirAt(X, Y: Integer; ASources: TStrings): string;
+    function DropDirAt(X, Y: Integer; ASources: TStrings): String;
     function DropRowAt(X, Y: Integer; ASources: TStrings): Integer;
     procedure FocusGrid;
     procedure FocusPath;
@@ -159,10 +177,11 @@ type
     procedure LayoutColumns;
     procedure LayoutPane(AEm: Integer);
     procedure LoadTabs(const ATabs: TStrings; AActive: Integer);
-    procedure Navigate(const ADir: string; AAddHistory: Boolean = True; const ASelectName: string = '');
+    procedure Navigate(const ADir: String; AAddHistory: Boolean = True;
+      const ASelectName: String = '');
     procedure NewTab;
     procedure NextTab;
-    function PathOf(AItem: TFileItem): string;
+    function PathOf(AItem: TFileItem): String;
     { Reads the folder again. }
     procedure Reload;
     procedure ReloadWait;
@@ -173,25 +192,26 @@ type
     procedure SelectAll(AValue: Boolean);
     { Selects (or deselects) the names matching masks such as "*.jpg;*.png";
       returns how many matched. }
-    function SelectByPattern(const APatterns: string; AValue: Boolean): Integer;
+    function SelectByPattern(const APatterns: String;
+      AValue: Boolean): Integer;
     { SelectedItems as copies, which the list owns: use these when a dialog
       will be open, as the pane may reload meanwhile and free its items. }
     function SelectedCopies: TList;         // caller frees
     function SelectedItems: TList;          // caller frees list (not items)
     function SelectedPaths: TStringList;    // caller frees
     function SelectionCount: Integer;
-    procedure SelectName(const AName: string);
+    procedure SelectName(const AName: String);
     procedure SetActive(AValue: Boolean);
     procedure ShowDropRow(ARow: Integer);
     procedure ShowFilter;
     procedure SortBy(ACol: TSortColumn);
-    function StatusText: string;
+    function StatusText: String;
     destructor Destroy; override;
     property Active: Boolean read FActive;
     property ContentWidth: Integer read FContentW;
-    property Dir: string read FDir;
-    property ErrorText: string read FError;
-    property Filter: string read FFilter;
+    property Dir: String read FDir;
+    property ErrorText: String read FError;
+    property Filter: String read FFilter;
     property Grid: TPaneGrid read FGrid;
     property Index: Integer read FIndex;
     property InTrash: Boolean read FInTrash;
@@ -209,7 +229,8 @@ const
 
 implementation
 
-procedure TPaneGrid.MouseDown(Button: TMouseButton; Shift: TShiftState; X, Y: Integer);
+procedure TPaneGrid.MouseDown(Button: TMouseButton; Shift: TShiftState;
+  X, Y: Integer);
 begin
   // On another column's border: take the click without starting a resize.
   if (CursorState = gcsColWidthChanging) and not NearSizableBorder(X) then
@@ -228,8 +249,7 @@ end;
 procedure TPaneGrid.MouseMove(Shift: TShiftState; X, Y: Integer);
 begin
   // The grid offers every border for sizing; show the cursor only on ours.
-  if NearSizableBorder(X) then
-    ColSizingCursor := crHSplit
+  if NearSizableBorder(X) then ColSizingCursor := crHSplit
   else
     ColSizingCursor := crDefault;
   inherited MouseMove(Shift, X, Y);
@@ -242,7 +262,8 @@ var
   R: TRect;
 begin
   Result := False;
-  if (SizableCol < 0) or (SizableCol >= ColCount) or not IsFixedCellVisible(SizableCol, 0) then Exit;
+  if (SizableCol < 0) or (SizableCol >= ColCount) or not
+    IsFixedCellVisible(SizableCol, 0) then Exit;
   R := CellRect(SizableCol, 0);
   Result := Abs(X - R.Right) <= varColRowBorderTolerance;
 end;
@@ -253,31 +274,32 @@ begin
 end;
 
 const
-  ColTitles: array[TColId] of string = ('Name', 'Type', 'Size', 'Modified');
+  ColTitles: array[TColId] of String = ('Name', 'Type', 'Size', 'Modified');
 
 type
   TSizeThread = class(TThread)
   private
-    FCurName: string;
-    FCurSize: Int64;
-    FDir: string;
+    FCurName: String;
+    FCurSize: int64;
+    FDir: String;
     FGen: Integer;
     FNames: TStringList;
     FPane: TFilePane;
     procedure Post;
-    function SumTree(const APath: string): Int64;
+    function SumTree(const APath: String): int64;
 
   protected
     procedure Execute; override;
 
   public
-    constructor Create(APane: TFilePane; AGen: Integer; const ADir: string; ANames: TStrings);
+    constructor Create(APane: TFilePane; AGen: Integer;
+      const ADir: String; ANames: TStrings);
     destructor Destroy; override;
   end;
 
-{ ---------- TPaneTab ---------- }
+  { ---------- TPaneTab ---------- }
 
-constructor TPaneTab.Create(const ADir: string);
+constructor TPaneTab.Create(const ADir: String);
 begin
   inherited Create;
   Dir := ADir;
@@ -371,12 +393,14 @@ begin
   FHeaderMenu.Items.Add(MI);
 
   SetLength(FCols, 4);
-  FCols[0] := ciName; FCols[1] := ciType; FCols[2] := ciSize; FCols[3] := ciDate;
+  FCols[0] := ciName; FCols[1] := ciType; FCols[2] := ciSize;
+  FCols[3] := ciDate;
   ApplySortFromSettings;
   ComputeColors;
 end;
 
-procedure TFilePane.ApplyFolderSize(AGen: Integer; const AName: string; ASize: Int64);
+procedure TFilePane.ApplyFolderSize(AGen: Integer; const AName: String;
+  ASize: int64);
 var
   I: Integer;
 begin
@@ -436,8 +460,7 @@ begin
     Navigate(ParentDir(FDir), False);
     Exit;
   end;
-  if ReadDirStamp <> FDirStamp then
-    Reload;
+  if ReadDirStamp <> FDirStamp then Reload;
 end;
 
 { Hides the filter box and forgets the filter; the caller reloads if needed. }
@@ -460,8 +483,7 @@ procedure TFilePane.CloseTab;
 begin
   if FTabs.Count <= 1 then Exit;
   // Kept, history and all, so Ctrl+Shift+T can bring it back.
-  if CursorItem <> nil then
-    CurTab.CursorName := CursorItem.Name;
+  if CursorItem <> nil then CurTab.CursorName := CursorItem.Name;
   FClosedTabs.Add(FTabs[FCurTab]);
   if FClosedTabs.Count > 20 then
   begin
@@ -475,14 +497,13 @@ end;
 
 { ---------- Trash ---------- }
 
-function TFilePane.ColTitle(ACol: TColId): string;
+function TFilePane.ColTitle(ACol: TColId): String;
 begin
   Result := ColTitles[ACol];
-  if FInTrash then
-    case ACol of
+  if FInTrash then case ACol of
       ciType: Result := 'Original location';
       ciDate: Result := 'Deleted';
-    else ;
+      else;
     end;
 end;
 
@@ -507,8 +528,7 @@ var
   I: Integer;
 begin
   I := IdxOfRow(FGrid.Row);
-  if (I >= 0) and (I < FItems.Count) then
-    Result := FItems[I]
+  if (I >= 0) and (I < FItems.Count) then Result := FItems[I]
   else
     Result := nil;      // the header, the ".." row or nothing
 end;
@@ -521,15 +541,16 @@ begin
     Result := nil;
 end;
 
-procedure TFilePane.DoNavigate(const ADir: string; AAddHistory: Boolean; const ASelectName: string);
+procedure TFilePane.DoNavigate(const ADir: String; AAddHistory: Boolean;
+  const ASelectName: String);
 var
-  Target, PrevDir, PrevName: string;
+  Target, PrevDir, PrevName: String;
   T: TPaneTab;
 begin
   Target := ADir;
-  if Copy(Target, 1, 7) = 'file://' then
-    Target := URIToPath(Target);
-  if (Target = '~') or (Copy(Target, 1, 2) = '~/') {$IFDEF WINDOWS}or (Copy(Target, 1, 2) = '~\'){$ENDIF} then
+  if Copy(Target, 1, 7) = 'file://' then Target := URIToPath(Target);
+  if (Target = '~') or (Copy(Target, 1, 2) = '~/') {$IFDEF WINDOWS} or
+    (Copy(Target, 1, 2) = '~\'){$ENDIF} then
     Target := HomeDir + Copy(Target, 2, MaxInt);
   Target := NormalizeDir(Target);
   if not DirectoryExists(Target) then
@@ -542,15 +563,16 @@ begin
   PrevDir := FDir;
   PrevName := '';
   T := CurTab;
-  if AAddHistory and (PrevDir <> '') and (PrevDir <> Target) and (T <> nil) then
+  if AAddHistory and (PrevDir <> '') and (PrevDir <> Target) and
+    (T <> nil) then
   begin
     T.Back.Add(PrevDir);
     if T.Back.Count > 50 then T.Back.Delete(0);
     T.Forward.Clear;
   end;
   // Going up: put the cursor on the folder we came from.
-  if (ASelectName = '') and (PrevDir <> '') and (ParentDir(PrevDir) = Target) then
-    PrevName := ExtractFileName(PrevDir)
+  if (ASelectName = '') and (PrevDir <> '') and
+    (ParentDir(PrevDir) = Target) then PrevName := ExtractFileName(PrevDir)
   else
     PrevName := ASelectName;
   if Target <> PrevDir then ClearFilter;
@@ -559,10 +581,8 @@ begin
   FPathEdit.Text := FDir;
   Settings.AddRecent(FDir);
   Reload;
-  if PrevName <> '' then
-    SelectName(PrevName)
-  else if FGrid.RowCount > 1 then
-    FGrid.Row := FirstItemRow;
+  if PrevName <> '' then SelectName(PrevName)
+  else if FGrid.RowCount > 1 then FGrid.Row := FirstItemRow;
   SyncTabStrip;
   Changed;
 end;
@@ -610,22 +630,21 @@ begin
   if AItem.IsLink then
   begin
     // small arrow in the bottom-left corner marks a symbolic link
-    if AItem.LinkBroken then C.Pen.Color := clRed else C.Pen.Color := clWindowText;
+    if AItem.LinkBroken then C.Pen.Color := clRed else C.Pen.Color :=
+        clWindowText;
     C.Line(X, Y + S - 1, X + S div 2, Y + S div 2 - 1);
     C.Line(X + S div 2, Y + S div 2 - 1, X + S div 4, Y + S div 2 - 1);
     C.Line(X + S div 2, Y + S div 2 - 1, X + S div 2, Y + S * 3 div 4 - 1);
   end;
 end;
 
-function TFilePane.DropDirAt(X, Y: Integer; ASources: TStrings): string;
+function TFilePane.DropDirAt(X, Y: Integer; ASources: TStrings): String;
 var
   R: Integer;
 begin
   R := DropRowAt(X, Y, ASources);
-  if IsUpRow(R) then
-    Result := ParentDir(FDir)
-  else if R > 0 then
-    Result := PathOf(FItems[IdxOfRow(R)])
+  if IsUpRow(R) then Result := ParentDir(FDir)
+  else if R > 0 then Result := PathOf(FItems[IdxOfRow(R)])
   else
     Result := FDir;
 end;
@@ -638,12 +657,10 @@ var
 begin
   Result := -1;
   R := RowOfY(Y);
-  if IsUpRow(R) then
-    Exit(R);
+  if IsUpRow(R) then Exit(R);
   if (R > 0) and (IdxOfRow(R) >= 0) and (IdxOfRow(R) < FItems.Count) and
-    FItems[IdxOfRow(R)].IsDir and
-    ((ASources = nil) or (ASources.IndexOf(PathOf(FItems[IdxOfRow(R)])) < 0)) then
-    Result := R;
+    FItems[IdxOfRow(R)].IsDir and ((ASources = nil) or
+    (ASources.IndexOf(PathOf(FItems[IdxOfRow(R)])) < 0)) then Result := R;
 end;
 
 procedure TFilePane.FilterChange(Sender: TObject);
@@ -653,27 +670,28 @@ begin
   if FGrid.RowCount > 1 then FGrid.Row := FirstItemRow;
 end;
 
-procedure TFilePane.FilterKeyDown(Sender: TObject; var Key: Word; Shift: TShiftState);
+procedure TFilePane.FilterKeyDown(Sender: TObject; var Key: word;
+  Shift: TShiftState);
 begin
   case Key of
     VK_ESCAPE:
-      begin
-        ClearFilter;
-        Reload;
-        FocusGrid;
-        Key := 0;
-      end;
+    begin
+      ClearFilter;
+      Reload;
+      FocusGrid;
+      Key := 0;
+    end;
     VK_RETURN, VK_DOWN:
-      begin
-        FocusGrid;
-        Key := 0;
-      end;
+    begin
+      FocusGrid;
+      Key := 0;
+    end;
   end;
 end;
 
 { ---------- filter ---------- }
 
-function TFilePane.FilterMatches(const AName: string): Boolean;
+function TFilePane.FilterMatches(const AName: String): Boolean;
 begin
   if (Pos('*', FFilter) > 0) or (Pos('?', FFilter) > 0) then
     Result := MatchesMaskList(AName, FFilter, ';', False)
@@ -690,8 +708,7 @@ end;
 
 procedure TFilePane.FocusGrid;
 begin
-  if FGrid.CanFocus then
-    FGrid.SetFocus;
+  if FGrid.CanFocus then FGrid.SetFocus;
 end;
 
 procedure TFilePane.FocusPath;
@@ -706,7 +723,7 @@ end;
 procedure TFilePane.GoBack;
 var
   T: TPaneTab;
-  D: string;
+  D: String;
 begin
   T := CurTab;
   if (T = nil) or (T.Back.Count = 0) then Exit;
@@ -719,7 +736,7 @@ end;
 procedure TFilePane.GoForward;
 var
   T: TPaneTab;
-  D: string;
+  D: String;
 begin
   T := CurTab;
   if (T = nil) or (T.Forward.Count = 0) then Exit;
@@ -731,8 +748,7 @@ end;
 
 procedure TFilePane.GoUp;
 begin
-  if not IsRootDir(FDir) then
-    Navigate(ParentDir(FDir));
+  if not IsRootDir(FDir) then Navigate(ParentDir(FDir));
 end;
 
 procedure TFilePane.GridDblClick(Sender: TObject);
@@ -742,19 +758,18 @@ var
 begin
   P := FGrid.ScreenToClient(Mouse.CursorPos);
   R := RowOfY(P.Y);
-  if IsUpRow(R) then
-    GoUp
+  if IsUpRow(R) then GoUp
   else if (R > 0) and Assigned(FOnOpen) then
     FOnOpen(Self, FItems[IdxOfRow(R)]);
 end;
 
-procedure TFilePane.GridDrawCell(Sender: TObject; ACol, ARow: Integer; ARect: TRect;
-  AState: TGridDrawState);
+procedure TFilePane.GridDrawCell(Sender: TObject; ACol, ARow: Integer;
+  ARect: TRect; AState: TGridDrawState);
 var
   C: TCanvas;
   Item: TFileItem;
   Col: TColId;
-  S, Arrow: string;
+  S, Arrow: String;
   Bg, Fg: TColor;
   TX, G, Pad: Integer;
   TS: TTextStyle;
@@ -779,14 +794,18 @@ begin
     C.Font.Style := [fsBold];
     S := ColTitle(Col);
     Arrow := '';
-    if ((Col = ciName) and (SortCol = scName)) or ((Col = ciType) and (SortCol = scType)) or
-       ((Col = ciSize) and (SortCol = scSize)) or ((Col = ciDate) and (SortCol = scDate)) then
+    if ((Col = ciName) and (SortCol = scName)) or
+      ((Col = ciType) and (SortCol = scType)) or
+      ((Col = ciSize) and (SortCol = scSize)) or
+      ((Col = ciDate) and (SortCol = scDate)) then
     begin
       if SortDesc then Arrow := ' ▼' else Arrow := ' ▲';
       if (Col = ciType) and SortByKind then S := 'Kind';
     end;
-    if Col in [ciSize] then TS.Alignment := taRightJustify else TS.Alignment := taLeftJustify;
-    C.TextRect(Rect(ARect.Left + Pad, ARect.Top, ARect.Right - Pad, ARect.Bottom),
+    if Col in [ciSize] then
+      TS.Alignment := taRightJustify else TS.Alignment := taLeftJustify;
+    C.TextRect(Rect(ARect.Left + Pad, ARect.Top, ARect.Right -
+      Pad, ARect.Bottom),
       ARect.Left + Pad, ARect.Top, S + Arrow, TS);
     C.Font.Style := [];
     C.Pen.Color := FDimColor;
@@ -795,14 +814,15 @@ begin
     begin
       // Grip on the draggable border: two short bars.
       G := Max(3, (ARect.Bottom - ARect.Top) div 4);
-      C.Line(ARect.Right - 2, ARect.Top + G, ARect.Right - 2, ARect.Bottom - G);
-      C.Line(ARect.Right - 5, ARect.Top + G, ARect.Right - 5, ARect.Bottom - G);
+      C.Line(ARect.Right - 2, ARect.Top + G, ARect.Right - 2,
+        ARect.Bottom - G);
+      C.Line(ARect.Right - 5, ARect.Top + G, ARect.Right - 5,
+        ARect.Bottom - G);
     end;
     Exit;
   end;
 
-  if IsUpRow(ARow) then
-    Item := FUpItem
+  if IsUpRow(ARow) then Item := FUpItem
   else
   begin
     if (IdxOfRow(ARow) < 0) or (IdxOfRow(ARow) >= FItems.Count) then Exit;
@@ -821,8 +841,7 @@ begin
     else
       Bg := FSelInactive;
   end
-  else if ARow = FHoverRow then
-    Bg := FHoverColor
+  else if ARow = FHoverRow then Bg := FHoverColor
   else
     Bg := clWindow;
   C.Brush.Color := Bg;
@@ -837,58 +856,63 @@ begin
   TS.Alignment := taLeftJustify;
   case Col of
     ciName:
-      begin
-        G := FRowH - 2 * Max(2, FRowH div 5);
-        DrawGlyph(C, Rect(ARect.Left + Pad, ARect.Top + (FRowH - G) div 2,
-          ARect.Left + Pad + G, ARect.Top + (FRowH - G) div 2 + G), Item);
-        C.Brush.Style := bsClear;
-        TX := ARect.Left + Pad * 2 + G;
-        C.TextRect(Rect(TX, ARect.Top, ARect.Right - Pad, ARect.Bottom), TX, ARect.Top, Item.Name, TS);
-      end;
+    begin
+      G := FRowH - 2 * Max(2, FRowH div 5);
+      DrawGlyph(C, Rect(ARect.Left + Pad, ARect.Top +
+        (FRowH - G) div 2, ARect.Left + Pad + G, ARect.Top +
+        (FRowH - G) div 2 + G), Item);
+      C.Brush.Style := bsClear;
+      TX := ARect.Left + Pad * 2 + G;
+      C.TextRect(Rect(TX, ARect.Top, ARect.Right - Pad, ARect.Bottom), TX,
+        ARect.Top, Item.Name, TS);
+    end;
     ciType:
+    begin
+      C.Brush.Style := bsClear;
+      if Item = FUpItem then
       begin
-        C.Brush.Style := bsClear;
-        if Item = FUpItem then
-        begin
-          C.Font.Color := FDimColor;
-          S := 'Up one level';
-        end
-        else if FInTrash then
-          S := OriginText(Item)
-        else if Item.IsDir then
-        begin
-          if not Item.Selected then C.Font.Color := FDimColor;
-          S := 'Folder';
-        end
-        else
-          S := Item.DisplayType;
-        C.TextRect(Rect(ARect.Left + Pad, ARect.Top, ARect.Right - Pad, ARect.Bottom),
-          ARect.Left + Pad, ARect.Top, S, TS);
-      end;
+        C.Font.Color := FDimColor;
+        S := 'Up one level';
+      end
+      else if FInTrash then S := OriginText(Item)
+      else if Item.IsDir then
+      begin
+        if not Item.Selected then C.Font.Color := FDimColor;
+        S := 'Folder';
+      end
+      else
+        S := Item.DisplayType;
+      C.TextRect(Rect(ARect.Left + Pad, ARect.Top, ARect.Right -
+        Pad, ARect.Bottom),
+        ARect.Left + Pad, ARect.Top, S, TS);
+    end;
     ciSize:
+    begin
+      C.Brush.Style := bsClear;
+      TS.Alignment := taRightJustify;
+      if Item.IsDir then
       begin
-        C.Brush.Style := bsClear;
-        TS.Alignment := taRightJustify;
-        if Item.IsDir then
-        begin
-          if Item.SizeBusy then S := '…'
-          else if Item.Size >= 0 then S := FormatSize(Item.Size)
-          else if Item.EmptyTree then S := 'empty'
-          else S := '';
-          if not Item.Selected and (Item.Size < 0) then C.Font.Color := FDimColor;
-        end
-        else
-          S := FormatSize(Item.Size);
-        C.TextRect(Rect(ARect.Left + Pad, ARect.Top, ARect.Right - Pad, ARect.Bottom),
-          ARect.Left + Pad, ARect.Top, S, TS);
-      end;
+        if Item.SizeBusy then S := '…'
+        else if Item.Size >= 0 then S := FormatSize(Item.Size)
+        else if Item.EmptyTree then S := 'empty'
+        else S := '';
+        if not Item.Selected and (Item.Size < 0) then
+          C.Font.Color := FDimColor;
+      end
+      else
+        S := FormatSize(Item.Size);
+      C.TextRect(Rect(ARect.Left + Pad, ARect.Top, ARect.Right -
+        Pad, ARect.Bottom),
+        ARect.Left + Pad, ARect.Top, S, TS);
+    end;
     ciDate:
-      begin
-        C.Brush.Style := bsClear;
-        if Item <> FUpItem then
-          C.TextRect(Rect(ARect.Left + Pad, ARect.Top, ARect.Right - Pad, ARect.Bottom),
-            ARect.Left + Pad, ARect.Top, FormatDateTime(DateFmt, Item.MTime), TS);
-      end;
+    begin
+      C.Brush.Style := bsClear;
+      if Item <> FUpItem then
+        C.TextRect(Rect(ARect.Left + Pad, ARect.Top, ARect.Right - Pad, ARect.Bottom),
+          ARect.Left + Pad, ARect.Top, FormatDateTime(DateFmt,
+          Item.MTime), TS);
+    end;
   end;
   C.Brush.Style := bsSolid;
 
@@ -903,8 +927,7 @@ begin
     if FActive then C.Pen.Color := clHighlight else C.Pen.Color := FDimColor;
     C.Line(ARect.Left, ARect.Top, ARect.Right, ARect.Top);
     C.Line(ARect.Left, ARect.Bottom - 1, ARect.Right, ARect.Bottom - 1);
-    if ACol = 0 then
-      C.Line(ARect.Left, ARect.Top, ARect.Left, ARect.Bottom);
+    if ACol = 0 then C.Line(ARect.Left, ARect.Top, ARect.Left, ARect.Bottom);
     if ACol = High(FCols) then
       C.Line(ARect.Right - 1, ARect.Top, ARect.Right - 1, ARect.Bottom);
   end;
@@ -915,7 +938,8 @@ begin
   if Assigned(FOnActivate) then FOnActivate(Self);
 end;
 
-procedure TFilePane.GridHeaderSized(Sender: TObject; IsColumn: Boolean; Index: Integer);
+procedure TFilePane.GridHeaderSized(Sender: TObject; IsColumn: Boolean;
+  Index: Integer);
 begin
   if not IsColumn or (Index <> FGrid.SizableCol) then Exit;
   FNameDragW := FGrid.ColWidths[Index];
@@ -925,7 +949,8 @@ end;
 
 { ---------- keyboard ---------- }
 
-procedure TFilePane.GridKeyDown(Sender: TObject; var Key: Word; Shift: TShiftState);
+procedure TFilePane.GridKeyDown(Sender: TObject; var Key: word;
+  Shift: TShiftState);
 var
   Item: TFileItem;
   I, R: Integer;
@@ -989,8 +1014,8 @@ begin
         // top / bottom of the list to the selection.
         if Key = VK_END then R := FGrid.RowCount - 1 else R := FGrid.FixedRows;
         for I := 0 to FItems.Count - 1 do
-          if (RowOfIdx(I) >= Min(FGrid.Row, R)) and (RowOfIdx(I) <= Max(FGrid.Row, R)) then
-            FItems[I].Selected := True;
+          if (RowOfIdx(I) >= Min(FGrid.Row, R)) and (RowOfIdx(I) <= Max(FGrid.Row, R))
+          then FItems[I].Selected := True;
         FGrid.Row := R;
         FGrid.Invalidate;
         Changed;
@@ -1009,8 +1034,8 @@ begin
   end;
 end;
 
-procedure TFilePane.GridMouseDown(Sender: TObject; Button: TMouseButton; Shift: TShiftState;
-  X, Y: Integer);
+procedure TFilePane.GridMouseDown(Sender: TObject; Button: TMouseButton;
+  Shift: TShiftState; X, Y: Integer);
 var
   ACol, ARow, R, I: Integer;
   P: TPoint;
@@ -1020,9 +1045,9 @@ begin
   R := RowOfY(Y);
   if R = 0 then
   begin
-    if FGrid.OnSizableBorder(X) then Exit;   // the grid resizes the Name column
-    if Button = mbLeft then
-      HeaderClick(ACol)
+    if FGrid.OnSizableBorder(X) then Exit;
+    // the grid resizes the Name column
+    if Button = mbLeft then HeaderClick(ACol)
     else if Button = mbRight then
     begin
       FHeaderMenu.Items[0].Checked := SortByKind;
@@ -1058,7 +1083,8 @@ begin
     end;
     Exit;
   end;
-  FDragArmed := (Button = mbLeft) and not (ssCtrl in Shift) and not (ssShift in Shift);
+  FDragArmed := (Button = mbLeft) and not (ssCtrl in Shift) and
+    not (ssShift in Shift);
   FDragStart := Point(X, Y);
   if Button = mbLeft then
   begin
@@ -1075,8 +1101,8 @@ begin
     end
     else if ssShift in Shift then
     begin
-      for I := 0 to FItems.Count - 1 do
-        FItems[I].Selected := (RowOfIdx(I) >= Min(FAnchorRow, R)) and
+      for I := 0 to FItems.Count - 1 do FItems[I].Selected :=
+          (RowOfIdx(I) >= Min(FAnchorRow, R)) and
           (RowOfIdx(I) <= Max(FAnchorRow, R));
     end
     else
@@ -1090,8 +1116,7 @@ begin
   end
   else if Button = mbRight then
   begin
-    if not FItems[IdxOfRow(R)].Selected then
-      SelectAll(False);
+    if not FItems[IdxOfRow(R)].Selected then SelectAll(False);
     FGrid.Row := R;
     FAnchorRow := R;
     FGrid.Invalidate;
@@ -1109,7 +1134,8 @@ begin
   if Old > 0 then FGrid.InvalidateRow(Old);
 end;
 
-procedure TFilePane.GridMouseMove(Sender: TObject; Shift: TShiftState; X, Y: Integer);
+procedure TFilePane.GridMouseMove(Sender: TObject; Shift: TShiftState;
+  X, Y: Integer);
 var
   R, Old: Integer;
 begin
@@ -1132,11 +1158,12 @@ begin
   end;
 end;
 
-procedure TFilePane.GridMouseUp(Sender: TObject; Button: TMouseButton; Shift: TShiftState;
-  X, Y: Integer);
+procedure TFilePane.GridMouseUp(Sender: TObject; Button: TMouseButton;
+  Shift: TShiftState; X, Y: Integer);
 begin
   FDragArmed := False;
-  if (Button = mbLeft) and (FDeferRow > 0) and (FDeferRow < FGrid.RowCount) then
+  if (Button = mbLeft) and (FDeferRow > 0) and
+    (FDeferRow < FGrid.RowCount) then
   begin
     SelectAll(False);
     FAnchorRow := FDeferRow;
@@ -1146,8 +1173,8 @@ begin
   FDeferRow := -1;
 end;
 
-procedure TFilePane.GridMouseWheel(Sender: TObject; Shift: TShiftState; WheelDelta: Integer;
-  MousePos: TPoint; var Handled: Boolean);
+procedure TFilePane.GridMouseWheel(Sender: TObject; Shift: TShiftState;
+  WheelDelta: Integer; MousePos: TPoint; var Handled: Boolean);
 begin
   if ssCtrl in Shift then
   begin
@@ -1164,7 +1191,8 @@ begin
   LayoutColumns;
 end;
 
-procedure TFilePane.GridSelectCell(Sender: TObject; ACol, ARow: Integer; var CanSelect: Boolean);
+procedure TFilePane.GridSelectCell(Sender: TObject; ACol, ARow: Integer;
+  var CanSelect: Boolean);
 begin
   CanSelect := True;
   FGrid.Invalidate;
@@ -1185,10 +1213,11 @@ begin
   if (C < 0) or (C > High(FCols)) then Exit;
   case FCols[C] of
     ciName: HintInfo^.HintStr := 'Sort by Name (Ctrl+1; again reverses)';
-    ciType: HintInfo^.HintStr := 'Sort by Type (Ctrl+2; again reverses). Right-click: sort Type by Kind';
+    ciType: HintInfo^.HintStr :=
+        'Sort by Type (Ctrl+2; again reverses). Right-click: sort Type by Kind';
     ciSize: HintInfo^.HintStr := 'Sort by Size (Ctrl+3; again reverses)';
-  else
-    HintInfo^.HintStr := 'Sort by Modified (Ctrl+4; again reverses)';
+    else
+      HintInfo^.HintStr := 'Sort by Modified (Ctrl+4; again reverses)';
   end;
   HintInfo^.CursorRect := FGrid.CellRect(C, R);
 end;
@@ -1196,32 +1225,30 @@ end;
 procedure TFilePane.GridUTF8KeyPress(Sender: TObject; var UTF8Key: TUTF8Char);
 var
   I, Start: Integer;
-  Prefix: string;
+  Prefix: String;
 begin
   // Type-ahead: typing jumps to the first matching name (never a search).
   if (UTF8Key = '') or (Ord(UTF8Key[1]) < 32) then Exit;
   if (GetTickCount64 - SkipCharTick < 300) and
-     ((UTF8Key = '+') or (UTF8Key = '-') or (UTF8Key = '*')) then
+    ((UTF8Key = '+') or (UTF8Key = '-') or (UTF8Key = '*')) then
   begin
     SkipCharTick := 0;
     UTF8Key := '';
     Exit;
   end;
-  if GetTickCount64 - FTypeAheadTick > 1000 then
-    FTypeAhead := '';
+  if GetTickCount64 - FTypeAheadTick > 1000 then FTypeAhead := '';
   FTypeAheadTick := GetTickCount64;
   FTypeAhead := FTypeAhead + UTF8Key;
   Prefix := UTF8LowerCase(FTypeAhead);
   UTF8Key := '';
   if FItems.Count = 0 then Exit;
   // A fresh first letter moves on from the cursor, so repeating it cycles.
-  if UTF8Length(FTypeAhead) > 1 then
-    Start := Max(0, IdxOfRow(FGrid.Row))
+  if UTF8Length(FTypeAhead) > 1 then Start := Max(0, IdxOfRow(FGrid.Row))
   else
     Start := Max(0, IdxOfRow(FGrid.Row) + 1);
   for I := 0 to FItems.Count - 1 do
-    if UTF8Copy(UTF8LowerCase(FItems[(Start + I) mod FItems.Count].Name), 1,
-         UTF8Length(Prefix)) = Prefix then
+    if UTF8Copy(UTF8LowerCase(FItems[(Start + I) mod FItems.Count].Name),
+      1, UTF8Length(Prefix)) = Prefix then
     begin
       FGrid.Row := RowOfIdx((Start + I) mod FItems.Count);
       Break;
@@ -1235,8 +1262,8 @@ begin
     ciName: SortBy(scName);
     ciType: SortBy(scType);
     ciSize: SortBy(scSize);
-  else
-    SortBy(scDate);
+    else
+      SortBy(scDate);
   end;
 end;
 
@@ -1258,8 +1285,8 @@ procedure TFilePane.InvertSelection;
 var
   I: Integer;
 begin
-  for I := 0 to FItems.Count - 1 do
-    FItems[I].Selected := not FItems[I].Selected;
+  for I := 0 to FItems.Count - 1 do FItems[I].Selected :=
+      not FItems[I].Selected;
   FGrid.Invalidate;
   Changed;
 end;
@@ -1272,8 +1299,8 @@ end;
 procedure TFilePane.LayoutColumns;
 var
   C: TCanvas;
-  Avail, Pad, TypeW, SizeW, DateW, MinName, NameW, NameNeed, NameTextW, I, W, DPad, G,
-    First, Last, Spare: Integer;
+  Avail, Pad, TypeW, SizeW, DateW, MinName, NameW, NameNeed,
+  NameTextW, I, W, DPad, G, First, Last, Spare: Integer;
   ShowSize, ShowDate: Boolean;
   Cols: array of TColId;
 begin
@@ -1288,18 +1315,19 @@ begin
   TypeW := C.TextWidth(ColTitle(ciType) + ' ▲');
   for I := 0 to Min(FItems.Count, 3000) - 1 do   // enough to size the column
   begin
-    if FInTrash then
-      W := C.TextWidth(OriginText(FItems[I]))
+    if FInTrash then W := C.TextWidth(OriginText(FItems[I]))
     else
       W := C.TextWidth(FItems[I].DisplayType);
     if W > TypeW then TypeW := W;
   end;
-  if FInTrash then
-    TypeW := Min(TypeW, Avail * 2 div 5) + Pad   // original folders are long
+  if FInTrash then TypeW :=
+      Min(TypeW, Avail * 2 div 5) + Pad   // original folders are long
   else
     TypeW := Min(TypeW, C.TextWidth('.abcdefghij')) + Pad;
-  SizeW := Max(C.TextWidth('999.9 MB'), C.TextWidth(ColTitles[ciSize] + ' ▲')) + Pad;
-  DateW := Max(C.TextWidth(FormatDateTime(DateFmt, EncodeDate(2026, 12, 28) + EncodeTime(23, 58, 0, 0))),
+  SizeW := Max(C.TextWidth('999.9 MB'),
+    C.TextWidth(ColTitles[ciSize] + ' ▲')) + Pad;
+  DateW := Max(C.TextWidth(FormatDateTime(DateFmt,
+    EncodeDate(2026, 12, 28) + EncodeTime(23, 58, 0, 0))),
     C.TextWidth(ColTitle(ciDate) + ' ▲')) + Pad;
   MinName := 12 * FEm;
   // Name fits its longest entry on screen: glyph and text as GridDrawCell
@@ -1310,8 +1338,8 @@ begin
   if FRowH > 0 then
   begin
     First := Max(0, IdxOfRow(FGrid.TopRow));
-    Last := Min(FItems.Count - 1,
-      IdxOfRow(FGrid.TopRow + (FGrid.ClientHeight - FRowH) div FRowH));
+    Last := Min(FItems.Count - 1, IdxOfRow(FGrid.TopRow +
+      (FGrid.ClientHeight - FRowH) div FRowH));
     for I := First to Last do
     begin
       W := C.TextWidth(FItems[I].Name);
@@ -1342,11 +1370,11 @@ begin
     Cols[High(Cols)] := ciDate;
   end;
   FCols := Cols;
-  if FGrid.ColCount <> Length(FCols) then
-    FGrid.ColCount := Length(FCols);
+  if FGrid.ColCount <> Length(FCols) then FGrid.ColCount := Length(FCols);
   // Spare room goes to the last column, so the header runs the full width.
   FContentW := NameW + TypeW + GetSystemMetrics(SM_CXVSCROLL);
-  Spare := Max(0, Avail - NameW - TypeW - IfThen(ShowSize, SizeW, 0) - IfThen(ShowDate, DateW, 0));
+  Spare := Max(0, Avail - NameW - TypeW - IfThen(ShowSize, SizeW, 0) -
+    IfThen(ShowDate, DateW, 0));
   for I := 0 to High(FCols) do
   begin
     case FCols[I] of
@@ -1354,12 +1382,11 @@ begin
       ciType: W := TypeW;
       ciSize: W := SizeW;
       ciDate: W := DateW;
-    else
-      W := 0;
+      else
+        W := 0;
     end;
     if (I = High(FCols)) and (I > 0) then Inc(W, Spare);
-    if FGrid.ColWidths[I] <> W then
-      FGrid.ColWidths[I] := W;
+    if FGrid.ColWidths[I] <> W then FGrid.ColWidths[I] := W;
   end;
 end;
 
@@ -1393,37 +1420,34 @@ begin
   FGrid.DefaultRowHeight := FRowH;
   // A wider target for the Name column's draggable border.
   varColRowBorderTolerance := Max(3, AEm div 3);
-  if FGrid.RowCount > 0 then
-    FGrid.RowHeights[0] := FRowH;
+  if FGrid.RowCount > 0 then FGrid.RowHeights[0] := FRowH;
   LayoutColumns;
 end;
 
 procedure TFilePane.LoadTabs(const ATabs: TStrings; AActive: Integer);
 var
   I: Integer;
-  D: string;
+  D: String;
 begin
-  for I := 0 to FTabs.Count - 1 do
-    TPaneTab(FTabs[I]).Free;
+  for I := 0 to FTabs.Count - 1 do TPaneTab(FTabs[I]).Free;
   FTabs.Clear;
   for I := 0 to ATabs.Count - 1 do
   begin
     D := ATabs[I];
-    while not IsRootDir(D) and not DirectoryExists(D) do
-      D := ParentDir(D);
-    if not DirectoryExists(D) then
-      D := HomeDir;           // a drive that is gone
+    while not IsRootDir(D) and not DirectoryExists(D) do D := ParentDir(D);
+    if not DirectoryExists(D) then D := HomeDir;
+    // a drive that is gone
     FTabs.Add(TPaneTab.Create(D));
   end;
-  if FTabs.Count = 0 then
-    FTabs.Add(TPaneTab.Create(HomeDir));
+  if FTabs.Count = 0 then FTabs.Add(TPaneTab.Create(HomeDir));
   FCurTab := EnsureRange(AActive, 0, FTabs.Count - 1);
   Navigate(CurTab.Dir, False);
 end;
 
 { The hourglass while a folder is read, up to the repaint: a slow drive would
   otherwise look like a click that did nothing. }
-procedure TFilePane.Navigate(const ADir: string; AAddHistory: Boolean; const ASelectName: string);
+procedure TFilePane.Navigate(const ADir: String; AAddHistory: Boolean;
+  const ASelectName: String);
 begin
   BeginWait;
   try
@@ -1439,8 +1463,7 @@ var
   T: TPaneTab;
 begin
   T := TPaneTab.Create(FDir);
-  if CursorItem <> nil then
-    CurTab.CursorName := CursorItem.Name;
+  if CursorItem <> nil then CurTab.CursorName := CursorItem.Name;
   FTabs.Insert(FCurTab + 1, T);
   FCurTab := FCurTab + 1;
   if (CursorItem <> nil) and CursorItem.IsDir then
@@ -1452,16 +1475,15 @@ end;
 procedure TFilePane.NextTab;
 begin
   if FTabs.Count <= 1 then Exit;
-  if CursorItem <> nil then
-    CurTab.CursorName := CursorItem.Name;
+  if CursorItem <> nil then CurTab.CursorName := CursorItem.Name;
   FCurTab := (FCurTab + 1) mod FTabs.Count;
   Navigate(CurTab.Dir, False, CurTab.CursorName);
 end;
 
 { The folder an item was deleted from, with the home folder shown as ~. }
-function TFilePane.OriginText(AItem: TFileItem): string;
+function TFilePane.OriginText(AItem: TFileItem): String;
 var
-  H: string;
+  H: String;
 begin
   if AItem.TrashOrigin = '' then Exit('(unknown)');
   Result := ExtractFileDir(AItem.TrashOrigin);
@@ -1474,8 +1496,7 @@ procedure TFilePane.Paint;
 begin
   inherited Paint;
   // Accent line marks the active pane.
-  if FActive then
-    Canvas.Brush.Color := clHighlight
+  if FActive then Canvas.Brush.Color := clHighlight
   else
     Canvas.Brush.Color := FLineColor;
   Canvas.FillRect(Rect(0, 0, ClientWidth, 3));
@@ -1486,7 +1507,8 @@ begin
   if Assigned(FOnActivate) then FOnActivate(Self);
 end;
 
-procedure TFilePane.PathKeyDown(Sender: TObject; var Key: Word; Shift: TShiftState);
+procedure TFilePane.PathKeyDown(Sender: TObject; var Key: word;
+  Shift: TShiftState);
 begin
   if Key = VK_RETURN then
   begin
@@ -1502,24 +1524,23 @@ begin
   end;
 end;
 
-function TFilePane.PathOf(AItem: TFileItem): string;
+function TFilePane.PathOf(AItem: TFileItem): String;
 begin
   Result := CombinePath(FDir, AItem.Name);
 end;
 
-function TFilePane.ReadDirStamp: Int64;
+function TFilePane.ReadDirStamp: int64;
 var
   St: TFileInfo;
 begin
-  if FileInfo(FDir, St) then
-    Result := St.Stamp
+  if FileInfo(FDir, St) then Result := St.Stamp
   else
     Result := -1;
 end;
 
 procedure TFilePane.Reload;
 var
-  CurName, Err: string;
+  CurName, Err: String;
   Sel: TStringList;
   SelOwner: specialize TOwned<TStringList>;
   I, TopRowKeep: Integer;
@@ -1530,32 +1551,31 @@ begin
   TopRowKeep := FGrid.TopRow;
   Sel := SelOwner.Own(TStringList.Create);
   Sel.Sorted := True;
-  for I := 0 to FItems.Count - 1 do
-    if FItems[I].Selected then Sel.Add(FItems[I].Name);
+  for I := 0 to FItems.Count - 1 do if FItems[I].Selected then
+      Sel.Add(FItems[I].Name);
   // The stamp is read before the folder: a change made during the scan
   // then still shows as a newer stamp, and the next check reads again.
   FDirStamp := ReadDirStamp;
-  if ScanFolder(FDir, FItems, Err) then
-    FError := ''
+  if ScanFolder(FDir, FItems, Err) then FError := ''
   else
     FError := 'Cannot read folder: ' + Err;
   FInTrash := TrashInfoDir(FDir) <> '';
   if FInTrash then LoadTrashInfo(FDir, FItems);
   FFiltered := 0;
-  if FFilter <> '' then
-    for I := FItems.Count - 1 downto 0 do
+  if FFilter <> '' then for I := FItems.Count - 1 downto 0 do
       if not FilterMatches(FItems[I].Name) then
       begin
         FItems.Delete(I);
         Inc(FFiltered);
       end;
   FItems.Sort(SortCol, SortDesc, SortByKind);
-  for I := 0 to FItems.Count - 1 do
-    FItems[I].Selected := Sel.IndexOf(FItems[I].Name) >= 0;
+  for I := 0 to FItems.Count - 1 do FItems[I].Selected :=
+      Sel.IndexOf(FItems[I].Name) >= 0;
   FUp := (FDir <> '') and not IsRootDir(FDir);
   FGrid.RowCount := 1 + Ord(FUp) + FItems.Count;
   FHoverRow := -1;
-  if FDir <> FNameDragDir then FNameDragW := 0;   // a new folder fits its names
+  if FDir <> FNameDragDir then FNameDragW := 0;
+  // a new folder fits its names
   LayoutColumns;
   if CurName <> '' then
   begin
@@ -1590,23 +1610,20 @@ end;
 function TFilePane.ReopenTab: Boolean;
 var
   T: TPaneTab;
-  D: string;
+  D: String;
 begin
   Result := FClosedTabs.Count > 0;
   if not Result then Exit;
   T := TPaneTab(FClosedTabs[FClosedTabs.Count - 1]);
   FClosedTabs.Delete(FClosedTabs.Count - 1);
-  if CursorItem <> nil then
-    CurTab.CursorName := CursorItem.Name;
+  if CursorItem <> nil then CurTab.CursorName := CursorItem.Name;
   // Its folder may be gone since: the nearest one that is left.
   D := T.Dir;
-  while not IsRootDir(D) and not DirectoryExists(D) do
-    D := ParentDir(D);
+  while not IsRootDir(D) and not DirectoryExists(D) do D := ParentDir(D);
   if not DirectoryExists(D) then D := HomeDir;
   FTabs.Insert(FCurTab + 1, T);
   FCurTab := FCurTab + 1;
-  if D = T.Dir then
-    Navigate(D, False, T.CursorName)
+  if D = T.Dir then Navigate(D, False, T.CursorName)
   else
     Navigate(D, False);
 end;
@@ -1641,8 +1658,7 @@ var
   I: Integer;
 begin
   ATabs.Clear;
-  for I := 0 to FTabs.Count - 1 do
-    ATabs.Add(TPaneTab(FTabs[I]).Dir);
+  for I := 0 to FTabs.Count - 1 do ATabs.Add(TPaneTab(FTabs[I]).Dir);
   AActive := FCurTab;
 end;
 
@@ -1650,17 +1666,17 @@ procedure TFilePane.SelectAll(AValue: Boolean);
 var
   I: Integer;
 begin
-  for I := 0 to FItems.Count - 1 do
-    FItems[I].Selected := AValue;
+  for I := 0 to FItems.Count - 1 do FItems[I].Selected := AValue;
   FGrid.Invalidate;
   Changed;
 end;
 
 { ---------- selection & queries ---------- }
 
-function TFilePane.SelectByPattern(const APatterns: string; AValue: Boolean): Integer;
+function TFilePane.SelectByPattern(const APatterns: String;
+  AValue: Boolean): Integer;
 var
-  Masks: string;
+  Masks: String;
   I: Integer;
 begin
   Result := 0;
@@ -1693,10 +1709,9 @@ var
   I: Integer;
 begin
   Result := TList.Create;
-  for I := 0 to FItems.Count - 1 do
-    if FItems[I].Selected then Result.Add(FItems[I]);
-  if (Result.Count = 0) and (CursorItem <> nil) then
-    Result.Add(CursorItem);
+  for I := 0 to FItems.Count - 1 do if FItems[I].Selected then
+      Result.Add(FItems[I]);
+  if (Result.Count = 0) and (CursorItem <> nil) then Result.Add(CursorItem);
 end;
 
 function TFilePane.SelectedPaths: TStringList;
@@ -1707,8 +1722,7 @@ var
 begin
   Result := TStringList.Create;
   L := LOwner.Own(SelectedItems);
-  for I := 0 to L.Count - 1 do
-    Result.Add(PathOf(TFileItem(L[I])));
+  for I := 0 to L.Count - 1 do Result.Add(PathOf(TFileItem(L[I])));
 end;
 
 function TFilePane.SelectionCount: Integer;
@@ -1716,19 +1730,16 @@ var
   I: Integer;
 begin
   Result := 0;
-  for I := 0 to FItems.Count - 1 do
-    if FItems[I].Selected then Inc(Result);
+  for I := 0 to FItems.Count - 1 do if FItems[I].Selected then Inc(Result);
 end;
 
-procedure TFilePane.SelectName(const AName: string);
+procedure TFilePane.SelectName(const AName: String);
 var
   I: Integer;
 begin
   I := FItems.IndexOfName(AName);
-  if I >= 0 then
-    FGrid.Row := RowOfIdx(I)
-  else if FGrid.RowCount > 1 then
-    FGrid.Row := FirstItemRow;
+  if I >= 0 then FGrid.Row := RowOfIdx(I)
+  else if FGrid.RowCount > 1 then FGrid.Row := FirstItemRow;
 end;
 
 procedure TFilePane.SetActive(AValue: Boolean);
@@ -1766,8 +1777,7 @@ end;
   (a header click, or Ctrl+1 to Ctrl+4). }
 procedure TFilePane.SortBy(ACol: TSortColumn);
 begin
-  if ACol = SortCol then
-    SortDesc := not SortDesc
+  if ACol = SortCol then SortDesc := not SortDesc
   else
   begin
     SortCol := ACol;
@@ -1779,10 +1789,10 @@ begin
   ReloadWait;
 end;
 
-function TFilePane.StatusText: string;
+function TFilePane.StatusText: String;
 var
   Dirs, Files, Sel, I: Integer;
-  SelBytes: Int64;
+  SelBytes: int64;
   SB: TStringBuilder;
   SBOwner: specialize TOwned<TStringBuilder>;
 begin
@@ -1799,17 +1809,17 @@ begin
   end;
   SB := SBOwner.Own(TStringBuilder.Create);
   SB.Append(Format('%d folders, %d files', [Dirs, Files]));
-  if Sel > 0 then
-    SB.Append(Format('  ·  %d selected (%s)', [Sel, FormatSize(SelBytes)]));
-  if FFilter <> '' then
-    SB.Append(Format('  ·  filtered: %d hidden (Esc shows all)', [FFiltered]));
+  if Sel > 0 then SB.Append(Format('  ·  %d selected (%s)',
+      [Sel, FormatSize(SelBytes)]));
+  if FFilter <> '' then SB.Append(
+      Format('  ·  filtered: %d hidden (Esc shows all)', [FFiltered]));
   Result := SB.ToString;
 end;
 
 procedure TFilePane.SyncTabStrip;
 var
   I: Integer;
-  N: string;
+  N: String;
 begin
   FTabsCtl.Tabs.BeginUpdate;
   try
@@ -1829,8 +1839,7 @@ begin
   finally
     FTabsCtl.Tabs.EndUpdate;
   end;
-  if FTabsCtl.TabIndex <> FCurTab then
-    FTabsCtl.TabIndex := FCurTab;
+  if FTabsCtl.TabIndex <> FCurTab then FTabsCtl.TabIndex := FCurTab;
   if FTabsCtl.Visible <> (FTabs.Count > 1) then
   begin
     FTabsCtl.Visible := FTabs.Count > 1;
@@ -1841,8 +1850,7 @@ end;
 procedure TFilePane.TabsChange(Sender: TObject);
 begin
   if (FTabsCtl.TabIndex < 0) or (FTabsCtl.TabIndex = FCurTab) then Exit;
-  if CursorItem <> nil then
-    CurTab.CursorName := CursorItem.Name;
+  if CursorItem <> nil then CurTab.CursorName := CursorItem.Name;
   FCurTab := FTabsCtl.TabIndex;
   Navigate(CurTab.Dir, False, CurTab.CursorName);
   FocusGrid;
@@ -1853,11 +1861,9 @@ var
   I: Integer;
 begin
   Inc(FSizeGen);
-  for I := 0 to FTabs.Count - 1 do
-    TPaneTab(FTabs[I]).Free;
+  for I := 0 to FTabs.Count - 1 do TPaneTab(FTabs[I]).Free;
   FTabs.Free;
-  for I := 0 to FClosedTabs.Count - 1 do
-    TPaneTab(FClosedTabs[I]).Free;
+  for I := 0 to FClosedTabs.Count - 1 do TPaneTab(FClosedTabs[I]).Free;
   FClosedTabs.Free;
   FItems.Free;
   FUpItem.Free;
@@ -1866,7 +1872,8 @@ end;
 
 { ---------- TSizeThread ---------- }
 
-constructor TSizeThread.Create(APane: TFilePane; AGen: Integer; const ADir: string; ANames: TStrings);
+constructor TSizeThread.Create(APane: TFilePane; AGen: Integer;
+  const ADir: String; ANames: TStrings);
 begin
   FPane := APane;
   FGen := AGen;
@@ -1895,10 +1902,10 @@ begin
   FPane.ApplyFolderSize(FGen, FCurName, FCurSize);
 end;
 
-function TSizeThread.SumTree(const APath: string): Int64;
+function TSizeThread.SumTree(const APath: String): int64;
 var
   Entries: TDirEntries;
-  Err: string;
+  Err: String;
   I: Integer;
 begin
   Result := 0;

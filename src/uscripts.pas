@@ -24,52 +24,54 @@ uses
   Classes, SysUtils, Process, uOwned, uUtils, uPlatform;
 
 { myfi's own scripts folder (it may not exist yet). }
-function MyfiScriptsDir(const AConfigDir: string): string;
+function MyfiScriptsDir(const AConfigDir: String): String;
 
 { A README.txt in ADir on how scripts work, unless there is one. It is not
   executable, so it never shows in the menu. }
-procedure WriteScriptsReadme(const ADir: string);
+procedure WriteScriptsReadme(const ADir: String);
 
 { The scripts folders that exist, myfi's first. }
-function ScriptDirs(const AConfigDir: string): TStringList;
+function ScriptDirs(const AConfigDir: String): TStringList;
 
 { The scripts and the subfolders of ADir, each in natural name order, as
   full paths. Subfolders are listed whatever they hold. }
-procedure ListScripts(const ADir: string; ADirs, AScripts: TStrings);
+procedure ListScripts(const ADir: String; ADirs, AScripts: TStrings);
 
 { Starts AScript in ADir for APaths (full paths) and returns its process,
   still running: the caller polls Running to learn when it ends (which also
   reaps it), then frees it. Freeing it does not stop the script. nil and
   AError when it could not be started. }
-function RunScript(const AScript, ADir: string; APaths: TStrings;
-  const AGeometry: string; out AError: string): TProcess;
+function RunScript(const AScript, ADir: String; APaths: TStrings;
+  const AGeometry: String; out AError: String): TProcess;
 
 implementation
 
 function CompareNames(List: TStringList; I1, I2: Integer): Integer;
 begin
-  Result := NaturalCompare(ExtractFileName(List[I1]), ExtractFileName(List[I2]));
+  Result := NaturalCompare(ExtractFileName(List[I1]),
+    ExtractFileName(List[I2]));
 end;
 
-function IsScript(const APath: string; const AInfo: TFileInfo): Boolean;
-{$IFDEF WINDOWS}
+function IsScript(const APath: String; const AInfo: TFileInfo): Boolean;
+  {$IFDEF WINDOWS}
 var
-  Ext: string;
-{$ENDIF}
+  Ext: String;
+  {$ENDIF}
 begin
   if not AInfo.IsFile then Exit(False);
   {$IFDEF WINDOWS}
   Ext := LowerCase(ExtractFileExt(APath));
-  Result := (Ext = '.bat') or (Ext = '.cmd') or (Ext = '.ps1') or (Ext = '.exe');
+  Result := (Ext = '.bat') or (Ext = '.cmd') or (Ext = '.ps1') or
+    (Ext = '.exe');
   {$ELSE}
   Result := (AInfo.Mode and &111) <> 0;
   {$ENDIF}
 end;
 
-procedure ListScripts(const ADir: string; ADirs, AScripts: TStrings);
+procedure ListScripts(const ADir: String; ADirs, AScripts: TStrings);
 var
   Entries: TDirEntries;
-  Err, Full: string;
+  Err, Full: String;
   Info: TFileInfo;
   Dirs, Scripts: TStringList;
   DirsOwner, ScriptsOwner: specialize TOwned<TStringList>;
@@ -80,15 +82,13 @@ begin
   Scripts := ScriptsOwner.Own(TStringList.Create);
   for I := 0 to High(Entries) do
   begin
-    if (Entries[I].Name = '') or (Entries[I].Name[1] = '.') or Entries[I].Failed then
-      Continue;
+    if (Entries[I].Name = '') or (Entries[I].Name[1] = '.') or
+      Entries[I].Failed then Continue;
     Full := CombinePath(ADir, Entries[I].Name);
     Info := Entries[I].Info;
     if Info.IsLink and not FileInfo(Full, Info) then Continue;   // broken link
-    if Info.IsDir then
-      Dirs.Add(Full)
-    else if IsScript(Full, Info) then
-      Scripts.Add(Full);
+    if Info.IsDir then Dirs.Add(Full)
+    else if IsScript(Full, Info) then Scripts.Add(Full);
   end;
   Dirs.CustomSort(@CompareNames);
   Scripts.CustomSort(@CompareNames);
@@ -96,19 +96,19 @@ begin
   AScripts.AddStrings(Scripts);
 end;
 
-function MyfiScriptsDir(const AConfigDir: string): string;
+function MyfiScriptsDir(const AConfigDir: String): String;
 begin
   Result := CombinePath(AConfigDir, 'scripts');
 end;
 
-function RunScript(const AScript, ADir: string; APaths: TStrings;
-  const AGeometry: string; out AError: string): TProcess;
+function RunScript(const AScript, ADir: String; APaths: TStrings;
+  const AGeometry: String; out AError: String): TProcess;
 var
   P: TProcess;
-  Paths, URIs: string;
+  Paths, URIs: String;
   I: Integer;
   {$IFDEF WINDOWS}
-  Ext: string;
+  Ext: String;
   {$ENDIF}
 begin
   AError := '';
@@ -124,11 +124,12 @@ begin
     // GetEnvironmentString counts from 1.
     for I := 1 to GetEnvironmentVariableCount do
       if (GetEnvironmentString(I) <> '') and
-         (Pos('NAUTILUS_SCRIPT_', GetEnvironmentString(I)) <> 1) then
+        (Pos('NAUTILUS_SCRIPT_', GetEnvironmentString(I)) <> 1) then
         P.Environment.Add(GetEnvironmentString(I));
     P.Environment.Add('NAUTILUS_SCRIPT_SELECTED_FILE_PATHS=' + Paths);
     P.Environment.Add('NAUTILUS_SCRIPT_SELECTED_URIS=' + URIs);
-    P.Environment.Add('NAUTILUS_SCRIPT_CURRENT_URI=' + URIEncodePath(ExcludeTrailingPathDelimiter(ADir)));
+    P.Environment.Add('NAUTILUS_SCRIPT_CURRENT_URI=' +
+      URIEncodePath(ExcludeTrailingPathDelimiter(ADir)));
     P.Environment.Add('NAUTILUS_SCRIPT_WINDOW_GEOMETRY=' + AGeometry);
     P.CurrentDirectory := ADir;
     {$IFDEF WINDOWS}
@@ -176,11 +177,11 @@ begin
   end;
 end;
 
-function ScriptDirs(const AConfigDir: string): TStringList;
-{$IFDEF UNIX}
+function ScriptDirs(const AConfigDir: String): TStringList;
+  {$IFDEF UNIX}
 var
-  D: string;
-{$ENDIF}
+  D: String;
+  {$ENDIF}
 begin
   Result := TStringList.Create;
   if DirectoryExists(MyfiScriptsDir(AConfigDir)) then
@@ -194,34 +195,31 @@ begin
   {$ENDIF}
 end;
 
-procedure WriteScriptsReadme(const ADir: string);
+procedure WriteScriptsReadme(const ADir: String);
 var
-  F: string;
+  F: String;
 begin
   F := CombinePath(ADir, 'README.txt');
   if PathExistsL(F) then Exit;
   AtomicWriteText(F,
-    'myfi scripts' + LineEnding +
-    '============' + LineEnding + LineEnding +
+    'myfi scripts' + LineEnding + '============' + LineEnding + LineEnding +
     {$IFDEF WINDOWS}
-    'Each .bat, .cmd, .ps1 or .exe file in this folder appears in the Scripts' + LineEnding +
+    'Each .bat, .cmd, .ps1 or .exe file in this folder appears in the Scripts'
+    +
+    LineEnding +
     {$ELSE}
     'Each executable file in this folder (chmod +x) appears in the Scripts' + LineEnding +
     {$ENDIF}
-    'submenu of the right-click menu; subfolders become submenus. Names' + LineEnding +
-    'starting with "." are hidden.' + LineEnding + LineEnding +
-    'A script runs in the current folder, with the full paths of the selected' + LineEnding +
-    'items as its arguments. As in Nautilus, it also gets:' + LineEnding +
-    '  NAUTILUS_SCRIPT_SELECTED_FILE_PATHS  the paths, one per line' + LineEnding +
-    '  NAUTILUS_SCRIPT_SELECTED_URIS        the same as file:// URIs' + LineEnding +
-    '  NAUTILUS_SCRIPT_CURRENT_URI          the current folder''s URI' + LineEnding +
-    '  NAUTILUS_SCRIPT_WINDOW_GEOMETRY      the window as WxH+X+Y' + LineEnding +
+    'submenu of the right-click menu; subfolders become submenus. Names' +
+    LineEnding + 'starting with "." are hidden.' + LineEnding +
+    LineEnding + 'A script runs in the current folder, with the full paths of the selected' + LineEnding + 'items as its arguments. As in Nautilus, it also gets:' + LineEnding + '  NAUTILUS_SCRIPT_SELECTED_FILE_PATHS  the paths, one per line' + LineEnding + '  NAUTILUS_SCRIPT_SELECTED_URIS        the same as file:// URIs' + LineEnding + '  NAUTILUS_SCRIPT_CURRENT_URI          the current folder''s URI' + LineEnding + '  NAUTILUS_SCRIPT_WINDOW_GEOMETRY      the window as WxH+X+Y' + LineEnding +
     {$IFDEF UNIX}
-    LineEnding + 'Scripts in ~/.local/share/nautilus/scripts are listed too.' + LineEnding +
-    LineEnding + 'Example (save as "Show selection", then chmod +x it):' + LineEnding +
+    LineEnding + 'Scripts in ~/.local/share/nautilus/scripts are listed too.' +
+    LineEnding + LineEnding +
+    'Example (save as "Show selection", then chmod +x it):' +
+    LineEnding + LineEnding + '  #!/bin/sh' + LineEnding +
+    '  zenity --info --text="$NAUTILUS_SCRIPT_SELECTED_FILE_PATHS"' +
     LineEnding +
-    '  #!/bin/sh' + LineEnding +
-    '  zenity --info --text="$NAUTILUS_SCRIPT_SELECTED_FILE_PATHS"' + LineEnding +
     {$ENDIF}
     '');
 end;

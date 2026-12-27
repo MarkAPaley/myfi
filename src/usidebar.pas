@@ -13,20 +13,23 @@ unit uSidebar;
 interface
 
 uses
-  Classes, SysUtils, Types, Math, Forms, Controls, Graphics, StdCtrls, Menus, Dialogs,
+  Classes, SysUtils, Types, Math, Forms, Controls, Graphics,
+  StdCtrls, Menus, Dialogs,
   LCLType, LCLProc, LazUTF8, StrUtils,
-  uOwned, uUtils, uPlatform, uBookmarks, uFilePane, uJobs, uDialogs, uProperties, uWait, uMenuItems;
+  uOwned, uUtils, uPlatform, uBookmarks, uFilePane, uJobs,
+  uDialogs, uProperties, uWait, uMenuItems;
 
 type
-  TPlaceKind = (plHeader, plPlace, plBookmark, plDrive, plVolume);  // plVolume: not mounted
+  TPlaceKind = (plHeader, plPlace, plBookmark, plDrive, plVolume);
+  // plVolume: not mounted
 
   TPlace = class
   public
     BookmarkIndex: Integer;
-    Caption: string;
-    Device: string;            // plVolume: the device to mount, e.g. /dev/sdc1
+    Caption: String;
+    Device: String;            // plVolume: the device to mount, e.g. /dev/sdc1
     Kind: TPlaceKind;
-    Path: string;
+    Path: String;
   end;
 
   { Mounts, unmounts or ejects a drive off the main thread: udisks and gio can
@@ -40,15 +43,16 @@ type
   public
     Action: TDriveAction;
     OK: Boolean;
-    Output, Note, MountPoint: string;
-    Target: string;              // the device to mount, or the folder to unmount
-    constructor Create(AAction: TDriveAction; const ATarget: string);
+    Output, Note, MountPoint: String;
+    Target: String;
+    // the device to mount, or the folder to unmount
+    constructor Create(AAction: TDriveAction; const ATarget: String);
   end;
 
   TActivePaneFunc = function: TFilePane of object;
   // AHold: keep the text a while (ShowNote), else just show it.
-  TSidebarNoteEvent = procedure(const AText: string; AHold: Boolean) of object;
-  TSidebarPathEvent = procedure(const APath: string) of object;
+  TSidebarNoteEvent = procedure(const AText: String; AHold: Boolean) of object;
+  TSidebarPathEvent = procedure(const APath: String) of object;
 
   { TSidebar }
 
@@ -56,8 +60,9 @@ type
   private
     FBookmarks: TBookmarkList;
     FDriveBusy: Boolean;       // a TDriveThread is running
-    FDriveSettle: Integer;     // CheckDrives calls left to recheck lsblk after a change
-    FDriveSig: string;         // the drive list last shown, to notice changes
+    FDriveSettle: Integer;
+    // CheckDrives calls left to recheck lsblk after a change
+    FDriveSig: String;         // the drive list last shown, to notice changes
     FDropIndex: Integer;       // row under a drag, or -1
     FEm: Integer;
     FKeyRow: Integer;          // row under the keyboard, or -1
@@ -73,27 +78,30 @@ type
     FOnReleasePath: TSidebarPathEvent;
     FPlaces: TList;
     FTrashFull: Boolean;       // the Trash holds something: shown in bold
-    FVolumeSig: string;        // the unmounted volumes last shown
+    FVolumeSig: String;        // the unmounted volumes last shown
     function ActivePane: TFilePane;
-    function AddItem(AParent: TMenuItem; const ACaption: string; AHandler: TNotifyEvent;
-      const AShortcut: string = ''; ATag: PtrInt = 0): TMenuItem;
-    procedure DrawPlace(Control: TWinControl; Index: Integer; ARect: TRect; State: TOwnerDrawState);
+    function AddItem(AParent: TMenuItem; const ACaption: String;
+      AHandler: TNotifyEvent; const AShortcut: String = '';
+      ATag: PtrInt = 0): TMenuItem;
+    procedure DrawPlace(Control: TWinControl; Index: Integer;
+      ARect: TRect; State: TOwnerDrawState);
     procedure EmptyTrashClick(Sender: TObject);
     procedure EnterExit(Sender: TObject);
     procedure MenuClose(Sender: TObject);
     procedure MountClick(Sender: TObject);
-    procedure MouseUpEvent(Sender: TObject; Button: TMouseButton; Shift: TShiftState; X, Y: Integer);
-    procedure MouseWheelEvent(Sender: TObject; Shift: TShiftState; WheelDelta: Integer;
-      MousePos: TPoint; var Handled: Boolean);
+    procedure MouseUpEvent(Sender: TObject; Button: TMouseButton;
+      Shift: TShiftState; X, Y: Integer);
+    procedure MouseWheelEvent(Sender: TObject; Shift: TShiftState;
+      WheelDelta: Integer; MousePos: TPoint; var Handled: Boolean);
     procedure MoveCursor(AIndex, ADir: Integer);
     procedure MoveDownClick(Sender: TObject);
     procedure MoveUpClick(Sender: TObject);
-    procedure Note(const AText: string; AHold: Boolean = False);
+    procedure Note(const AText: String; AHold: Boolean = False);
     procedure OpenClick(Sender: TObject);
     procedure PropertiesClick(Sender: TObject);
     procedure RemoveClick(Sender: TObject);
     procedure RenameClick(Sender: TObject);
-    procedure RunDriveThread(T: TDriveThread; const AMessage: string);
+    procedure RunDriveThread(T: TDriveThread; const AMessage: String);
     procedure SetDropIndex(AIndex: Integer);
     procedure SetEm(AEm: Integer);
     procedure UnmountClick(Sender: TObject);
@@ -102,8 +110,8 @@ type
     constructor Create(AOwner: TComponent); override;
     procedure CheckDrives;
     function FitWidth(ACanvas: TCanvas): Integer;
-    procedure FocusPlaceOf(const ADir: string);
-    function HandleKey(var Key: Word; Shift: TShiftState): Boolean;
+    procedure FocusPlaceOf(const ADir: String);
+    function HandleKey(var Key: word; Shift: TShiftState): Boolean;
     function PlaceAt(X, Y: Integer): TPlace;
     procedure Rebuild;
     procedure UpdateTrashState;
@@ -113,15 +121,18 @@ type
     property DropIndex: Integer read FDropIndex write SetDropIndex;
     property Em: Integer read FEm write SetEm;
     // The pane the sidebar opens places in.
-    property OnActivePane: TActivePaneFunc read FOnActivePane write FOnActivePane;
+    property OnActivePane: TActivePaneFunc
+      read FOnActivePane write FOnActivePane;
     // The rows changed: the window may lay out again (the width fits them).
     property OnChanged: TNotifyEvent read FOnChanged write FOnChanged;
     property OnEmptyTrash: TNotifyEvent read FOnEmptyTrash write FOnEmptyTrash;
     property OnNote: TSidebarNoteEvent read FOnNote write FOnNote;
     // Properties may have changed APath: panes showing it reload.
-    property OnPathChanged: TSidebarPathEvent read FOnPathChanged write FOnPathChanged;
+    property OnPathChanged: TSidebarPathEvent
+      read FOnPathChanged write FOnPathChanged;
     // APath is about to be unmounted: panes showing it must leave.
-    property OnReleasePath: TSidebarPathEvent read FOnReleasePath write FOnReleasePath;
+    property OnReleasePath: TSidebarPathEvent
+      read FOnReleasePath write FOnReleasePath;
     property TrashFull: Boolean read FTrashFull;
   end;
 
@@ -130,13 +141,14 @@ function IsTrashPlace(P: TPlace): Boolean;
 implementation
 
 { Caption=Path (or Caption=Device) lines in natural order of the caption. }
-function CompareDriveNames(List: TStringList; Index1, Index2: Integer): Integer;
+function CompareDriveNames(List: TStringList;
+  Index1, Index2: Integer): Integer;
 begin
   Result := NaturalCompare(List.Names[Index1], List.Names[Index2]);
 end;
 
 { The drive list as Rebuild records it. }
-function DriveSignature: string;
+function DriveSignature: String;
 var
   L: TStringList;
   LOwner: specialize TOwned<TStringList>;
@@ -158,7 +170,7 @@ end;
 { The folder a sidebar entry's Properties shows, or '' when it has none:
   not a heading, a drive that is not mounted, an unmounted network bookmark,
   or the Trash (its files folder would only confuse). }
-function SidePropertiesPath(P: TPlace): string;
+function SidePropertiesPath(P: TPlace): String;
 begin
   Result := '';
   if (P = nil) or not (P.Kind in [plPlace, plBookmark, plDrive]) then Exit;
@@ -167,7 +179,7 @@ begin
 end;
 
 { The unmounted volumes as Rebuild records them. }
-function UnmountedVolumesText: string;
+function UnmountedVolumesText: String;
 var
   L: TStringList;
   LOwner: specialize TOwned<TStringList>;
@@ -179,7 +191,7 @@ end;
 
 { ---------- TDriveThread ---------- }
 
-constructor TDriveThread.Create(AAction: TDriveAction; const ATarget: string);
+constructor TDriveThread.Create(AAction: TDriveAction; const ATarget: String);
 begin
   Action := AAction;
   Target := ATarget;
@@ -188,15 +200,15 @@ end;
 
 procedure TDriveThread.Execute;
 var
-  Fallback: string;
+  Fallback: String;
 begin
   case Action of
     daMount:
       OK := MountVolume(Target, MountPoint, Output);
     daEject:
-      {$IFDEF WINDOWS}
+    {$IFDEF WINDOWS}
       OK := EjectDrive(Target, Output);
-      {$ELSE}
+    {$ELSE}
       begin
         OK := RunCapture('gio', ['mount', '-e', Target], Output) = 0;
         // Not every disk can be ejected (an internal one, say): unmount it.
@@ -206,7 +218,7 @@ begin
           Note := ' (it cannot be ejected, so it was only unmounted)';
         end;
       end;
-      {$ENDIF}
+    {$ENDIF}
     daUnmount:
       OK := RunCapture('gio', ['mount', '-u', Target], Output) = 0;
   end;
@@ -245,8 +257,8 @@ begin
   AddItem(FMenu.Items, '-', nil);                                       // 6
   AddItem(FMenu.Items, 'Unmount', @UnmountClick, '', 0);                // 7
   AddItem(FMenu.Items, 'Eject (safe to remove)', @UnmountClick, '', 1); // 8
-  AddItem(FMenu.Items, {$IFDEF WINDOWS}'Empty Recycle Bin…'{$ELSE}'Empty Trash…'{$ENDIF},
-    @EmptyTrashClick);                                                  // 9
+  AddItem(FMenu.Items, {$IFDEF WINDOWS}'Empty Recycle Bin…'
+    {$ELSE}'Empty Trash…'{$ENDIF}, @EmptyTrashClick);                                                  // 9
   AddItem(FMenu.Items, 'Mount', @MountClick);                           // 10
   AddItem(FMenu.Items, '-', nil);                                       // 11
   AddItem(FMenu.Items, 'Properties', @PropertiesClick, 'Alt+Enter');    // 12
@@ -257,8 +269,8 @@ begin
   if Assigned(FOnActivePane) then Result := FOnActivePane() else Result := nil;
 end;
 
-function TSidebar.AddItem(AParent: TMenuItem; const ACaption: string; AHandler: TNotifyEvent;
-  const AShortcut: string; ATag: PtrInt): TMenuItem;
+function TSidebar.AddItem(AParent: TMenuItem; const ACaption: String;
+  AHandler: TNotifyEvent; const AShortcut: String; ATag: PtrInt): TMenuItem;
 begin
   Result := NewMenuItem(AParent);
   Result.Caption := ACaption;
@@ -266,8 +278,7 @@ begin
   Result.Tag := ATag;
   // Shown for reference only: the menu is never attached to a control, so
   // Alt+Enter itself is handled in HandleKey.
-  if AShortcut <> '' then
-    Result.ShortCut := TextToShortCut(AShortcut);
+  if AShortcut <> '' then Result.ShortCut := TextToShortCut(AShortcut);
   AParent.Add(Result);
 end;
 
@@ -288,13 +299,12 @@ begin
   else if FDriveSettle > 0 then
   begin
     Dec(FDriveSettle);
-    if UnmountedVolumesText <> FVolumeSig then
-      Rebuild;
+    if UnmountedVolumesText <> FVolumeSig then Rebuild;
   end;
 end;
 
-procedure TSidebar.DrawPlace(Control: TWinControl; Index: Integer; ARect: TRect;
-  State: TOwnerDrawState);
+procedure TSidebar.DrawPlace(Control: TWinControl; Index: Integer;
+  ARect: TRect; State: TOwnerDrawState);
 var
   C: TCanvas;
   P: TPlace;
@@ -303,12 +313,11 @@ var
 begin
   C := Canvas;
   P := TPlace(Items.Objects[Index]);
-  Shown := (P.Kind <> plHeader) and (P.Path <> '') and (ActivePane <> nil) and
-    (ActivePane.Dir = P.Path);
+  Shown := (P.Kind <> plHeader) and (P.Path <> '') and
+    (ActivePane <> nil) and (ActivePane.Dir = P.Path);
   // One blue row: the keyboard cursor while the sidebar has the focus
   // (the folder being shown gets a pale tint then), else the folder shown.
-  if Focused and (FKeyRow >= 0) then
-    Blue := Index = FKeyRow
+  if Focused and (FKeyRow >= 0) then Blue := Index = FKeyRow
   else
     Blue := Shown;
   Blue := Blue or (Index = FDropIndex);
@@ -318,8 +327,9 @@ begin
     C.Brush.Color := clHighlight;
     C.Font.Color := clHighlightText;
   end
-  else if Shown then
-    C.Brush.Color := TColor(BlendColorRGB(ColorToRGB(clWindow), ColorToRGB(clHighlight), 0.18))
+  else if Shown then C.Brush.Color :=
+      TColor(BlendColorRGB(ColorToRGB(clWindow),
+      ColorToRGB(clHighlight), 0.18))
   else
     C.Brush.Color := clWindow;
   C.FillRect(ARect);
@@ -333,19 +343,25 @@ begin
     // A faint rule above every group after the first sets the groups apart.
     if Index > 0 then
     begin
-      C.Pen.Color := TColor(BlendColorRGB(ColorToRGB(clWindow), ColorToRGB(clWindowText), 0.25));
+      C.Pen.Color := TColor(BlendColorRGB(ColorToRGB(clWindow),
+        ColorToRGB(clWindowText), 0.25));
       C.Pen.Width := 1;
-      C.Line(ARect.Left + FEm div 2, ARect.Top + 1, ARect.Right - FEm div 2, ARect.Top + 1);
+      C.Line(ARect.Left + FEm div 2, ARect.Top + 1, ARect.Right -
+        FEm div 2, ARect.Top + 1);
     end;
     C.Font.Style := [fsBold];
-    C.Font.Color := TColor(BlendColorRGB(ColorToRGB(clWindow), ColorToRGB(clWindowText), 0.55));
-    C.TextRect(ARect, ARect.Left + FEm div 2, ARect.Top, UTF8UpperCase(P.Caption), TS);
+    C.Font.Color := TColor(BlendColorRGB(ColorToRGB(clWindow),
+      ColorToRGB(clWindowText), 0.55));
+    C.TextRect(ARect, ARect.Left + FEm div 2, ARect.Top,
+      UTF8UpperCase(P.Caption), TS);
     C.Font.Style := [];
   end
   else
   begin
-    if not Blue and (((P.Kind = plBookmark) and (P.Path = '')) or (P.Kind = plVolume)) then
-      C.Font.Color := TColor(BlendColorRGB(ColorToRGB(clWindow), ColorToRGB(clWindowText), 0.55));
+    if not Blue and (((P.Kind = plBookmark) and (P.Path = '')) or
+      (P.Kind = plVolume)) then C.Font.Color :=
+        TColor(BlendColorRGB(ColorToRGB(clWindow),
+        ColorToRGB(clWindowText), 0.55));
     if FTrashFull and IsTrashPlace(P) then C.Font.Style := [fsBold];
     C.TextRect(ARect, ARect.Left + FEm + FEm div 2, ARect.Top, P.Caption, TS);
     C.Font.Style := [];
@@ -380,7 +396,8 @@ begin
     end
     else
     begin
-      if IsTrashPlace(P) then ACanvas.Font.Style := [fsBold]    // bold when full
+      if IsTrashPlace(P) then ACanvas.Font.Style :=
+          [fsBold]    // bold when full
       else ACanvas.Font.Style := [];
       TW := FEm + FEm div 2 + ACanvas.TextWidth(P.Caption);
     end;
@@ -391,7 +408,7 @@ end;
 
 { Into the sidebar from the keyboard (Ctrl+B), on the place showing ADir or
   else the first one. }
-procedure TSidebar.FocusPlaceOf(const ADir: string);
+procedure TSidebar.FocusPlaceOf(const ADir: String);
 var
   I: Integer;
 begin
@@ -399,7 +416,7 @@ begin
   FKeyRow := -1;
   for I := 0 to Items.Count - 1 do
     if (TPlace(Items.Objects[I]).Kind <> plHeader) and
-       (TPlace(Items.Objects[I]).Path = ADir) then
+      (TPlace(Items.Objects[I]).Path = ADir) then
     begin
       FKeyRow := I;
       Break;
@@ -410,7 +427,7 @@ begin
 end;
 
 { Keys while the sidebar has the focus; True when the key was used. }
-function TSidebar.HandleKey(var Key: Word; Shift: TShiftState): Boolean;
+function TSidebar.HandleKey(var Key: word; Shift: TShiftState): Boolean;
 var
   R: TRect;
   Rows: Integer;
@@ -420,7 +437,8 @@ begin
   if FKeyRow >= Items.Count then FKeyRow := -1;
   case Key of
     VK_UP: if Shift = [] then MoveCursor(FKeyRow - 1, -1) else Result := False;
-    VK_DOWN: if Shift = [] then MoveCursor(FKeyRow + 1, 1) else Result := False;
+    VK_DOWN: if Shift = [] then
+        MoveCursor(FKeyRow + 1, 1) else Result := False;
     VK_PRIOR: MoveCursor(FKeyRow - Rows, -1);
     VK_NEXT: MoveCursor(FKeyRow + Rows, 1);
     VK_HOME: MoveCursor(0, 1);
@@ -447,12 +465,13 @@ begin
       if ((Key = VK_APPS) or (Shift = [ssShift])) and (FKeyRow >= 0) then
       begin
         R := ItemRect(FKeyRow);
-        MouseUpEvent(Self, mbRight, [], R.Left + FEm * 2, (R.Top + R.Bottom) div 2);
+        MouseUpEvent(Self, mbRight, [], R.Left + FEm * 2,
+          (R.Top + R.Bottom) div 2);
       end
       else
         Result := False;
-  else
-    Result := False;
+    else
+      Result := False;
   end;
 end;
 
@@ -467,7 +486,7 @@ end;
 procedure TSidebar.MountClick(Sender: TObject);
 var
   P: TPlace;
-  Device, DriveName, MountPoint, Err: string;
+  Device, DriveName, MountPoint, Err: String;
   OK: Boolean;
   T: TDriveThread;
 begin
@@ -491,18 +510,21 @@ begin
   Rebuild;
   if not OK then
   begin
-    MessageDlg('Could not mount ' + DriveName + ':' + LineEnding + Err, mtError, [mbOK], 0);
+    MessageDlg('Could not mount ' + DriveName + ':' + LineEnding +
+      Err, mtError, [mbOK], 0);
     Exit;
   end;
   Note(DriveName + ' was mounted.', True);
-  if (MountPoint <> '') and DirectoryExists(MountPoint) and (ActivePane <> nil) then
+  if (MountPoint <> '') and DirectoryExists(MountPoint) and
+    (ActivePane <> nil) then
   begin
     ActivePane.Navigate(MountPoint);
     ActivePane.FocusGrid;
   end;
 end;
 
-procedure TSidebar.MouseUpEvent(Sender: TObject; Button: TMouseButton; Shift: TShiftState; X, Y: Integer);
+procedure TSidebar.MouseUpEvent(Sender: TObject; Button: TMouseButton;
+  Shift: TShiftState; X, Y: Integer);
 var
   I: Integer;
   P: TPlace;
@@ -521,7 +543,8 @@ begin
     FMenu.Items[4].Visible := P.Kind = plBookmark;
     FMenu.Items[5].Visible := P.Kind = plBookmark;
     // Drives: Unmount always; Eject only for local disks (not network mounts).
-    FMenu.Items[6].Visible := (P.Kind in [plDrive, plVolume]) or IsTrashPlace(P);
+    FMenu.Items[6].Visible :=
+      (P.Kind in [plDrive, plVolume]) or IsTrashPlace(P);
     FMenu.Items[10].Visible := P.Kind = plVolume;
     FMenu.Items[9].Visible := IsTrashPlace(P);
     FMenu.Items[9].Enabled := FTrashFull;
@@ -552,11 +575,12 @@ begin
 end;
 
 { The wheel scrolls the sidebar (Ctrl+wheel still zooms). }
-procedure TSidebar.MouseWheelEvent(Sender: TObject; Shift: TShiftState; WheelDelta: Integer;
-  MousePos: TPoint; var Handled: Boolean);
+procedure TSidebar.MouseWheelEvent(Sender: TObject; Shift: TShiftState;
+  WheelDelta: Integer; MousePos: TPoint; var Handled: Boolean);
 begin
   if ssCtrl in Shift then Exit;
-  TopIndex := EnsureRange(TopIndex - Sign(WheelDelta) * 3, 0, Max(0, Items.Count - 1));
+  TopIndex := EnsureRange(TopIndex - Sign(WheelDelta) * 3, 0,
+    Max(0, Items.Count - 1));
   Handled := True;
 end;
 
@@ -575,23 +599,19 @@ begin
   if Step = 0 then Step := 1;
   AIndex := EnsureRange(AIndex, 0, N - 1);
   while (AIndex >= 0) and (AIndex < N) and
-        (TPlace(Items.Objects[AIndex]).Kind = plHeader) do
-    Inc(AIndex, Step);
+    (TPlace(Items.Objects[AIndex]).Kind = plHeader) do Inc(AIndex, Step);
   if (AIndex < 0) or (AIndex >= N) then Exit;    // only headings that way
   FKeyRow := AIndex;
   // The list's own item follows the cursor; DrawPlace paints it blue.
   ItemIndex := AIndex;
   Rows := Max(1, ClientHeight div Max(1, ItemHeight));
-  if AIndex < TopIndex then
-    TopIndex := AIndex
-  else if AIndex >= TopIndex + Rows then
-    TopIndex := AIndex - Rows + 1;
+  if AIndex < TopIndex then TopIndex := AIndex
+  else if AIndex >= TopIndex + Rows then TopIndex := AIndex - Rows + 1;
   Invalidate;
   if (ADir = 0) or (ActivePane = nil) then Exit;
   P := TPlace(Items.Objects[AIndex]);
   if (P.Kind <> plVolume) and (P.Path <> '') and DirectoryExists(P.Path) and
-     not SamePath(P.Path, ActivePane.Dir) then
-    ActivePane.Navigate(P.Path);
+    not SamePath(P.Path, ActivePane.Dir) then ActivePane.Navigate(P.Path);
 end;
 
 procedure TSidebar.MoveDownClick(Sender: TObject);
@@ -616,7 +636,7 @@ begin
   Rebuild;
 end;
 
-procedure TSidebar.Note(const AText: string; AHold: Boolean);
+procedure TSidebar.Note(const AText: String; AHold: Boolean);
 begin
   if Assigned(FOnNote) then FOnNote(AText, AHold);
 end;
@@ -625,7 +645,8 @@ procedure TSidebar.OpenClick(Sender: TObject);
 var
   P: TPlace;
 begin
-  if (FMenuIndex < 0) or (FMenuIndex >= Items.Count) or (ActivePane = nil) then Exit;
+  if (FMenuIndex < 0) or (FMenuIndex >= Items.Count) or (ActivePane = nil) then
+    Exit;
   P := TPlace(Items.Objects[FMenuIndex]);
   if P.Kind = plVolume then
   begin
@@ -635,15 +656,15 @@ begin
   if P.Path = '' then
   begin
     MessageDlg('This bookmark points to a network location (' +
-      FBookmarks[P.BookmarkIndex].URI + '). Open it once in Nautilus or with "gio mount" ' +
+      FBookmarks[P.BookmarkIndex].URI +
+      '). Open it once in Nautilus or with "gio mount" ' +
       'and it will appear under Drives.', mtInformation, [mbOK], 0);
     Exit;
   end;
   {$IFDEF WINDOWS}
   if IsTrashPlace(P) then
   begin
-    if not OpenRecycleBin then
-      Note('Could not open the Recycle Bin.');
+    if not OpenRecycleBin then Note('Could not open the Recycle Bin.');
     Exit;
   end;
   {$ENDIF}
@@ -664,13 +685,13 @@ begin
   {$IFDEF WINDOWS}
   if IsTrashPlace(Result) then Exit;   // a drop there goes to the Recycle Bin
   {$ENDIF}
-  if (Result.Kind = plHeader) or (Result.Path = '') or not DirectoryExists(Result.Path) then
-    Result := nil;
+  if (Result.Kind = plHeader) or (Result.Path = '') or not
+    DirectoryExists(Result.Path) then Result := nil;
 end;
 
 procedure TSidebar.PropertiesClick(Sender: TObject);
 var
-  Path: string;
+  Path: String;
 begin
   if (FMenuIndex < 0) or (FMenuIndex >= Items.Count) then Exit;
   Path := SidePropertiesPath(TPlace(Items.Objects[FMenuIndex]));
@@ -681,7 +702,8 @@ end;
 
 procedure TSidebar.Rebuild;
 
-  procedure Add(AKind: TPlaceKind; const ACaption, APath: string; ABookmark: Integer = -1);
+  procedure Add(AKind: TPlaceKind; const ACaption, APath: String;
+    ABookmark: Integer = -1);
   var
     P: TPlace;
   begin
@@ -694,18 +716,18 @@ procedure TSidebar.Rebuild;
   end;
 
 const
-  Keys: array[0..5] of string = ('DESKTOP', 'DOCUMENTS', 'DOWNLOAD', 'MUSIC', 'PICTURES', 'VIDEOS');
+  Keys: array[0..5] of String =
+    ('DESKTOP', 'DOCUMENTS', 'DOWNLOAD', 'MUSIC', 'PICTURES', 'VIDEOS');
 var
   I: Integer;
   Xdg, Drives, Volumes: TStringList;
   XdgOwner, DrivesOwner, VolumesOwner: specialize TOwned<TStringList>;
-  D: string;
+  D: String;
 begin
   // The list holds pointers to the places: let go of them first, so
   // nothing paints a freed one.
   Items.Clear;
-  for I := 0 to FPlaces.Count - 1 do
-    TPlace(FPlaces[I]).Free;
+  for I := 0 to FPlaces.Count - 1 do TPlace(FPlaces[I]).Free;
   FPlaces.Clear;
   Add(plHeader, 'Places', '');
   Add(plPlace, 'Home', HomeDir);
@@ -742,8 +764,7 @@ begin
   FVolumeSig := Volumes.Text;
   Drives.CustomSort(@CompareDriveNames);
   Volumes.CustomSort(@CompareDriveNames);
-  if Drives.Count + Volumes.Count > 0 then
-    Add(plHeader, 'Drives', '');
+  if Drives.Count + Volumes.Count > 0 then Add(plHeader, 'Drives', '');
   for I := 0 to Drives.Count - 1 do
     Add(plDrive, Drives.Names[I], Drives.ValueFromIndex[I]);
   for I := 0 to Volumes.Count - 1 do
@@ -761,7 +782,8 @@ begin
   finally
     Items.EndUpdate;
   end;
-  if Assigned(FOnChanged) then FOnChanged(Self);    // the sidebar fits its widest row
+  if Assigned(FOnChanged) then FOnChanged(Self);
+  // the sidebar fits its widest row
 end;
 
 procedure TSidebar.RemoveClick(Sender: TObject);
@@ -778,7 +800,7 @@ end;
 procedure TSidebar.RenameClick(Sender: TObject);
 var
   P: TPlace;
-  S: string;
+  S: String;
 begin
   P := TPlace(Items.Objects[FMenuIndex]);
   if P.Kind <> plBookmark then Exit;
@@ -792,7 +814,7 @@ begin
 end;
 
 { Runs T to the end with the hourglass up, keeping the window alive. }
-procedure TSidebar.RunDriveThread(T: TDriveThread; const AMessage: string);
+procedure TSidebar.RunDriveThread(T: TDriveThread; const AMessage: String);
 begin
   FDriveBusy := True;
   Enabled := False;     // one drive command at a time
@@ -831,7 +853,7 @@ end;
 procedure TSidebar.UnmountClick(Sender: TObject);
 var
   P: TPlace;
-  Path, Output, Fallback, DriveName: string;
+  Path, Output, Fallback, DriveName: String;
   Eject, OK: Boolean;
   T: TDriveThread;
 begin
@@ -842,19 +864,21 @@ begin
   DriveName := P.Caption;    // P is freed when the sidebar is rebuilt
   P := nil;
   Eject := TMenuItem(Sender).Tag = 1;
-  if (Jobs.ActiveCount > 0) and (MessageDlg('Copies or moves are still running. ' +
+  if (Jobs.ActiveCount > 0) and
+    (MessageDlg('Copies or moves are still running. ' +
     'If one uses this drive, ' + IfThen(Eject, 'ejecting', 'unmounting') +
     ' will fail or cut it short.' + LineEnding + LineEnding +
-    IfThen(Eject, 'Eject', 'Unmount') + ' anyway?', mtWarning, [mbYes, mbNo], 0) <> mrYes) then Exit;
+    IfThen(Eject, 'Eject', 'Unmount') + ' anyway?', mtWarning,
+    [mbYes, mbNo], 0) <> mrYes) then Exit;
   // A pane showing the drive would keep it busy: the window sends it home.
   if Assigned(FOnReleasePath) then FOnReleasePath(Path);
   if FDriveBusy then Exit;
-  if Eject then
-    T := TDriveThread.Create(daEject, Path)
+  if Eject then T := TDriveThread.Create(daEject, Path)
   else
     T := TDriveThread.Create(daUnmount, Path);
   try
-    RunDriveThread(T, IfThen(Eject, 'Ejecting ', 'Unmounting ') + DriveName + '…');
+    RunDriveThread(T, IfThen(Eject, 'Ejecting ', 'Unmounting ') +
+      DriveName + '…');
     OK := T.OK;
     Output := T.Output;
     Fallback := T.Note;
@@ -862,8 +886,8 @@ begin
     T.Free;
   end;
   Rebuild;
-  if not OK then
-    MessageDlg('Could not ' + IfThen(Eject, 'eject ', 'unmount ') + DriveName + ':' +
+  if not OK then MessageDlg('Could not ' +
+      IfThen(Eject, 'eject ', 'unmount ') + DriveName + ':' +
       LineEnding + Trim(Output), mtError, [mbOK], 0)
   else if Eject and (Fallback = '') then
     Note('OK to remove ' + DriveName + ': it was ejected.', True)
@@ -877,15 +901,14 @@ procedure TSidebar.UpdateTrashState;
 var
   SR: TSearchRec;
   Full: Boolean;
-  D: string;
+  D: String;
 begin
   Full := False;
   {$IFDEF WINDOWS}
   Full := RecycleBinHasItems;
   {$ENDIF}
   D := TrashFilesFolder;
-  if (D <> '') and (FindFirst(CombinePath(D, '*'), faAnyFile, SR) = 0) then
-  try
+  if (D <> '') and (FindFirst(CombinePath(D, '*'), faAnyFile, SR) = 0) then try
     repeat
       if (SR.Name <> '.') and (SR.Name <> '..') then
       begin
@@ -909,8 +932,7 @@ var
 begin
   inherited Destroy;
   // After the list is gone, so nothing paints a freed place.
-  for I := 0 to FPlaces.Count - 1 do
-    TPlace(FPlaces[I]).Free;
+  for I := 0 to FPlaces.Count - 1 do TPlace(FPlaces[I]).Free;
   FPlaces.Free;
   FBookmarks.Free;
 end;

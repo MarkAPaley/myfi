@@ -26,9 +26,9 @@ type
 
   TChecksumJob = class(TJob)
   private
-    FBase: Int64;                  // bytes of earlier files, for progress
-    function HashOf(const APath: string; out AHash: string): Boolean;
-    procedure HashProgress(ADone: Int64; var ACancel: Boolean);
+    FBase: int64;                  // bytes of earlier files, for progress
+    function HashOf(const APath: String; out AHash: String): Boolean;
+    procedure HashProgress(ADone: int64; var ACancel: Boolean);
     procedure RunMake;
     procedure RunVerify;
 
@@ -38,48 +38,50 @@ type
   public
     Checked, Matched: Integer;     // cmVerify: counts
     Mode: TChecksumMode;
-    Output: string;                // cmCopy: the text for the clipboard
+    Output: String;                // cmCopy: the text for the clipboard
     Paths: TStringList;            // cmCopy, cmSave: the files
     { cmVerify: one line per file the checksum file lists, its object a
       TVerifyResult. }
     Results: TStringList;
-    SumFile: string;               // cmSave: written; cmVerify: read
+    SumFile: String;               // cmSave: written; cmVerify: read
     constructor Create;
     destructor Destroy; override;
   end;
 
 { True for names that look like SHA-256 checksum files. }
-function IsChecksumFileName(const AName: string): Boolean;
+function IsChecksumFileName(const AName: String): Boolean;
 
 { One line in sha256sum's format, escaping as it does. }
-function ChecksumLine(const AHash, AName: string): string;
+function ChecksumLine(const AHash, AName: String): String;
 
 { Parses one line of a checksum file; False for blank lines, comments and
   lines that are not SHA-256 entries. }
-function ParseChecksumLine(const ALine: string; out AHash, AName: string): Boolean;
+function ParseChecksumLine(const ALine: String;
+  out AHash, AName: String): Boolean;
 
 { Where Save writes for these files: name.ext.sha256 beside a single file,
   SHA256SUMS for several; never over an existing file. }
-function ChecksumFileFor(APaths: TStrings): string;
+function ChecksumFileFor(APaths: TStrings): String;
 
 implementation
 
-function ChecksumFileFor(APaths: TStrings): string;
+function ChecksumFileFor(APaths: TStrings): String;
 var
-  Dir: string;
+  Dir: String;
 begin
   Dir := ExtractFileDir(APaths[0]);
-  if APaths.Count = 1 then
-    Result := UniqueName(Dir, ExtractFileName(APaths[0]) + '.sha256')
+  if APaths.Count = 1 then Result :=
+      UniqueName(Dir, ExtractFileName(APaths[0]) + '.sha256')
   else
     Result := UniqueName(Dir, 'SHA256SUMS');
 end;
 
-function ChecksumLine(const AHash, AName: string): string;
+function ChecksumLine(const AHash, AName: String): String;
 var
-  N: string;
+  N: String;
 begin
-  if (Pos('\', AName) > 0) or (Pos(#10, AName) > 0) or (Pos(#13, AName) > 0) then
+  if (Pos('\', AName) > 0) or (Pos(#10, AName) > 0) or
+    (Pos(#13, AName) > 0) then
   begin
     N := StringReplace(AName, '\', '\\', [rfReplaceAll]);
     N := StringReplace(N, #10, '\n', [rfReplaceAll]);
@@ -90,26 +92,25 @@ begin
     Result := AHash + '  ' + AName;
 end;
 
-function IsChecksumFileName(const AName: string): Boolean;
+function IsChecksumFileName(const AName: String): Boolean;
 var
-  L: string;
+  L: String;
 begin
   L := LowerCase(AName);
-  Result := (ExtractFileExt(L) = '.sha256') or (ExtractFileExt(L) = '.sha256sum') or
-    (Pos('sha256sums', L) = 1);
+  Result := (ExtractFileExt(L) = '.sha256') or
+    (ExtractFileExt(L) = '.sha256sum') or (Pos('sha256sums', L) = 1);
 end;
 
-function IsHex64(const S: string): Boolean;
+function IsHex64(const S: String): Boolean;
 var
   I: Integer;
 begin
   Result := Length(S) = 64;
-  if Result then
-    for I := 1 to 64 do
+  if Result then for I := 1 to 64 do
       if not (S[I] in ['0'..'9', 'a'..'f', 'A'..'F']) then Exit(False);
 end;
 
-function Unescape(const S: string): string;
+function Unescape(const S: String): String;
 var
   I: Integer;
 begin
@@ -123,8 +124,8 @@ begin
       case S[I] of
         'n': Result := Result + #10;
         'r': Result := Result + #13;
-      else
-        Result := Result + S[I];
+        else
+          Result := Result + S[I];
       end;
     end
     else
@@ -133,9 +134,10 @@ begin
   end;
 end;
 
-function ParseChecksumLine(const ALine: string; out AHash, AName: string): Boolean;
+function ParseChecksumLine(const ALine: String;
+  out AHash, AName: String): Boolean;
 var
-  L: string;
+  L: String;
   Escaped: Boolean;
   P: Integer;
 begin
@@ -159,7 +161,7 @@ begin
   if Escaped then Delete(L, 1, 1);
   AHash := LowerCase(Copy(L, 1, 64));
   if not IsHex64(AHash) or (Length(L) < 67) or (L[65] <> ' ') or
-     not (L[66] in [' ', '*']) then Exit;
+    not (L[66] in [' ', '*']) then Exit;
   AName := Copy(L, 67, MaxInt);
   if Escaped then AName := Unescape(AName);
   Result := AName <> '';
@@ -174,7 +176,7 @@ begin
   Results := TStringList.Create;
 end;
 
-function TChecksumJob.HashOf(const APath: string; out AHash: string): Boolean;
+function TChecksumJob.HashOf(const APath: String; out AHash: String): Boolean;
 var
   H: TMultiHasher;
 begin
@@ -186,11 +188,11 @@ begin
   finally
     H.Free;
   end;
-  Inc(FBase, Max(Int64(0), FileSizeOf(APath)));
+  Inc(FBase, Max(int64(0), FileSizeOf(APath)));
   Done := FBase;
 end;
 
-procedure TChecksumJob.HashProgress(ADone: Int64; var ACancel: Boolean);
+procedure TChecksumJob.HashProgress(ADone: int64; var ACancel: Boolean);
 begin
   Done := FBase + ADone;
   ACancel := not WaitIfPaused;
@@ -212,14 +214,14 @@ var
   Lines: TStringList;
   LinesOwner: specialize TOwned<TStringList>;
   I: Integer;
-  Hash, LastHash, Dir: string;
+  Hash, LastHash, Dir: String;
   St: TFileInfo;
 begin
   LastHash := '';
   Lines := LinesOwner.Own(TStringList.Create);
   Total := 0;
-  for I := 0 to Paths.Count - 1 do
-    if FileInfo(Paths[I], St) and St.IsFile then Inc(Total, St.Size);
+  for I := 0 to Paths.Count - 1 do if FileInfo(Paths[I], St) and St.IsFile then
+      Inc(Total, St.Size);
   if Mode = cmSave then Dir := ExtractFileDir(SumFile)
   else Dir := ExtractFileDir(Paths[0]);
   for I := 0 to Paths.Count - 1 do
@@ -233,7 +235,8 @@ begin
     if HashOf(Paths[I], Hash) then
     begin
       LastHash := Hash;
-      Lines.Add(ChecksumLine(Hash, ExtractRelativePath(IncludeTrailingPathDelimiter(Dir), Paths[I])));
+      Lines.Add(ChecksumLine(Hash, ExtractRelativePath(
+        IncludeTrailingPathDelimiter(Dir), Paths[I])));
     end
     else if not CancelRequested then
       AddError('Cannot read ' + Paths[I] + ': ' + LastErrorText);
@@ -242,8 +245,7 @@ begin
   if Mode = cmCopy then
   begin
     // One file: the bare hash, ready to paste. Several: sha256sum lines.
-    if Lines.Count = 1 then
-      Output := LastHash
+    if Lines.Count = 1 then Output := LastHash
     else
       Output := Lines.Text;
   end
@@ -253,8 +255,8 @@ begin
     try
       Lines.SaveToFile(SumFile);
     except
-      on E: Exception do
-        AddError('Cannot write ' + SumFile + ': ' + E.Message);
+      on E: Exception do AddError('Cannot write ' + SumFile +
+          ': ' + E.Message);
     end;
   end;
 end;
@@ -264,7 +266,7 @@ var
   Lines, Hashes, Names: TStringList;
   LinesOwner, HashesOwner, NamesOwner: specialize TOwned<TStringList>;
   I: Integer;
-  Hash, Name, Path, Got, Dir: string;
+  Hash, Name, Path, Got, Dir: String;
   St: TFileInfo;
 begin
   Lines := LinesOwner.Own(TStringList.Create);
@@ -286,7 +288,8 @@ begin
     begin
       Hashes.Add(Hash);
       Names.Add(Name);
-      if FileInfo(CombinePath(Dir, Name), St) and St.IsFile then Inc(Total, St.Size);
+      if FileInfo(CombinePath(Dir, Name), St) and St.IsFile then
+        Inc(Total, St.Size);
     end;
   if Names.Count = 0 then
   begin

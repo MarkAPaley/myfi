@@ -26,13 +26,15 @@ uses
 
 type
   TMenuPadder = class
-    procedure MeasureItem(Sender: TObject; ACanvas: TCanvas; var AWidth, AHeight: Integer);
+    procedure MeasureItem(Sender: TObject; ACanvas: TCanvas;
+      var AWidth, AHeight: Integer);
   end;
 
 var
   Padder: TMenuPadder;
 
-procedure TMenuPadder.MeasureItem(Sender: TObject; ACanvas: TCanvas; var AWidth, AHeight: Integer);
+procedure TMenuPadder.MeasureItem(Sender: TObject; ACanvas: TCanvas;
+  var AWidth, AHeight: Integer);
 begin
   // Separators keep their own height.
   if not TMenuItem(Sender).IsLine then

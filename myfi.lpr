@@ -9,11 +9,9 @@ uses
   {$IFDEF UNIX}
   cthreads,
   {$ENDIF}
-  Interfaces, Forms, SysUtils,
-  uPlatform, uUtils, uMenuItems, uHash, uSettings, uFileItems, uEmptyDirs, uJobs, uBookmarks,
-  uDialogs, uArchive, uProperties, uFontDialog, uDesktopShortcut, uDragOut, uUndo, uBatchRename, uFind, uChecksum, uFilePane, uMain;
+  Interfaces, Forms, SysUtils, uPlatform, uUtils, uMenuItems, uHash, uSettings, uFileItems, uEmptyDirs, uJobs, uBookmarks, uDialogs, uArchive, uProperties, uFontDialog, uDesktopShortcut, uDragOut, uUndo, uBatchRename, uFind, uChecksum, uFilePane, uMain;
 
-{$R *.res}
+  {$R *.res}
 
 begin
   RequireDerivedFormResource := False;
