@@ -48,6 +48,7 @@ type
     FDragPaths: TStringList;        // what an in-app drag carries, or nil
     FDualEffective: Boolean;
     FEm: Integer;
+    FExtracting: Boolean;      // smart extract is still queueing archives
     FJobsList: TListBox;
     FJobsPanel: TPanel;
     FJobTimer, FWatchTimer: TTimer;
@@ -67,6 +68,7 @@ type
     FSideForced: Boolean;
     // shown by request: stays however narrow the window
     FSideSplit: TPanel;        // the sidebar's draggable right edge
+    FSpentRars: TStringList;   // extracted, not yet offered for removal
     FStatusBar: TPanel;
     FStatusHold: QWord;             // until then UpdateStatus keeps a note
     FStatusLabel, FFreeLabel: TLabel;
@@ -212,6 +214,7 @@ type
     procedure LayoutStatus;
     procedure MenuBtnClick(Sender: TObject);
     procedure OfferEmptySourceRemoval(ADirs: TStrings);
+    procedure OfferRarRemoval;
     procedure OfferShortcut(Data: PtrInt);
     function OtherPane: TFilePane;
     // pane events
@@ -318,6 +321,7 @@ begin
   FCtxApps := TStringList.Create;
   FCtxScripts := TStringList.Create;
   FScriptRuns := TStringList.Create;
+  FSpentRars := TStringList.Create;
   FScriptTimer := TTimer.Create(Self);
   FScriptTimer.Enabled := False;
   FScriptTimer.Interval := 500;
@@ -530,7 +534,15 @@ end;
 
 procedure TMainForm.ActExtractHere(Sender: TObject);
 begin
-  Extract(emHere);
+  // An archive may finish while the next one asks for its password: the
+  // offer to remove RARs waits until all are queued.
+  FExtracting := True;
+  try
+    Extract(emHere);
+  finally
+    FExtracting := False;
+  end;
+  OfferRarRemoval;
 end;
 
 procedure TMainForm.ActExtractOther(Sender: TObject);
@@ -2582,6 +2594,24 @@ begin
   ActivePane.FocusGrid;
 end;
 
+{ True when a queued or running extraction is to create AName in ADir. A
+  second archive holding the same name must not go there too: 7z skips
+  files that exist, and would still report success. }
+function ExtractPending(const ADir, AName: String): Boolean;
+var
+  I: Integer;
+  J: TJob;
+begin
+  Result := False;
+  for I := 0 to Jobs.Count - 1 do
+  begin
+    J := Jobs.Job(I);
+    if (J is TProcessJob) and (J.State in [jsQueued, jsRunning]) and
+      (J.ResultName <> '') and SamePath(CombinePath(J.ResultDir, J.ResultName),
+      CombinePath(ADir, AName)) then Exit(True);
+  end;
+end;
+
 procedure TMainForm.Extract(AMode: TExtractMode);
 var
   Paths, TopItems: TStringList;
@@ -2644,7 +2674,8 @@ begin
     // Smart: a single top-level item lands directly; loose files get a folder.
     if (AMode = emFolder) or (TopItems.Count <> 1) or
       FileExists(CombinePath(Target, TopItems[0])) or
-      DirectoryExists(CombinePath(Target, TopItems[0])) then
+      DirectoryExists(CombinePath(Target, TopItems[0])) or
+      ExtractPending(Target, TopItems[0]) then
     begin
       Dest := UniqueName(Target, ArchiveBaseName(ExtractFileName(Arc)));
       if not ForceDirectories(Dest) then
@@ -2662,6 +2693,7 @@ begin
     J := MakeExtractJob(Arc, Dest, Pw);
     J.ResultDir := Target;
     J.ResultName := SelectName;
+    if (AMode = emHere) and (ExtOf(Arc) = 'rar') then J.SpentRar := Arc;
     J.OnFinished := @JobFinished;
     Jobs.Add(J);
   end;
@@ -3126,6 +3158,11 @@ begin
     Dests.Add(TCopyJob(AJob).DestDir);
     FindFilesMoved(Dests);
   end;
+  if (AJob is TProcessJob) and (TProcessJob(AJob).SpentRar <> '') then
+  begin
+    if AJob.State = jsDone then FSpentRars.Add(TProcessJob(AJob).SpentRar);
+    OfferRarRemoval;
+  end;
 end;
 
 { ---------- jobs ---------- }
@@ -3238,6 +3275,38 @@ begin
     'Remove') then
   begin
     RemoveEmptyTrees(AllDirs, AllJunk);
+    RefreshPanesFor('', True);
+  end;
+end;
+
+{ After a smart extract: offers to move the RARs that were extracted without
+  error, with all their volumes, to the Trash. Several extracted together
+  are offered in one list, once the last has finished. }
+procedure TMainForm.OfferRarRemoval;
+var
+  Files: TStringList;
+  FilesOwner: specialize TOwned<TStringList>;
+  I: Integer;
+  J: TJob;
+begin
+  if FExtracting or (FSpentRars.Count = 0) then Exit;
+  for I := 0 to Jobs.Count - 1 do
+  begin
+    J := Jobs.Job(I);
+    if (J is TProcessJob) and (TProcessJob(J).SpentRar <> '') and
+      (J.State in [jsQueued, jsRunning]) then Exit;
+  end;
+  Files := FilesOwner.Own(TStringList.Create);
+  for I := 0 to FSpentRars.Count - 1 do
+    if not InTrash(ExtractFileDir(FSpentRars[I])) then
+      AddRarVolumes(FSpentRars[I], Files);
+  FSpentRars.Clear;
+  if Files.Count = 0 then Exit;
+  if ConfirmListDialog('Extracted RAR files',
+    Format('Extracted without errors. Move the RAR files (%d) to the %s?',
+    [Files.Count, TrashName]), Files, 'Move to ' + TrashName) then
+  begin
+    TrashList(Files);
     RefreshPanesFor('', True);
   end;
 end;
@@ -4240,6 +4309,7 @@ begin
   // Scripts still running are let go, not stopped.
   for I := 0 to FScriptRuns.Count - 1 do FScriptRuns.Objects[I].Free;
   FScriptRuns.Free;
+  FSpentRars.Free;
   inherited Destroy;
 end;
 

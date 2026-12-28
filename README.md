@@ -187,7 +187,9 @@ Useful `settings.ini` switches in `[Behaviour]`: `TerminalCommand`,
   delete the empty shells by hand.
 - Archives: compress to zip/7z in one click or with options (level, password
   with AES / hidden names, split size); smart extract (single top item lands
-  directly, loose files get a folder); extract to folder or to the other pane;
+  directly, loose files get a folder), which then offers to move an extracted
+  RAR and all its volumes (.r00, .r01 … or .part1.rar …) to the Trash;
+  extract to folder or to the other pane;
   test; password prompts; zip-slip refusal.
 - Properties as plug-in tabs: General, Hashes (MD5, SHA-1, SHA-256, SHA-512,
   CRC32, threaded; paste or compare with clipboard, any checksum format, the

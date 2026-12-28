@@ -128,6 +128,8 @@ type
     Exe: String;
     ExitCode: Integer;
     Output: String;
+    { The RAR a smart extract unpacks: once done, myfi offers to remove it. }
+    SpentRar: String;
     WorkDir: String;
     constructor Create;
     destructor Destroy; override;
