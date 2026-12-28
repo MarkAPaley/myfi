@@ -58,9 +58,13 @@ AT HOME IN WINDOWS
 
 Compressing and extracting archives needs 7-Zip, which is free from 7-zip.org."""
 
-release_notes = """myfi 0.13 fixes an important problem with Rename. Updating is recommended.
-• Rename (F2) could rename the wrong file or folder if something else changed the folder while the Rename dialog was open, such as a download finishing. It now always renames the item you picked.
-• Batch Rename could go wrong in the same way, and is fixed too."""
+release_notes = """myfi 0.14 makes selecting easier, adds more to the Find window, and fixes two ways files could be lost.
+• A file you click stays highlighted, and the mouse wheel scrolls without moving the selection, so you can click, scroll down and Shift+click to select everything between. Shift+arrows and Shift+Page Up / Page Down select a range too.
+• Find: results can be cut, copied, or moved to a folder (F6), and every column can be resized.
+• Extract here (smart) then offers to move an extracted RAR and all its volumes to the Recycle Bin.
+• Touch on the right-click menu says how many items it will touch.
+• Fixed: when files of the same name were copied or moved together, "Overwrite all" could let one replace another. Both are now kept.
+• Fixed: two archives extracted together that held the same top-level name could go to the same place, where the second one's files were skipped."""
 
 short_description = 'The dual-pane file manager that verifies every copy.'
 
