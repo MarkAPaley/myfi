@@ -910,8 +910,7 @@ begin
         else if Item.Size >= 0 then S := FormatSize(Item.Size)
         else if Item.EmptyTree then S := 'empty'
         else S := '';
-        if not Sel and (Item.Size < 0) then
-          C.Font.Color := FDimColor;
+        if not Sel and (Item.Size < 0) then C.Font.Color := FDimColor;
       end
       else
         S := FormatSize(Item.Size);

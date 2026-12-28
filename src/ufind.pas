@@ -630,16 +630,16 @@ begin
     FComplete := True;
   if Refreshed and not ACancelled then ShowFresh;
   FFresh.Clear;
-  if Refreshed and ACancelled then
-    FStatus.Caption := 'Refresh stopped: files moved since the search may be missing.'
+  if Refreshed and ACancelled then FStatus.Caption :=
+      'Refresh stopped: files moved since the search may be missing.'
   else if ACancelled then FStatus.Caption :=
       Format('Stopped: %s found in %s folders.',
       [FormatCount(Hits), FormatCount(Folders)])
   else if Hits >= MaxResults then
     FStatus.Caption := Format('Stopped at %s results; narrow the search.',
       [FormatCount(Hits)])
-  else if Refreshed then
-    FStatus.Caption := Format('Refreshed after the move: %s found in %s folders.',
+  else if Refreshed then FStatus.Caption :=
+      Format('Refreshed after the move: %s found in %s folders.',
       [FormatCount(FCount), FormatCount(Folders)])
   else
     FStatus.Caption := Format(
@@ -1159,7 +1159,8 @@ begin
   FRefreshing := True;
   FThread := TFindThread.Create(FRules);
   FThread.Start;
-  FStop.Enabled := True;   // Find stays enabled: a new search replaces this one
+  FStop.Enabled := True;
+  // Find stays enabled: a new search replaces this one
   FStatus.Caption := 'Files moved: refreshing…';
   FTimer.Enabled := True;
 end;
@@ -1615,8 +1616,8 @@ begin
     if FRefreshing then FThread.Drain(FFresh, Cur);
     Finish(FThread.Terminated);
   end
-  else if FRefreshing then
-    FStatus.Caption := Format('Files moved: refreshing…  %s folders  ·  %s',
+  else if FRefreshing then FStatus.Caption :=
+      Format('Files moved: refreshing…  %s folders  ·  %s',
       [FormatCount(FThread.Folders), Cur])
   else
     FStatus.Caption := Format('Searching…  %s found in %s folders  ·  %s',

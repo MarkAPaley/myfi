@@ -2607,7 +2607,8 @@ begin
   begin
     J := Jobs.Job(I);
     if (J is TProcessJob) and (J.State in [jsQueued, jsRunning]) and
-      (J.ResultName <> '') and SamePath(CombinePath(J.ResultDir, J.ResultName),
+      (J.ResultName <> '') and
+      SamePath(CombinePath(J.ResultDir, J.ResultName),
       CombinePath(ADir, AName)) then Exit(True);
   end;
 end;
@@ -3470,8 +3471,7 @@ begin
     else if not APane.InTrash then
       AddItem(FCtxMenu.Items, Format('Rename %d items…', [Items.Count]),
         @ActBatchRename, 'F2');
-    if not APane.InTrash then
-      if single then
+    if not APane.InTrash then if single then
         AddItem(FCtxMenu.Items, 'Touch (modified now)', @ActTouch)
       else
         AddItem(FCtxMenu.Items, Format('Touch %d items (modified now)',

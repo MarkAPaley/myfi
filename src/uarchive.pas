@@ -61,6 +61,13 @@ begin
   if Result = '' then Result := AName + '-extracted';
 end;
 
+{ name.rar first, then its volumes in order. }
+function CompareVolumes(AList: TStringList; A, B: Integer): Integer;
+begin
+  Result := Ord(ExtOf(AList[A]) <> 'rar') - Ord(ExtOf(AList[B]) <> 'rar');
+  if Result = 0 then Result := NaturalCompare(AList[A], AList[B]);
+end;
+
 function IsArchiveName(const AName: String): Boolean;
 var
   E: String;
@@ -80,103 +87,6 @@ begin
   E := ExtOf(AName);
   Result := (E = 'tar') or (E = 'tgz') or (E = 'txz') or
     (E = 'tbz2') or (Copy(E, 1, 4) = 'tar.');
-end;
-
-{ name.rar first, then its volumes in order. }
-function CompareVolumes(AList: TStringList; A, B: Integer): Integer;
-begin
-  Result := Ord(ExtOf(AList[A]) <> 'rar') - Ord(ExtOf(AList[B]) <> 'rar');
-  if Result = 0 then Result := NaturalCompare(AList[A], AList[B]);
-end;
-
-{ Splits name.part01.rar into 'name.part' and '01'. }
-function SplitRarPart(const AName: String; out AStem, ANumber: String): Boolean;
-var
-  Base, Ext: String;
-  P: Integer;
-begin
-  SplitExt(AName, Base, Ext);
-  P := Length(Base);
-  while (P > 0) and (Base[P] in ['0'..'9']) do Dec(P);
-  ANumber := Copy(Base, P + 1, MaxInt);
-  AStem := Copy(Base, 1, P);
-  Result := SameText(Ext, 'rar') and (ANumber <> '') and
-    AnsiEndsText('.part', AStem);
-end;
-
-procedure AddRarVolumes(const AArchive: String; AFiles: TStrings);
-var
-  Dir, Name, Base, Ext, Stem, Num, B, E, S, N: String;
-  Width, I: Integer;
-  IsPart, Past99: Boolean;
-  SR: TSearchRec;
-  Found: TStringList;
-  FoundOwner: specialize TOwned<TStringList>;
-
-  function SameName(const X, Y: String): Boolean;
-  begin
-    Result := {$IFDEF WINDOWS}SamePath(X, Y){$ELSE}X = Y{$ENDIF};
-  end;
-
-  // The number as this set writes it: zeros up to Width, no more.
-  function InWidth(const ANum: String): Boolean;
-  begin
-    Result := (Length(ANum) = Width) or
-      ((Length(ANum) > Width) and (ANum[1] <> '0'));
-  end;
-
-begin
-  Dir := ExtractFileDir(AArchive);
-  Name := ExtractFileName(AArchive);
-  SplitExt(Name, Base, Ext);
-  IsPart := SplitRarPart(Name, Stem, Num);
-  // Sets run part1 … part9, part10, or part01 … part10: the first volume
-  // tells which.
-  Width := Length(Num);
-  if IsPart and (Num[1] <> '0') then for I := 1 to Length(Num) do
-      if FileExists(CombinePath(Dir, Stem + StringOfChar('0', I - 1) +
-        '1.' + Ext)) then
-      begin
-        Width := I;
-        Break;
-      end;
-  Past99 := False;
-  Found := FoundOwner.Own(TStringList.Create);
-  if FindFirst(CombinePath(Dir, '*'), faAnyFile, SR) = 0 then try
-      repeat
-        if (SR.Attr and faDirectory) <> 0 then Continue;
-        if SameName(SR.Name, Name) then
-        begin
-          Found.Add(SR.Name);
-          Continue;
-        end;
-        SplitExt(SR.Name, B, E);
-        E := LowerCase(E);
-        if SameName(B, Base) and (Length(E) = 3) and (E[1] in ['r'..'z']) and
-          (E[2] in ['0'..'9']) and (E[3] in ['0'..'9']) then
-        begin
-          Found.Add(SR.Name);
-          if E = 'r99' then Past99 := True;
-        end
-        else if IsPart and SplitRarPart(SR.Name, S, N) and
-          InWidth(N) and SameName(S, Stem) then Found.Add(SR.Name);
-      until FindNext(SR) <> 0;
-    finally
-      FindClose(SR);
-    end;
-  // .s00 to .z99 belong to the set only when it has used up .r00 to .r99:
-  // otherwise name.z01 is, say, part of a split zip.
-  if not Past99 then for I := Found.Count - 1 downto 0 do
-    begin
-      E := ExtOf(Found[I]);
-      if (Length(E) = 3) and (E[1] in ['s'..'z']) then Found.Delete(I);
-    end;
-  Found.CustomSort(@CompareVolumes);
-  for I := 0 to Found.Count - 1 do
-  begin
-    S := CombinePath(Dir, Found[I]);
-    if AFiles.IndexOf(S) < 0 then AFiles.Add(S);
-  end;
 end;
 
 function MakeCompressJob(const ADir: String; ANames: TStrings;
@@ -301,6 +211,98 @@ begin
         Result := Trim(SL[I]);
         Break;
       end;
+end;
+
+{ Splits name.part01.rar into 'name.part' and '01'. }
+function SplitRarPart(const AName: String;
+  out AStem, ANumber: String): Boolean;
+var
+  Base, Ext: String;
+  P: Integer;
+begin
+  SplitExt(AName, Base, Ext);
+  P := Length(Base);
+  while (P > 0) and (Base[P] in ['0'..'9']) do Dec(P);
+  ANumber := Copy(Base, P + 1, MaxInt);
+  AStem := Copy(Base, 1, P);
+  Result := SameText(Ext, 'rar') and (ANumber <> '') and
+    AnsiEndsText('.part', AStem);
+end;
+
+procedure AddRarVolumes(const AArchive: String; AFiles: TStrings);
+var
+  Dir, Name, Base, Ext, Stem, Num, B, E, S, N: String;
+  Width, I: Integer;
+  IsPart, Past99: Boolean;
+  SR: TSearchRec;
+  Found: TStringList;
+  FoundOwner: specialize TOwned<TStringList>;
+
+  function SameName(const X, Y: String): Boolean;
+  begin
+    Result := {$IFDEF WINDOWS}SamePath(X, Y){$ELSE}X = Y{$ENDIF};
+  end;
+
+  // The number as this set writes it: zeros up to Width, no more.
+  function InWidth(const ANum: String): Boolean;
+  begin
+    Result := (Length(ANum) = Width) or
+      ((Length(ANum) > Width) and (ANum[1] <> '0'));
+  end;
+
+begin
+  Dir := ExtractFileDir(AArchive);
+  Name := ExtractFileName(AArchive);
+  SplitExt(Name, Base, Ext);
+  IsPart := SplitRarPart(Name, Stem, Num);
+  // Sets run part1 … part9, part10, or part01 … part10: the first volume
+  // tells which.
+  Width := Length(Num);
+  if IsPart and (Num[1] <> '0') then for I := 1 to Length(Num) do
+      if FileExists(CombinePath(Dir, Stem + StringOfChar('0', I - 1) +
+        '1.' + Ext)) then
+      begin
+        Width := I;
+        Break;
+      end;
+  Past99 := False;
+  Found := FoundOwner.Own(TStringList.Create);
+  if FindFirst(CombinePath(Dir, '*'), faAnyFile, SR) = 0 then try
+    repeat
+      if (SR.Attr and faDirectory) <> 0 then Continue;
+      if SameName(SR.Name, Name) then
+      begin
+        Found.Add(SR.Name);
+        Continue;
+      end;
+      SplitExt(SR.Name, B, E);
+      E := LowerCase(E);
+      if SameName(B, Base) and (Length(E) = 3) and
+        (E[1] in ['r'..'z']) and (E[2] in ['0'..'9']) and
+        (E[3] in ['0'..'9']) then
+      begin
+        Found.Add(SR.Name);
+        if E = 'r99' then Past99 := True;
+      end
+      else if IsPart and SplitRarPart(SR.Name, S, N) and
+        InWidth(N) and SameName(S, Stem) then Found.Add(SR.Name);
+    until FindNext(SR) <> 0;
+  finally
+    FindClose(SR);
+  end;
+  // .s00 to .z99 belong to the set only when it has used up .r00 to .r99:
+  // otherwise name.z01 is, say, part of a split zip.
+  if not Past99 then for I := Found.Count - 1 downto 0 do
+    begin
+      E := ExtOf(Found[I]);
+      if (Length(E) = 3) and (E[1] in ['s'..'z']) then Found.Delete(I);
+    end;
+  Found.CustomSort(@CompareVolumes);
+  for I := 0 to Found.Count - 1 do
+  begin
+    S := CombinePath(Dir, Found[I]);
+    if AFiles.IndexOf(S) < 0 then AFiles.Add(S);
+  end;
 end;
 
 function TopComponent(const APath: String; out AUnsafe: Boolean): String;
