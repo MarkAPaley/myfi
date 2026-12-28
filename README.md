@@ -96,7 +96,7 @@ The same program builds for Win64 (`Win64 Release`). What differs:
 | Alt+Left / Alt+Right / Alt+Up | back / forward / up |
 | Ctrl+L | edit the path bar |
 | letters | jump to the matching name (type-ahead, never a search) |
-| Insert, Ctrl+click, Shift+click | select; Ctrl+A / Esc select all / none |
+| Insert, Ctrl+click, Shift+click, Shift+arrows | select; Ctrl+A / Esc select all / none |
 | Space | calculate folder size |
 | F2 | rename (base name selected; F2 again = whole name) |
 | F3 | single / dual pane |

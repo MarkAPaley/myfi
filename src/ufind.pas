@@ -469,6 +469,8 @@ begin
   FGrid.ScrollBars := ssAutoBoth;
   FGrid.GridLineWidth := 0;
   FGrid.TabStop := True;
+  // The wheel scrolls the results; the selection stays.
+  FGrid.MouseWheelOption := mwGrid;
   FGrid.DefaultRowHeight := FRowH;
   FGrid.RowHeights[0] := FRowH;
   FGrid.OnDrawCell := @GridDrawCell;

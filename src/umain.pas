@@ -1485,7 +1485,7 @@ begin
   SL.Add('Ctrl+L'#9'edit path');
   SL.Add('Insert'#9'select and move down');
   SL.Add('Ctrl+click'#9'toggle selection');
-  SL.Add('Shift+click'#9'select a range');
+  SL.Add('Shift+click, Shift+arrows'#9'select a range');
   SL.Add('Ctrl+A / Esc'#9'select all / none');
   SL.Add('Shift+End / Shift+Home'#9'select to the bottom / top (Ctrl too)');
   SL.Add('Num + / Num -'#9'select / deselect by pattern (*.jpg;*.png)');
@@ -3471,7 +3471,11 @@ begin
       AddItem(FCtxMenu.Items, Format('Rename %d items…', [Items.Count]),
         @ActBatchRename, 'F2');
     if not APane.InTrash then
-      AddItem(FCtxMenu.Items, 'Touch (modified now)', @ActTouch);
+      if single then
+        AddItem(FCtxMenu.Items, 'Touch (modified now)', @ActTouch)
+      else
+        AddItem(FCtxMenu.Items, Format('Touch %d items (modified now)',
+          [Items.Count]), @ActTouch);
     {$IFDEF UNIX}
     if single and not Item.IsDir and LaunchCandidate(APane.PathOf(Item)) then
       AddItem(FCtxMenu.Items, 'Allow launching', @ActToggleLaunch).Checked :=

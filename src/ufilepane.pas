@@ -146,6 +146,7 @@ type
     function ReadDirStamp: int64;
     function RowOfIdx(AIdx: Integer): Integer;
     function RowOfY(Y: Integer): Integer;
+    procedure SelectRange(AFrom, ATo: Integer);
     procedure SyncTabStrip;
     procedure TabsChange(Sender: TObject);
 
@@ -370,6 +371,8 @@ begin
   FGrid.ColCount := 4;
   FGrid.Options := [goRowSelect, goThumbTracking, goSmoothScroll, goColSizing];
   FGrid.FocusRectVisible := False;
+  // The wheel scrolls the list; the cursor stays on its item.
+  FGrid.MouseWheelOption := mwGrid;
   // A horizontal bar appears only when names are wider than the pane.
   FGrid.ScrollBars := ssAutoBoth;
   FGrid.BorderStyle := bsNone;
@@ -590,6 +593,7 @@ begin
   Reload;
   if PrevName <> '' then SelectName(PrevName)
   else if FGrid.RowCount > 1 then FGrid.Row := FirstItemRow;
+  FAnchorRow := FGrid.Row;
   SyncTabStrip;
   Changed;
 end;
@@ -780,7 +784,7 @@ var
   Bg, Fg: TColor;
   TX, G, Pad: Integer;
   TS: TTextStyle;
-  IsCursor: Boolean;
+  IsCursor, Sel: Boolean;
 begin
   C := FGrid.Canvas;
   if (ACol < 0) or (ACol > High(FCols)) then Exit;
@@ -836,9 +840,12 @@ begin
     Item := FItems[IdxOfRow(ARow)];
   end;
   IsCursor := (ARow = FGrid.Row);
+  // With nothing selected, commands act on the cursor's item: show it so.
+  Sel := Item.Selected or (IsCursor and (Item <> FUpItem) and
+    (SelectionCount = 0));
 
   Fg := clWindowText;
-  if Item.Selected then
+  if Sel then
   begin
     if FActive then
     begin
@@ -854,7 +861,7 @@ begin
   C.Brush.Color := Bg;
   C.FillRect(ARect);
 
-  if not Item.Selected then
+  if not Sel then
   begin
     if Settings.DimDotfiles and (Item.Name <> '') and (Item.Name[1] = '.') then
       Fg := FDimColor;
@@ -884,7 +891,7 @@ begin
       else if FInTrash then S := OriginText(Item)
       else if Item.IsDir then
       begin
-        if not Item.Selected then C.Font.Color := FDimColor;
+        if not Sel then C.Font.Color := FDimColor;
         S := 'Folder';
       end
       else
@@ -903,7 +910,7 @@ begin
         else if Item.Size >= 0 then S := FormatSize(Item.Size)
         else if Item.EmptyTree then S := 'empty'
         else S := '';
-        if not Item.Selected and (Item.Size < 0) then
+        if not Sel and (Item.Size < 0) then
           C.Font.Color := FDimColor;
       end
       else
@@ -928,7 +935,7 @@ begin
   C.Pen.Color := FLineColor;
   C.Line(ARect.Left, ARect.Bottom - 1, ARect.Right, ARect.Bottom - 1);
 
-  // Cursor frame (separate from selection, as in Double Commander).
+  // Cursor frame: tells the cursor apart from the other selected rows.
   if IsCursor then
   begin
     if FActive then C.Pen.Color := clHighlight else C.Pen.Color := FDimColor;
@@ -1027,24 +1034,30 @@ begin
         FGrid.Invalidate;
         Changed;
         Key := 0;
-      end
-      else
-        FAnchorRow := FGrid.Row;
+      end;
     VK_UP, VK_DOWN, VK_PRIOR, VK_NEXT:
-      if ssShift in Shift then
+      if (Shift = [ssShift]) and (FItems.Count > 0) then
       begin
-        // Shift+arrow extends the selection from the anchor.
-        if Item <> nil then Item.Selected := True;
-      end
-      else
-        FAnchorRow := FGrid.Row;
+        // The selection runs from the anchor to the cursor's new row.
+        case Key of
+          VK_UP: R := -1;
+          VK_DOWN: R := 1;
+          VK_PRIOR: R := -Max(1, FGrid.VisibleRowCount - 1);
+          else
+            R := Max(1, FGrid.VisibleRowCount - 1);
+        end;
+        R := EnsureRange(FGrid.Row + R, FirstItemRow, FGrid.RowCount - 1);
+        SelectRange(FAnchorRow, R);
+        FGrid.Row := R;
+        Key := 0;
+      end;
   end;
 end;
 
 procedure TFilePane.GridMouseDown(Sender: TObject; Button: TMouseButton;
   Shift: TShiftState; X, Y: Integer);
 var
-  ACol, ARow, R, I: Integer;
+  ACol, ARow, R: Integer;
   P: TPoint;
 begin
   if Assigned(FOnActivate) then FOnActivate(Self);
@@ -1108,9 +1121,7 @@ begin
     end
     else if ssShift in Shift then
     begin
-      for I := 0 to FItems.Count - 1 do FItems[I].Selected :=
-          (RowOfIdx(I) >= Min(FAnchorRow, R)) and
-          (RowOfIdx(I) <= Max(FAnchorRow, R));
+      SelectRange(FAnchorRow, R);
     end
     else
     begin
@@ -1202,6 +1213,8 @@ procedure TFilePane.GridSelectCell(Sender: TObject; ACol, ARow: Integer;
   var CanSelect: Boolean);
 begin
   CanSelect := True;
+  // Shift extends from the anchor; any other move takes it along.
+  if not (ssShift in GetKeyShiftState) then FAnchorRow := ARow;
   FGrid.Invalidate;
   Changed;
 end;
@@ -1258,6 +1271,7 @@ begin
       1, UTF8Length(Prefix)) = Prefix then
     begin
       FGrid.Row := RowOfIdx((Start + I) mod FItems.Count);
+      FAnchorRow := FGrid.Row;   // even when Shift typed the letter
       Break;
     end;
 end;
@@ -1548,7 +1562,7 @@ end;
 
 procedure TFilePane.Reload;
 var
-  CurName, Err: String;
+  CurName, AnchorName, Err: String;
   Sel: TStringList;
   SelOwner: specialize TOwned<TStringList>;
   I, TopRowKeep: Integer;
@@ -1556,6 +1570,9 @@ begin
   Inc(FSizeGen);   // results from older size threads are ignored
   CurName := '';
   if CursorItem <> nil then CurName := CursorItem.Name;
+  AnchorName := '';
+  I := IdxOfRow(FAnchorRow);
+  if (I >= 0) and (I < FItems.Count) then AnchorName := FItems[I].Name;
   TopRowKeep := FGrid.TopRow;
   Sel := SelOwner.Own(TStringList.Create);
   Sel.Sorted := True;
@@ -1595,6 +1612,10 @@ begin
       FGrid.Row := RowOfIdx(I);
     end;
   end;
+  // The Shift anchor stays with its item too.
+  I := -1;
+  if AnchorName <> '' then I := FItems.IndexOfName(AnchorName);
+  if I >= 0 then FAnchorRow := RowOfIdx(I) else FAnchorRow := FGrid.Row;
   LayoutColumns;   // fit Name to the rows now on screen
   FGrid.Invalidate;
   Changed;
@@ -1748,6 +1769,17 @@ begin
   I := FItems.IndexOfName(AName);
   if I >= 0 then FGrid.Row := RowOfIdx(I)
   else if FGrid.RowCount > 1 then FGrid.Row := FirstItemRow;
+end;
+
+{ Selects the items on rows AFrom to ATo, in either order, and no others. }
+procedure TFilePane.SelectRange(AFrom, ATo: Integer);
+var
+  I: Integer;
+begin
+  for I := 0 to FItems.Count - 1 do FItems[I].Selected :=
+      (RowOfIdx(I) >= Min(AFrom, ATo)) and (RowOfIdx(I) <= Max(AFrom, ATo));
+  FGrid.Invalidate;
+  Changed;
 end;
 
 procedure TFilePane.SetActive(AValue: Boolean);
