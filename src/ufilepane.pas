@@ -19,7 +19,7 @@ uses
   Grids, ExtCtrls, StdCtrls,
   ComCtrls, LCLType, LCLIntf, Menus, Forms, LazUTF8, Masks,
   uOwned, uUtils, uPlatform, uSettings, uFileItems, uEmptyDirs,
-  uMenuItems, uWait;
+  uMenuItems, uPathEdit, uWait;
 
 type
   TColId = (ciName, ciType, ciSize, ciDate);
@@ -52,6 +52,7 @@ type
   TPaneOpenEvent = procedure(APane: TFilePane; AItem: TFileItem) of object;
   TPaneMenuEvent = procedure(APane: TFilePane; const AScreenPt: TPoint;
     ABackground: Boolean) of object;
+  TPanePasteEvent = procedure(APane: TFilePane; const ADir: String) of object;
   TPaneZoomEvent = procedure(APane: TFilePane; ADelta: Integer) of object;
 
   TFilePane = class(TCustomPanel)
@@ -91,8 +92,9 @@ type
     FOnChange: TNotifyEvent;
     FOnMenu: TPaneMenuEvent;
     FOnOpen: TPaneOpenEvent;
+    FOnPasteInto: TPanePasteEvent;
     FOnZoom: TPaneZoomEvent;
-    FPathEdit: TEdit;
+    FPathEdit: TPathEdit;
     FSizeGen: Integer;
     FTabs: TList;
     FTabsCtl: TTabControl;
@@ -141,8 +143,11 @@ type
     function IdxOfRow(ARow: Integer): Integer;
     function IsUpRow(ARow: Integer): Boolean;
     function OriginText(AItem: TFileItem): String;
+    function PathCanPaste: Boolean;
     procedure PathEnter(Sender: TObject);
+    function PathFolder: String;
     procedure PathKeyDown(Sender: TObject; var Key: word; Shift: TShiftState);
+    procedure PathPasteInto(Sender: TObject);
     function ReadDirStamp: int64;
     function RowOfIdx(AIdx: Integer): Integer;
     function RowOfY(Y: Integer): Integer;
@@ -222,8 +227,10 @@ type
     property OnChange: TNotifyEvent read FOnChange write FOnChange;
     property OnMenu: TPaneMenuEvent read FOnMenu write FOnMenu;
     property OnOpen: TPaneOpenEvent read FOnOpen write FOnOpen;
+    { "Paste into Folder" in the path bar's menu: ADir is the folder there. }
+    property OnPasteInto: TPanePasteEvent read FOnPasteInto write FOnPasteInto;
     property OnZoom: TPaneZoomEvent read FOnZoom write FOnZoom;
-    property PathEdit: TEdit read FPathEdit;
+    property PathEdit: TPathEdit read FPathEdit;
   end;
 
 const
@@ -349,10 +356,12 @@ begin
   FTabsCtl.OnChange := @TabsChange;
   FTabsCtl.Visible := False;
 
-  FPathEdit := TEdit.Create(Self);
+  FPathEdit := TPathEdit.Create(Self);
   FPathEdit.Parent := Self;
   FPathEdit.OnKeyDown := @PathKeyDown;
   FPathEdit.OnEnter := @PathEnter;
+  FPathEdit.OnCanPasteInto := @PathCanPaste;
+  FPathEdit.OnPasteInto := @PathPasteInto;
 
   FFilterEdit := TEdit.Create(Self);
   FFilterEdit.Parent := Self;
@@ -551,18 +560,24 @@ begin
     Result := nil;
 end;
 
+{ A folder as typed or pasted (a file:// address, ~) as a plain path. }
+function ExpandTyped(const ADir: String): String;
+begin
+  Result := ADir;
+  if Copy(Result, 1, 7) = 'file://' then Result := URIToPath(Result);
+  if (Result = '~') or (Copy(Result, 1, 2) = '~/') {$IFDEF WINDOWS} or
+    (Copy(Result, 1, 2) = '~\'){$ENDIF} then
+    Result := HomeDir + Copy(Result, 2, MaxInt);
+  Result := NormalizeDir(Result);
+end;
+
 procedure TFilePane.DoNavigate(const ADir: String; AAddHistory: Boolean;
   const ASelectName: String);
 var
   Target, PrevDir, PrevName: String;
   T: TPaneTab;
 begin
-  Target := ADir;
-  if Copy(Target, 1, 7) = 'file://' then Target := URIToPath(Target);
-  if (Target = '~') or (Copy(Target, 1, 2) = '~/') {$IFDEF WINDOWS} or
-    (Copy(Target, 1, 2) = '~\'){$ENDIF} then
-    Target := HomeDir + Copy(Target, 2, MaxInt);
-  Target := NormalizeDir(Target);
+  Target := ExpandTyped(ADir);
   if not DirectoryExists(Target) then
   begin
     FError := 'Folder not found: ' + Target;
@@ -1523,9 +1538,22 @@ begin
   Canvas.FillRect(Rect(0, 0, ClientWidth, 3));
 end;
 
+function TFilePane.PathCanPaste: Boolean;
+begin
+  Result := PathFolder <> '';
+end;
+
 procedure TFilePane.PathEnter(Sender: TObject);
 begin
   if Assigned(FOnActivate) then FOnActivate(Self);
+end;
+
+{ The folder the path bar names, typed over or not; '' if there is none. }
+function TFilePane.PathFolder: String;
+begin
+  Result := ExpandTyped(Trim(FPathEdit.Text));
+  if not IsAbsolutePath(Result) or not DirectoryExists(Result) then
+    Result := '';
 end;
 
 procedure TFilePane.PathKeyDown(Sender: TObject; var Key: word;
@@ -1543,6 +1571,14 @@ begin
     FocusGrid;
     Key := 0;
   end;
+end;
+
+procedure TFilePane.PathPasteInto(Sender: TObject);
+var
+  Target: String;
+begin
+  Target := PathFolder;
+  if (Target <> '') and Assigned(FOnPasteInto) then FOnPasteInto(Self, Target);
 end;
 
 function TFilePane.PathOf(AItem: TFileItem): String;

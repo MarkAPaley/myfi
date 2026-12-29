@@ -232,6 +232,10 @@ type
     procedure PushUndo(AKind: TUndoKind; const ATitle: String;
       APairs: TStrings); overload;
     procedure PushUndo(AKind: TUndoKind; const ATitle, A, B: String); overload;
+    procedure PanePasteInto(APane: TFilePane; const ADir: String);
+    { Copies or moves the files on the clipboard to ADir; False when there
+      are none. }
+    function PasteInto(const ADir: String): Boolean;
     function QueueCopy(APaths: TStrings; const ADest: String;
       AMove: Boolean; AUndoJob: Boolean = False;
       AStart: Boolean = True): TCopyJob;
@@ -737,16 +741,9 @@ begin
 end;
 
 procedure TMainForm.ActPaste(Sender: TObject);
-var
-  Paths: TStringList;
-  PathsOwner: specialize TOwned<TStringList>;
-  Cut: Boolean;
 begin
   if FCtxPane = nil then FCtxPane := ActivePane;
-  Paths := PathsOwner.Own(TStringList.Create);
-  if not GetClipboardPaths(Paths, Cut) then Exit;
-  QueueCopy(Paths, FCtxPane.Dir, Cut);
-  if Cut then Clipboard.Clear;
+  PasteInto(FCtxPane.Dir);
 end;
 
 procedure TMainForm.ActProperties(Sender: TObject);
@@ -2246,6 +2243,7 @@ begin
     FPanes[I].OnChange := @PaneChange;
     FPanes[I].OnOpen := @PaneOpen;
     FPanes[I].OnMenu := @PaneMenu;
+    FPanes[I].OnPasteInto := @PanePasteInto;
     FPanes[I].OnZoom := @PaneZoom;
     FPanes[I].Grid.OnStartDrag := @GridStartDrag;
     FPanes[I].Grid.OnEndDrag := @GridEndDrag;
@@ -3334,6 +3332,12 @@ begin
   end;
 end;
 
+procedure TMainForm.PanePasteInto(APane: TFilePane; const ADir: String);
+begin
+  if not PasteInto(ADir) then
+    FStatusLabel.Caption := 'There are no files on the clipboard to paste.';
+end;
+
 procedure TMainForm.PaneMenu(APane: TFilePane; const AScreenPt: TPoint;
   ABackground: Boolean);
 var
@@ -3642,6 +3646,19 @@ end;
 
 { AStart False hands back the job unqueued, for the caller to adjust and
   then give to Jobs.Add. }
+function TMainForm.PasteInto(const ADir: String): Boolean;
+var
+  Paths: TStringList;
+  PathsOwner: specialize TOwned<TStringList>;
+  Cut: Boolean;
+begin
+  Paths := PathsOwner.Own(TStringList.Create);
+  Result := GetClipboardPaths(Paths, Cut);
+  if not Result then Exit;
+  QueueCopy(Paths, ADir, Cut);
+  if Cut then Clipboard.Clear;
+end;
+
 function TMainForm.QueueCopy(APaths: TStrings; const ADest: String;
   AMove: Boolean; AUndoJob: Boolean; AStart: Boolean): TCopyJob;
 var

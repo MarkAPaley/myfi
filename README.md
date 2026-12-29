@@ -110,6 +110,7 @@ The same program builds for Win64 (`Win64 Release`). What differs:
 | Alt+Enter | Properties |
 | Menu key, Shift+F10 | context menu |
 | Ctrl+C / Ctrl+X / Ctrl+V | copy / cut / paste (Nautilus clipboard format) |
+| right-click the path bar → Paste into Folder | paste the copied or cut files into the folder shown there |
 | Ctrl+Shift+C | copy full path (right-click → Copy path for name / folder / relative) |
 | Ctrl+D | bookmark folder |
 | Ctrl+; | in a text field (rename, new folder, path bar): type the date and time, e.g. `2026-12-10_1742-` |
@@ -301,6 +302,7 @@ Useful `settings.ini` switches in `[Behaviour]`: `TerminalCommand`,
 | `uOwned` | records that free an object, or leave a lock, when the routine ends |
 | `uWait` | the hourglass cursor while folders load and other blocking work runs |
 | `uEditMenuFix` | GTK2 only: makes right-click Cut, Copy, Paste and Delete in text fields work |
+| `uPathEdit` | the path bar's text field, with Paste into Folder in its right-click menu |
 | `uFilePane` | one pane: tabs, path bar, owner-drawn grid, column layout |
 | `uSidebar` | the sidebar: places, bookmarks and drives, its menu and keys, mounting, unmounting and ejecting |
 | `uMain` | main window, `DoLayout`, menus, keyboard, actions |
