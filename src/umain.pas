@@ -3656,7 +3656,10 @@ begin
   Result := GetClipboardPaths(Paths, Cut);
   if not Result then Exit;
   QueueCopy(Paths, ADir, Cut);
-  if Cut then Clipboard.Clear;
+  // The files are moving: a second paste would not find them. Clipboard.Clear
+  // empties only the LCL's own cache; putting empty text there takes the
+  // clipboard over from whoever holds the cut, another program included.
+  if Cut then Clipboard.AsText := '';
 end;
 
 function TMainForm.QueueCopy(APaths: TStrings; const ADest: String;
