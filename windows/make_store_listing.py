@@ -58,13 +58,9 @@ AT HOME IN WINDOWS
 
 Compressing and extracting archives needs 7-Zip, which is free from 7-zip.org."""
 
-release_notes = """myfi 0.14 makes selecting easier, adds more to the Find window, and fixes two ways files could be lost.
-• A file you click stays highlighted, and the mouse wheel scrolls without moving the selection, so you can click, scroll down and Shift+click to select everything between. Shift+arrows and Shift+Page Up / Page Down select a range too.
-• Find: results can be cut, copied, or moved to a folder (F6), and every column can be resized.
-• Extract here (smart) then offers to move an extracted RAR and all its volumes to the Recycle Bin.
-• Touch on the right-click menu says how many items it will touch.
-• Fixed: when files of the same name were copied or moved together, "Overwrite all" could let one replace another. Both are now kept.
-• Fixed: two archives extracted together that held the same top-level name could go to the same place, where the second one's files were skipped."""
+release_notes = """myfi 0.15 adds Paste into Folder to the path bar, and fixes pasting cut files.
+• Right-click a pane's path bar and choose Paste into Folder to paste the copied or cut files into the folder shown there. It goes by the text in the box: type another folder's path, without pressing Enter, and the files go there while the pane stays where it is.
+• Fixed: after pasting cut files, the clipboard still held them, and pasting again gave an error that the files could not be read. The clipboard is now cleared after the first paste."""
 
 short_description = 'The dual-pane file manager that verifies every copy.'
 
