@@ -29,6 +29,10 @@ function ShortcutKind: TShortcutKind;
 { One sentence saying what MakeShortcut will make. }
 function ShortcutDescription: String;
 
+{ True when this copy was installed from the Microsoft Store (any MSIX
+  package).  Always False outside Windows. }
+function RunningAsStoreApp: Boolean;
+
 { True when the program runs under Wine. }
 function RunningUnderWine: Boolean;
 
@@ -437,6 +441,36 @@ begin
     Result := StringReplace(Copy(S, 5, MaxInt), '\', '/', [rfReplaceAll])
   else
     Result := UnixName(S);
+end;
+{$ENDIF}
+
+{$IFDEF WINDOWS}
+type
+  // kernel32 GetCurrentPackageFullName (Windows 8 and later).
+  TGetCurrentPackageFullName = function(var ALength: uint32;
+    AName: pwidechar): LongInt; stdcall;
+{$ENDIF}
+
+function RunningAsStoreApp: Boolean;
+{$IFDEF WINDOWS}
+const
+  APPMODEL_ERROR_NO_PACKAGE = 15700;
+var
+  GetName: TGetCurrentPackageFullName;
+  Len: uint32;
+begin
+  // Asked with no buffer: a packaged process gets ERROR_INSUFFICIENT_BUFFER
+  // and the length, any other APPMODEL_ERROR_NO_PACKAGE (Wine too). Windows
+  // 7 has no such function, and nothing there is packaged.
+  Pointer(GetName) := GetProcAddress(GetModuleHandle('kernel32.dll'),
+    'GetCurrentPackageFullName');
+  if not Assigned(GetName) then Exit(False);
+  Len := 0;
+  Result := GetName(Len, nil) <> APPMODEL_ERROR_NO_PACKAGE;
+end;
+{$ELSE}
+begin
+  Result := False;
 end;
 {$ENDIF}
 

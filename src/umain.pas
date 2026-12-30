@@ -380,8 +380,14 @@ begin
 end;
 
 procedure TMainForm.ActAbout(Sender: TObject);
+var
+  Build: String;
 begin
-  MessageDlg(AppTitle + ' ' + AppVersion + BuildTag + LineEnding +
+  // The Store package holds the same myfi.exe as the other Windows
+  // downloads, so only Windows can tell them apart.
+  Build := BuildTag;
+  if RunningAsStoreApp then Build := Build + ' [Microsoft Store package]';
+  MessageDlg(AppTitle + ' ' + AppVersion + Build + LineEnding +
     LineEnding + 'My file manager: dual-pane, Detail view, nothing hidden.' +
     LineEnding + 'Settings: ' + Settings.ConfigDir + LineEnding +
     LineEnding + 'Copyright (c) 2026 Mark A Paley. MIT License.' +
