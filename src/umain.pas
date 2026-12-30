@@ -2193,7 +2193,10 @@ begin
   AddItem(FAppMenu.Items, 'Open settings folder', @ActOpenConfig);
   AddItem(FAppMenu.Items, 'Reload Kinds and actions', @ActReloadConfig);
   AddItem(FAppMenu.Items, 'Show copy log', @ActShowCopyLog);
-  AddItem(FAppMenu.Items, 'Create desktop shortcut…', @ActDesktopShortcut);
+  // Not in a Store copy: Windows gives it a Start menu entry, and a shortcut
+  // to myfi.exe inside the protected WindowsApps folder may not work.
+  if not RunningAsStoreApp then
+    AddItem(FAppMenu.Items, 'Create desktop shortcut…', @ActDesktopShortcut);
   AddSeparator(FAppMenu.Items);
   AddItem(FAppMenu.Items, 'Keyboard shortcuts', @ActShortcuts, 'F1');
   AddItem(FAppMenu.Items, 'About myfi', @ActAbout);
@@ -3230,7 +3233,7 @@ procedure TMainForm.OfferShortcut(Data: PtrInt);
 var
   Report: String;
 begin
-  if not Settings.OfferShortcut or HaveShortcut then Exit;
+  if RunningAsStoreApp or not Settings.OfferShortcut or HaveShortcut then Exit;
   if MessageDlg('Desktop shortcut',
     'myfi has no desktop shortcut.  Create one now?' + LineEnding +
     LineEnding + ShortcutDescription + LineEnding + LineEnding +
