@@ -1573,17 +1573,17 @@ begin
   end;
 end;
 
+function TFilePane.PathOf(AItem: TFileItem): String;
+begin
+  Result := CombinePath(FDir, AItem.Name);
+end;
+
 procedure TFilePane.PathPasteInto(Sender: TObject);
 var
   Target: String;
 begin
   Target := PathFolder;
   if (Target <> '') and Assigned(FOnPasteInto) then FOnPasteInto(Self, Target);
-end;
-
-function TFilePane.PathOf(AItem: TFileItem): String;
-begin
-  Result := CombinePath(FDir, AItem.Name);
 end;
 
 function TFilePane.ReadDirStamp: int64;

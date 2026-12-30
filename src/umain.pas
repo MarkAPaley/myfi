@@ -224,7 +224,11 @@ type
       ABackground: Boolean);
     function PaneOfGrid(AGrid: TObject): TFilePane;
     procedure PaneOpen(APane: TFilePane; AItem: TFileItem);
+    procedure PanePasteInto(APane: TFilePane; const ADir: String);
     procedure PaneZoom(APane: TFilePane; ADelta: Integer);
+    { Copies or moves the files on the clipboard to ADir; False when there
+      are none. }
+    function PasteInto(const ADir: String): Boolean;
     procedure PauseClick(Sender: TObject);
     function PositionOnScreen(ALeft, ATop: Integer): Boolean;
     procedure PruneEmpty(const ARoots: TStrings; AIncludeRoots: Boolean;
@@ -232,10 +236,6 @@ type
     procedure PushUndo(AKind: TUndoKind; const ATitle: String;
       APairs: TStrings); overload;
     procedure PushUndo(AKind: TUndoKind; const ATitle, A, B: String); overload;
-    procedure PanePasteInto(APane: TFilePane; const ADir: String);
-    { Copies or moves the files on the clipboard to ADir; False when there
-      are none. }
-    function PasteInto(const ADir: String): Boolean;
     function QueueCopy(APaths: TStrings; const ADest: String;
       AMove: Boolean; AUndoJob: Boolean = False;
       AStart: Boolean = True): TCopyJob;
@@ -3334,8 +3334,8 @@ end;
 
 procedure TMainForm.PanePasteInto(APane: TFilePane; const ADir: String);
 begin
-  if not PasteInto(ADir) then
-    FStatusLabel.Caption := 'There are no files on the clipboard to paste.';
+  if not PasteInto(ADir) then FStatusLabel.Caption :=
+      'There are no files on the clipboard to paste.';
 end;
 
 procedure TMainForm.PaneMenu(APane: TFilePane; const AScreenPt: TPoint;

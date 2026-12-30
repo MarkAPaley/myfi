@@ -23,9 +23,10 @@ type
     FOnPasteInto: TNotifyEvent;
     {$IFNDEF LCLGTK2}
     FMenu: TPopupMenu;
-    FUndoItem, FCutItem, FCopyItem, FPasteItem, FDeleteItem, FAllItem,
-    FIntoItem: TMenuItem;
-    function AddItem(const ACaption: String; AOnClick: TNotifyEvent): TMenuItem;
+    FUndoItem, FCutItem, FCopyItem, FPasteItem, FDeleteItem,
+    FAllItem, FIntoItem: TMenuItem;
+    function AddItem(const ACaption: String;
+      AOnClick: TNotifyEvent): TMenuItem;
     procedure AllClick(Sender: TObject);
     procedure CopyClick(Sender: TObject);
     procedure CutClick(Sender: TObject);
