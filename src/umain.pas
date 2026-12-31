@@ -390,7 +390,7 @@ begin
   MessageDlg(AppTitle + ' ' + AppVersion + Build + LineEnding +
     LineEnding + 'My file manager: dual-pane, Detail view, nothing hidden.' +
     LineEnding + 'Settings: ' + Settings.ConfigDir + LineEnding +
-    LineEnding + 'Copyright (c) 2026 Mark A Paley. MIT License.' +
+    LineEnding + 'Copyright (c) 2026–2027 Mark A Paley. MIT License.' +
     LineEnding + 'Provided "as is", without warranty of any kind, including' +
     LineEnding + 'merchantability or fitness for a particular purpose.',
     mtInformation, [mbOK], 0);

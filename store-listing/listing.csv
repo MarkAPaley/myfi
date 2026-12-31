@@ -41,7 +41,7 @@ SortTitle,6,Text,,
 VoiceTitle,7,Text,,
 ShortDescription,8,Text,,The dual-pane file manager that verifies every copy.
 DevStudio,9,Text,,
-CopyrightTrademarkInformation,12,Text,,Copyright: (C) 2026 Mark A Paley
+CopyrightTrademarkInformation,12,Text,,Copyright: (C) 2026–2027 Mark A Paley
 AdditionalLicenseTerms,13,Text,,"License: MIT. myfi is provided ""as is"", without warranty of any kind. It moves, renames and deletes files: keep backups of anything you cannot afford to lose."
 DesktopScreenshot1,100,Relative path (or URL to file in Partner Center),,store-listing/screenshots/01.png
 DesktopScreenshot2,101,Relative path (or URL to file in Partner Center),,store-listing/screenshots/02.png
