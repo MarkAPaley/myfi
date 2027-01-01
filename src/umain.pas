@@ -4079,7 +4079,10 @@ begin
   if (FStatusLabel = nil) or (FPanes[FActive] = nil) then Exit;
   P := ActivePane;
   if GetTickCount64 >= FStatusHold then FStatusLabel.Caption := P.StatusText;
-  if (P.Dir <> '') and FreeSpaceInfo(P.Dir, FreeB, TotalB) then
+  // Not for a drive that just failed to answer: this runs several times while
+  // the window opens, and each time would wait for it again.
+  if (P.Dir <> '') and not P.NotAnswering and
+    FreeSpaceInfo(P.Dir, FreeB, TotalB) then
     FFreeLabel.Caption := FormatSize(FreeB) + ' free of ' + FormatSize(TotalB)
   else
     FFreeLabel.Caption := '';

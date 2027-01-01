@@ -88,6 +88,8 @@ type
     FNameDragDir: String;     // the folder FNameDragW was dragged in
     FNameDragW: Integer;
     // Name width the user dragged; 0: fit the names on screen
+    FNotAnswering: Boolean;
+    // the folder could not be read, and took over a second to say so
     FOnActivate: TNotifyEvent;
     FOnChange: TNotifyEvent;
     FOnMenu: TPaneMenuEvent;
@@ -223,6 +225,9 @@ type
     property Index: Integer read FIndex;
     property InTrash: Boolean read FInTrash;
     property Items: TFileList read FItems;
+    { The folder is on a drive that does not answer (a network drive that is
+      off, say): every further question about it would wait as long again. }
+    property NotAnswering: Boolean read FNotAnswering;
     property OnActivate: TNotifyEvent read FOnActivate write FOnActivate;
     property OnChange: TNotifyEvent read FOnChange write FOnChange;
     property OnMenu: TPaneMenuEvent read FOnMenu write FOnMenu;
@@ -1601,6 +1606,7 @@ var
   Sel: TStringList;
   SelOwner: specialize TOwned<TStringList>;
   I, TopRowKeep: Integer;
+  Started: QWord;
 begin
   Inc(FSizeGen);   // results from older size threads are ignored
   CurName := '';
@@ -1616,9 +1622,11 @@ begin
   // The stamp is read before the folder: a change made during the scan
   // then still shows as a newer stamp, and the next check reads again.
   FDirStamp := ReadDirStamp;
+  Started := GetTickCount64;
   if ScanFolder(FDir, FItems, Err) then FError := ''
   else
     FError := 'Cannot read folder: ' + Err;
+  FNotAnswering := (FError <> '') and (GetTickCount64 - Started >= 1000);
   FInTrash := TrashInfoDir(FDir) <> '';
   if FInTrash then LoadTrashInfo(FDir, FItems);
   FFiltered := 0;
