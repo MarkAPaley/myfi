@@ -32,9 +32,9 @@ AT HOME IN WINDOWS
 • Your own custom right-click commands, and a font and zoom of your choosing.
 
 Compressing and extracting archives needs 7-Zip, which is free from 7-zip.org."
-ReleaseNotes,3,Text,,"myfi 0.15 adds Paste into Folder to the path bar, and fixes pasting cut files.
-• Right-click a pane's path bar and choose Paste into Folder to paste the copied or cut files into the folder shown there. It goes by the text in the box: type another folder's path, without pressing Enter, and the files go there while the pane stays where it is.
-• Fixed: after pasting cut files, the clipboard still held them, and pasting again gave an error that the files could not be read. The clipboard is now cleared after the first paste."
+ReleaseNotes,3,Text,,"myfi 0.16 starts faster when a drive does not answer.
+• Fixed: with a pane on a drive that does not answer, such as a network drive that is switched off, myfi waited for it again each time it looked up the free space, several times while the window opened. It now leaves the free space blank there instead of asking again.
+• About says when this is the Microsoft Store copy, and that copy no longer offers a desktop shortcut, which may not work for a Store app. Use its Start menu entry instead."
 Title,4,Text,,myfi (My File Manager)
 ShortTitle,5,Text,,myfi
 SortTitle,6,Text,,
